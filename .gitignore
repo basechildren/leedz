@@ -1,0 +1,6 @@
+.env
+.terraform/
+*.tfstate*
+.DS_Store
+.venv
+.vscode
