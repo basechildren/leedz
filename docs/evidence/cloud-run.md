@@ -98,4 +98,6 @@ Dead-letter subscription `leadpulse-inspect`: empty after the run.
   `-var gemini_model=gemini-3.1-flash-lite` and sending one inquiry through it has not been done
   yet, so the deployed backend is still `fake`.
 - **Cloud Scheduler sweep:** the `leadpulse-sweep` job (`* * * * *`, OIDC to `/ops/sweep`) was
-  created and is `ENABLED`; its first runs are not part of this trace.
+  created and is `ENABLED`. It made its first attempt at 05:32:00 UTC, after the traced inquiry
+  had finished, so the sweep played no part in it. The API logged `POST /ops/sweep` `200`
+  (2.83 s, cold start).
