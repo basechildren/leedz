@@ -75,20 +75,20 @@ def document_version(data: bytes) -> str:
 def chunks_from_manifest(prop: str, manifest: dict) -> list[Chunk]:
     chunks = []
     for doc in manifest["documents"]:
-        for n, c in enumerate(doc["chunks"], 1):
-            chunk_id = f"{prop}:{doc['slug']}:{doc['version']}:p{c['page']}:c{n}"
+        for number, clause in enumerate(doc["chunks"], 1):
+            chunk_id = f"{prop}:{doc['slug']}:{doc['version']}:p{clause['page']}:c{number}"
             chunks.append(
                 Chunk(
-                    chunk_id,
-                    prop,
-                    doc["title"],
-                    doc["slug"],
-                    c["page"],
-                    c["title"],
-                    c["section"],
-                    c["text"],
-                    doc["version"],
-                )  # fmt: skip
+                    chunk_id=chunk_id,
+                    property_id=prop,
+                    document=doc["title"],
+                    document_slug=doc["slug"],
+                    page=clause["page"],
+                    section=clause["title"],
+                    section_number=clause["section"],
+                    text=clause["text"],
+                    version=doc["version"],
+                )
             )
     return chunks
 

@@ -7,8 +7,8 @@ are given in `code` so each step can be found quickly.
 
 ```
  1. Client (console, `leadpulse` CLI, or Gmail label sync) ──POST /api/inquiries──▶ leadpulse-api
- 2. api.py validates the Inquiry (models.py) and calls workflow.accept()
- 3. accept(): one Firestore transaction (storage.py) creates the inquiry document with
+ 2. api.py validates the Inquiry (models.py) and calls workflow.accept_new()
+ 3. accept_new(): one Firestore transaction (storage.py) creates the inquiry document with
       id = sha256(source_id)[:32], state = RECEIVED, generation = 0, outbox = "pending"
     - same source_id + same payload   → existing record returned (idempotent)
     - same source_id + other payload  → 409 Conflict
@@ -30,7 +30,7 @@ are given in `code` so each step can be found quickly.
         not a question (greeting, context, signature, facts)     → skipped
         question → normalization.normalize_question()  (kitty → cat, whip → parking, ...)
                  → retrieval.Handbook.search(property, question, k=3)
-          - PDF from Cloud Storage, split into page-aware chunks
+          - Page-aware chunks from the prebuilt packet manifest in Cloud Storage
             (chunk id, property, document, page, section, text, content-hash version)
           - BM25S index for this property + document version, built once per process
           - results cached by property + version + normalised query (memory or Redis)
@@ -61,7 +61,7 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | Service | In code | In Terraform | Verified in the cloud (2026-12-02) | Local stack (`make up`) | Tests |
 |---|---|---|---|---|---|
 | Cloud Run API / worker | yes, `api.py` (`ROLE`) | yes | yes: revisions `00001`, traced inquiry, 403 without a token | separate `api` and `worker` containers | `test_workflow.py`, e2e |
-| Cloud Run voice | yes, `voice.py` (`ROLE=voice`) | yes, only with `twilio_secret` | no | not in `make up` (owned by the voice workstream) | `test_voice.py` (fake dialer) |
+| Cloud Run voice | yes, `voice_routes.py` and `voice.py` (`ROLE=voice`) | yes, only with `twilio_secret` | no | optional `make voice-up` profile | `test_voice.py` (fake dialer) |
 | Pub/Sub tasks topic + push | yes, `workflow.dispatch`, `/tasks` | yes | yes | official emulator, push subscription created by `init` | e2e: push, duplicates |
 | Pub/Sub dead letter | policy only | yes (10 attempts) | topic exists, never triggered | emulator honours the policy | e2e: dead letter after 5 |
 | Push authentication (OIDC) | relies on Cloud Run IAM | yes | yes (403 / 204) | not emulated; workers are only reachable inside Docker | — |
@@ -112,7 +112,7 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 {
   "id": "32 hex chars",
   "input": {"property_id": "...", "source_id": "...", "message": "...", "reply_to": "..."},
-  "state": "RECEIVED | PROCESSING | ANSWERED | ESCALATED | FAILED",
+  "state": "RECEIVED | PROCESSING | CALLING | ANSWERED | ESCALATED | FAILED",
   "created": 0.0, "completed": null, "claimed": 0.0,
   "outbox": "pending | dispatched | done",
   "generation": 0, "lease_until": 0,

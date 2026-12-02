@@ -110,7 +110,7 @@ class Monitor:
                     incident["state"] = DOWN  # a degraded spell that became an outage
 
     def check_all(self) -> None:
-        for name, service in list(self.services.items()):
+        for name, service in self.services.items():
             ok, ms, detail = self.check(service.url)
             self.record(name, ok, ms, detail)
 

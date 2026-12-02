@@ -1,6 +1,5 @@
-# LeadPulse: every common task starts here. Run `make help` for the list.
 .DEFAULT_GOAL := help
-.PHONY: help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop voice-up voice-down brand
+.PHONY: mailbox help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop voice-up voice-down brand
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -15,8 +14,10 @@ ui: ## Build the console into console/dist
 dev: ui ## Run the API + local workers on http://127.0.0.1:8010 without Docker
 	uv run uvicorn leadpulse.api:app --host 127.0.0.1 --port 8010
 
-up: ## Start the local stack (emulators, api, worker, ...): console :8010, Mailpit :8025
-	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court .leadpulse/mailbox/maple-flats
+mailbox:
+	mkdir -p $(patsubst documents/properties/%.json,.leadpulse/mailbox/%,$(wildcard documents/properties/*.json))
+
+up: mailbox ## Start the local stack (emulators, api, worker, ...): console :8010, Mailpit :8025
 	docker compose up -d --build --remove-orphans
 
 down: ## Stop the local stack (emulator data is in memory and is discarded)
@@ -44,16 +45,14 @@ packets: ## Rebuild the property packets from documents/templates and documents/
 demo-personas: ## Submit the persona sample emails to the running stack (make up first)
 	uv run python scripts/demo_personas.py
 
-e2e: ## Recreate the stack with failpoints (2 workers) and run the end-to-end tests against it
-	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court .leadpulse/mailbox/maple-flats
+e2e: mailbox ## Recreate the stack with failpoints (2 workers) and run the end-to-end tests against it
 	docker compose -f docker-compose.yaml -f docker-compose.e2e.yaml up -d --build --force-recreate --remove-orphans --scale worker=2
 	E2E=1 uv run pytest tests/e2e -v
 
 gmail-drop: ## Drop the persona emails into the fake Gmail inbox (picked up by the scheduler)
 	uv run python scripts/gmail_drop.py
 
-voice-up: ## Start the stack plus the Gemini Live phone at :8030 (USES VERTEX AI CREDITS)
-	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court .leadpulse/mailbox/maple-flats
+voice-up: mailbox ## Start the stack plus the Gemini Live phone at :8030 (USES VERTEX AI CREDITS)
 	VOICE_MODE=simulated docker compose --profile voice up -d --build --remove-orphans
 
 voice-down: ## Stop the voice service and turn simulated calling off again

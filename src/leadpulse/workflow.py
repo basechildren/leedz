@@ -13,12 +13,11 @@ from leadpulse.answering import analyze
 from leadpulse.config import Settings
 from leadpulse.delivery import messages, send
 from leadpulse.failpoints import armed, crash
-from leadpulse.models import Inquiry
+from leadpulse.models import TERMINAL, Inquiry
 from leadpulse.retrieval import Handbook
 from leadpulse.storage import FirestoreStore, SQLiteStore, Store
 
 log = logging.getLogger("uvicorn.error")
-TERMINAL = {"ANSWERED", "ESCALATED", "FAILED"}
 MAX_ATTEMPTS = 5
 
 
@@ -51,20 +50,20 @@ class Workflow:
 
     def accept_new(self, req: Inquiry) -> tuple[dict, bool]:
         """Store the inquiry idempotently; also says whether this call created it."""
-        # The document id is derived from the caller's source id (email Message-ID, Gmail id,
-        # Idempotency-Key), so a retried submission lands on the same document. Same key with a
+        # The document id is derived from the caller's key (Idempotency-Key, email Message-ID,
+        # Gmail id), so a retried submission lands on the same document. The same key with a
         # different body is a client bug, not a retry, and gets a Conflict (HTTP 409).
         key = hashlib.sha256(req.source_id.encode()).hexdigest()[:32]
         payload = req.model_dump()
-        created: list[bool] = []
+        created = False
 
         def create(old):
-            created.clear()  # a retried transaction starts over
+            nonlocal created
+            created = old is None  # Firestore may rerun this callback.
             if old:
                 if old["input"] != payload:
                     raise Conflict("This source ID already belongs to a different submission")
                 return None
-            created.append(True)
             return {
                 "id": key,
                 "input": payload,
@@ -80,7 +79,7 @@ class Workflow:
 
         record = self.store.mutate(key, create)
         assert record is not None
-        return record, bool(created)
+        return record, created
 
     def dispatch(self, record, from_sweep: bool = False):
         # Publishing happens after the intake transaction committed, so a crash in between
@@ -283,13 +282,14 @@ class Workflow:
 
         # Twilio retries status callbacks, and the simulator's ring timeout can race a hang-up.
         # Only the first final status moves the inquiry back to the outbox and publishes it.
-        ended_now: list[bool] = []
+        ended_now = False
 
         def end(old):
-            ended_now.clear()
+            nonlocal ended_now
+            ended_now = False
             if not old or not old.get("call") or old["call"].get("ended"):
                 return None
-            ended_now.append(True)
+            ended_now = True
             call = {**old["call"], "status": status.upper(), "ended": time.time()}
             if duration:
                 call["duration"] = duration

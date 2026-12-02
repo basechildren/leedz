@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     gmail_api_base: str = ""
     # Local stack only: folder of persona .eml files offered by the console.
     samples_dir: str = ""
-    # Local stack only: URLs the console's System panel checks, as "name=url" pairs.
+    # Local stack only: Dependencies shown on the Status page, as "name=url" pairs.
     system_checks: str = ""
     # How often the API re-checks those services for the status page.
     status_interval_seconds: float = Field(default=10, gt=0)

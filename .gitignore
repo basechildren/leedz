@@ -38,3 +38,8 @@ src/leadpulse/static/
 
 # Browser automation output
 .playwright-mcp/
+
+# Personal drafts kept next to the docs, never committed
+docs/presentation.md
+docs/*.pdf
+docs/*.docx

@@ -15,9 +15,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from leadpulse.models import TERMINAL
+
 ROOT = Path(__file__).resolve().parents[1]
 API = "http://127.0.0.1:8010"
-TERMINAL = {"ANSWERED", "ESCALATED", "FAILED"}
 MESSAGES = [
     "Can I bring my indoor cat? Would the owner consider a lower rent?",
     "How much is the security deposit?",

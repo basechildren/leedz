@@ -5,15 +5,12 @@ import json
 import os
 import sys
 import time
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from leadpulse.email_intake import inquiry_from_email
-from leadpulse.models import EXAMPLE, PROPERTIES
-from leadpulse.workflow import TERMINAL
+from leadpulse.email_intake import read_eml
+from leadpulse.models import EXAMPLE, PROPERTIES, TERMINAL
 
 
 def main(argv=None):
@@ -65,16 +62,8 @@ def main(argv=None):
                     time.sleep(0.25)
                     result = call("/api/inquiries/" + result["id"])
         elif args.command == "import-eml":
-            msg = BytesParser(policy=policy.default).parsebytes(args.path.read_bytes())
-            if not msg.get("Message-ID"):
-                raise ValueError("Email needs a stable Message-ID header")
-            result = call(
-                "/api/inquiries",
-                "POST",
-                inquiry_from_email(
-                    msg, args.property, "eml:" + str(msg["Message-ID"])
-                ).model_dump(),
-            )
+            inquiry = read_eml(args.path, args.property)
+            result = call("/api/inquiries", "POST", inquiry.model_dump())
         elif args.command == "list":
             result = call("/api/inquiries")
         elif args.command == "show":

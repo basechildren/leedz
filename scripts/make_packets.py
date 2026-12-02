@@ -305,8 +305,8 @@ def month_to_month(doc: dict) -> dict[str, Callable[[], str]]:
         "Furnishings", "Dryer", "Cable TV", "Internet", "Parking",
     ]  # fmt: skip
     included = [i.lower() for i in items if f.get(i) == "/Yes"]
-    extra = [line for key in sorted(f) if key.lower().startswith(("additional agreements",
-             "agreements continued", "more agreements")) for line in [f[key]]]  # fmt: skip
+    agreement_fields = ("additional agreements", "agreements continued", "more agreements")
+    extra = [value for key, value in sorted(f.items()) if key.lower().startswith(agreement_fields)]
     return {
         "0": lambda: (
             f"This Month-to-Month Rental Agreement begins {f['Date']}. The Owner/Agent is"
@@ -448,8 +448,8 @@ def stamp_checkboxes(writer: PdfWriter, page, fields: dict[str, str]) -> None:
         ops.append(f"q 1 0 0 1 {x:.2f} {y:.2f} cm {name} Do Q")
     if ops:
         stream = DecodedStreamObject()
-        stream.set_data(ContentStream(page.get_contents(), writer).get_data() + b"\n"
-                        + "\n".join(ops).encode())  # fmt: skip
+        original = ContentStream(page.get_contents(), writer).get_data()
+        stream.set_data(original + b"\n" + "\n".join(ops).encode())
         page.replace_contents(ContentStream(stream, writer))
 
 

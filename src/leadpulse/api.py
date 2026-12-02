@@ -3,11 +3,9 @@ endpoint; ROLE=voice the call webhooks.
 """
 
 import base64
-import hmac
 import json
 import logging
 import os
-import secrets
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,17 +14,15 @@ from email import policy
 from email.parser import BytesParser
 from pathlib import Path
 from typing import get_args
-from urllib.parse import parse_qsl
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request, WebSocket
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from leadpulse import __version__, live, voice
+from leadpulse import __version__
 from leadpulse import status as service_status
-from leadpulse.answering import analyze
 from leadpulse.config import Settings, get_settings
-from leadpulse.email_intake import inquiry_from_email
+from leadpulse.email_intake import read_eml
 from leadpulse.gmail import Gmail
 from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, InquiryRequest, Property
 from leadpulse.workflow import Busy, Conflict, Workflow
@@ -36,7 +32,7 @@ log = logging.getLogger("uvicorn.error")
 
 def create_app(settings: Settings | None = None, workflow: Workflow | None = None) -> FastAPI:
     cfg = settings or get_settings()
-    services = [] if workflow is None else [workflow]
+
     checks: list[tuple[str, str]] = []
     for item in cfg.system_checks.split(","):
         if "=" in item:
@@ -48,10 +44,11 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     init_lock = threading.Lock()
 
     def svc() -> Workflow:
+        nonlocal workflow
         with init_lock:
-            if not services:
-                services.append(Workflow(cfg))
-            return services[0]
+            if workflow is None:
+                workflow = Workflow(cfg)
+            return workflow
 
     @asynccontextmanager
     async def lifespan(app):
@@ -73,7 +70,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
                 stop.wait(cfg.local_poll_seconds)
 
         def warm():
-            # Load both handbook indexes before Twilio's first webhook needs one.
+            # Warm the property indexes before the first call.
             for prop in get_args(Property):
                 try:
                     svc().book.index(prop)
@@ -122,158 +119,13 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         return {"status": "ok", "version": __version__, "git_sha": cfg.git_sha}
 
     if cfg.role == "voice":
-        xml = "application/xml"
+        from leadpulse.voice_routes import register_voice_routes
 
-        async def twilio(request: Request) -> dict[str, str]:
-            params = dict(parse_qsl((await request.body()).decode(), keep_blank_values=True))
-            path = request.url.path + ("?" + request.url.query if request.url.query else "")
-            if not voice.verify(cfg, path, params, request.headers.get("X-Twilio-Signature", "")):
-                raise HTTPException(403, "Invalid Twilio signature")
-            return params
-
-        def calling(key: str):
-            row = svc().store.get(key)
-            return row if row and row.get("call") and row.get("result") else None
-
-        def pick_up(key: str) -> voice.Script:
-            row = calling(key)
-            if row is None:
-                return voice.unknown_call()
-
-            def picked_up(old):
-                return {**old, "call": {**old["call"], "answered": True}} if old else None
-
-            svc().store.mutate(key, picked_up)
-            return voice.answer_call(row)
-
-        def hear(key: str, speech: str) -> voice.Script:
-            row = calling(key)
-            if row is None:
-                return voice.unknown_call()
-            speech = speech.strip()
-            if voice.is_done(speech):
-                return voice.turn_response(None, 0)
-            asked = Inquiry(
-                property_id=row["input"]["property_id"], source_id="call:" + key, message=speech
-            )
-            analysis = analyze(asked, cfg, svc().book)
-
-            def heard(old):
-                return {**old, "call": voice.record_turn(old["call"], speech, analysis)}
-
-            updated = svc().store.mutate(key, heard) or row
-            return voice.turn_response(analysis, len(updated["call"]["turns"]))
-
-        @app.post("/voice/answer")
-        async def answer(request: Request, id: str):
-            await twilio(request)
-            if cfg.voice_engine == "live":
-                if calling(id) is None:
-                    return Response(voice.twiml(cfg, id, voice.unknown_call()), media_type=xml)
-                token = secrets.token_urlsafe(24)
-
-                def issue(old):
-                    return {**old, "call": {**old["call"], "stream_token": token}} if old else None
-
-                svc().store.mutate(id, issue)
-                return Response(voice.stream_twiml(cfg, id, token), media_type=xml)
-            return Response(voice.twiml(cfg, id, pick_up(id)), media_type=xml)
-
-        @app.websocket("/voice/stream")
-        async def twilio_stream(ws: WebSocket):
-            # Only the TwiML from a signed /voice/answer knows this call's one-time token.
-            await ws.accept()
-            started = await live.twilio_start(ws)
-            if started is None:
-                return await ws.close()
-            sid, params = started
-            key = str(params.get("id", ""))
-            row = calling(key)
-            expected = (row or {}).get("call", {}).get("stream_token", "")
-            if not expected or not hmac.compare_digest(expected, str(params.get("token", ""))):
-                return await ws.close(code=1008)
-
-            def spent(old):
-                if not old:
-                    return None
-                call = {k: v for k, v in old["call"].items() if k != "stream_token"}
-                return {**old, "call": call}
-
-            svc().store.mutate(key, spent)
-            await live.Call(cfg, svc(), key, live.TwilioTransport(ws, sid)).run()
-
-        @app.post("/voice/turn")
-        async def turn(request: Request, id: str):
-            params = await twilio(request)
-            script = hear(id, params.get("SpeechResult", ""))
-            return Response(voice.twiml(cfg, id, script), media_type=xml)
-
-        @app.post("/voice/status", status_code=204)
-        async def status(request: Request, id: str):
-            params = await twilio(request)
-            state = params.get("CallStatus", "")
-            if state in voice.FINAL_STATUSES:
-                svc().call_ended(id, state, params.get("CallDuration", ""))
-            return Response(status_code=204)
-
-        if cfg.voice_mode == "simulated":
-            # Credit-free local phone: the same conversation, driven from a browser page.
-
-            @app.get("/sim/calls")
-            def ringing():
-                return [
-                    {
-                        "id": r["id"],
-                        "phone": r["call"].get("phone"),
-                        "property": PROPERTIES[r["input"]["property_id"]],
-                        "message": r["input"]["message"],
-                        "status": r["call"]["status"],
-                        "answered": bool(r["call"].get("answered")),
-                        "started": r["call"].get("started"),
-                        "engine": cfg.voice_engine,
-                    }
-                    for r in svc().store.recent(100)
-                    if r["state"] == "CALLING" and r.get("call")
-                ]
-
-            @app.websocket("/sim/stream/{key}")
-            async def sim_stream(ws: WebSocket, key: str):
-                await ws.accept()
-                if calling(key) is None:
-                    return await ws.close(code=1008)
-                await live.Call(cfg, svc(), key, live.BrowserTransport(ws)).run()
-
-            @app.post("/sim/calls/{key}/answer")
-            def sim_answer(key: str):
-                return pick_up(key).json()
-
-            @app.post("/sim/calls/{key}/turn")
-            def sim_turn(key: str, body: dict):
-                return hear(key, str(body.get("speech", ""))).json()
-
-            @app.post("/sim/calls/{key}/end")
-            def sim_end(key: str, body: dict):
-                state = str(body.get("status", "completed"))
-                if state not in voice.FINAL_STATUSES:
-                    raise HTTPException(422, "Unknown call status")
-                row = svc().call_ended(key, state)
-                if row is None:
-                    raise HTTPException(404, "Call not found")
-                return {"state": row["state"], "call": row["call"]["status"]}
-
-            app.mount(
-                "/",
-                StaticFiles(directory=Path(__file__).parent / "phone", html=True),
-                name="phone",
-            )
-
+        register_voice_routes(app, cfg, svc)
         return app
 
     if cfg.role == "worker":
-        # Pub/Sub push contract: 2xx acks the message, anything else is redelivered with backoff
-        # and dead-lettered after max_delivery_attempts. So a malformed envelope is 400 (it will
-        # never succeed and ends in the dead-letter topic), a claim held by another worker is
-        # 503 (try again later), and finished or duplicate work is 204.
+        # Pub/Sub retries non-2xx responses. An active lease must remain retryable.
         @app.post("/tasks", status_code=204)
         def push(body: dict):
             try:
@@ -351,10 +203,8 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         sample = next((s for s in samples() if s["file"] == name), None)
         if sample is None:
             raise HTTPException(404, "Unknown sample")
-        raw = (Path(cfg.samples_dir) / sample["file"]).read_bytes()
-        msg = BytesParser(policy=policy.default).parsebytes(raw)
-        req = inquiry_from_email(msg, sample["property"], "eml:" + str(msg["Message-ID"]))
-        return accept(req, background)
+        inquiry = read_eml(Path(cfg.samples_dir) / name, sample["property"])
+        return accept(inquiry, background)
 
     @app.post("/api/inquiries", status_code=202)
     def submit(
@@ -362,9 +212,6 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         background: BackgroundTasks,
         idempotency_key: str | None = Header(default=None, max_length=200),
     ):
-        # The idempotency key is either the standard Idempotency-Key header or the body's
-        # source_id (email Message-ID, Gmail id). Retrying with the same key returns the same
-        # inquiry; reusing it for a different body is rejected with 409.
         key = (idempotency_key or "").strip()
         if key and req.source_id and key != req.source_id:
             raise HTTPException(400, "Idempotency-Key and source_id disagree")

@@ -11,6 +11,7 @@ PROPERTIES = {
     "pine-court": "Pine Court",
     "maple-flats": "Maple Flats",
 }
+TERMINAL = frozenset({"ANSWERED", "ESCALATED", "FAILED"})
 EXAMPLE = "Can I bring my indoor cat? Would the owner consider a lower rent?"
 PHONE = re.compile(
     r"(?<![\d+])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)"

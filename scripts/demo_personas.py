@@ -7,16 +7,14 @@ import json
 import os
 import sys
 import time
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from leadpulse.email_intake import inquiry_from_email
+from leadpulse.email_intake import read_eml
+from leadpulse.models import TERMINAL
 
 PERSONAS = Path(__file__).resolve().parents[1] / "samples" / "personas"
-TERMINAL = {"ANSWERED", "ESCALATED", "FAILED"}
 
 
 def call(url: str, payload: dict | None = None) -> dict:
@@ -34,16 +32,13 @@ def main() -> int:
 
     ids = {}
     for item in expected:
-        msg = BytesParser(policy=policy.default).parsebytes((PERSONAS / item["file"]).read_bytes())
-        req = inquiry_from_email(msg, item["property"], "eml:" + str(msg["Message-ID"]))
+        req = read_eml(PERSONAS / item["file"], item["property"])
         try:
             ids[item["file"]] = call(base + "/api/inquiries", req.model_dump())["id"]
         except HTTPError as exc:
             if exc.code != 409:
                 raise
-            # The emulators still hold an older version of this sample (e.g. another property).
-            print(f"skipped {item['file']}: already submitted with different content;"
-                  " restart the stack (make down && make up) for a clean demo")  # fmt: skip
+            print(f"Skipped {item['file']}: its Message-ID already belongs to a different inquiry.")
     expected = [item for item in expected if item["file"] in ids]
 
     print(f"{'persona':<24} {'property':<12} {'answered':>8} {'escalated':>9}  state")
