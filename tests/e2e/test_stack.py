@@ -160,7 +160,21 @@ def test_uncertain_send_is_flagged_not_resent():
     assert len(mail_to(address)) == 1  # sent once before the crash, never again
 
 
-def test_redis_outage_falls_back_to_the_index():
+def redis_status() -> tuple[str, list[dict]]:
+    _, report = call("/api/status")
+    redis = next(s for g in report["groups"] for s in g["services"] if s["id"] == "redis")
+    return redis["state"], [i for i in report["incidents"] if i["service"] == "redis"]
+
+
+def until(predicate, timeout: float = 30):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not reached in time")
+        time.sleep(0.5)
+
+
+def test_redis_outage_falls_back_to_the_index_and_shows_as_an_incident():
     subprocess.run([*COMPOSE, "stop", "redis"], cwd=ROOT, check=True, capture_output=True)
     try:
         _, services = call("/api/system")
@@ -169,8 +183,14 @@ def test_redis_outage_falls_back_to_the_index():
         done = wait(row["id"])
         assert done["state"] == "ANSWERED"
         assert done["result"]["answers"][0]["section"] == "Pets"
+        until(lambda: redis_status()[0] == "down")  # the status monitor (every 2 s) saw it
+        _, report = call("/api/status")
+        assert report["overall"] in {"partial_outage", "major_outage"}
     finally:
         subprocess.run([*COMPOSE, "start", "redis"], cwd=ROOT, check=True, capture_output=True)
+    until(lambda: redis_status()[0] == "operational")
+    _, incidents = redis_status()
+    assert incidents and incidents[0]["state"] == "down" and incidents[0]["end"] is not None
 
 
 EXPECTED = json.loads((PERSONAS / "expected.json").read_text())["personas"]

@@ -6,7 +6,9 @@ x-e2e-env: &e2e-env
 
 services:
   api:
-    environment: *e2e-env
+    environment:
+      <<: *e2e-env
+      STATUS_INTERVAL_SECONDS: "2"
   worker:
     environment: *e2e-env
   init:

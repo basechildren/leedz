@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     samples_dir: str = ""
     # Local stack only: URLs the console's System panel checks, as "name=url" pairs.
     system_checks: str = ""
+    # How often the API re-checks those services for the status page.
+    status_interval_seconds: float = Field(default=10, gt=0)
 
 
 @lru_cache

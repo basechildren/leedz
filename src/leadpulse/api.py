@@ -20,13 +20,13 @@ from email.parser import BytesParser
 from pathlib import Path
 from typing import get_args
 from urllib.parse import parse_qsl
-from urllib.request import urlopen
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from leadpulse import __version__, live, voice
+from leadpulse import status as service_status
 from leadpulse.answering import analyze
 from leadpulse.config import Settings, get_settings
 from leadpulse.email_intake import inquiry_from_email
@@ -40,6 +40,14 @@ log = logging.getLogger("uvicorn.error")
 def create_app(settings: Settings | None = None, workflow: Workflow | None = None) -> FastAPI:
     cfg = settings or get_settings()
     services = [] if workflow is None else [workflow]
+    checks: list[tuple[str, str]] = []
+    for item in cfg.system_checks.split(","):
+        if "=" in item:
+            name, url = item.split("=", 1)
+            checks.append((name.strip(), url.strip()))
+    if cfg.cache_mode == "redis":
+        checks.append(("redis", cfg.redis_url))
+    monitor = service_status.Monitor(checks, interval=cfg.status_interval_seconds)
     init_lock = threading.Lock()
 
     def svc() -> Workflow:
@@ -102,7 +110,10 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
                 t = threading.Thread(target=loop, daemon=True)
                 t.start()
                 threads.append(t)
+        if cfg.role == "api" and checks:
+            monitor.start()
         yield
+        monitor.stop()
         stop.set()
         for t in threads:
             t.join(timeout=10)
@@ -293,30 +304,21 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             "git_sha": cfg.git_sha,
         }
 
-    def probe(name: str, url: str) -> dict:
-        started = time.perf_counter()
-        try:
-            if url.startswith("redis://"):
-                from redis import Redis
-
-                Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1).ping()
-            else:
-                with urlopen(url, timeout=2) as response:
-                    response.read(256)
-            ok, detail = True, "ok"
-        except Exception as exc:
-            ok, detail = False, type(exc).__name__
-        ms = round((time.perf_counter() - started) * 1000, 1)
-        return {"name": name, "ok": ok, "detail": detail, "ms": ms}
-
     @app.get("/api/system")
     def system():
-        """Health of the services this deployment depends on (configured by SYSTEM_CHECKS)."""
-        checks = [tuple(item.split("=", 1)) for item in cfg.system_checks.split(",") if "=" in item]
-        if cfg.cache_mode == "redis":
-            checks.append(("redis", cfg.redis_url))
+        """Live health of the services this deployment depends on (configured by SYSTEM_CHECKS)."""
+
+        def one(check: tuple[str, str]) -> dict:
+            ok, ms, detail = service_status.probe(check[1])
+            return {"name": check[0], "ok": ok, "detail": detail, "ms": ms}
+
         with ThreadPoolExecutor(max(1, len(checks))) as pool:
-            return list(pool.map(lambda c: probe(*c), checks))
+            return list(pool.map(one, checks))
+
+    @app.get("/api/status")
+    def status_page():
+        """Status page data: overall state, per-service history and uptime, recent incidents."""
+        return monitor.snapshot(emulated=bool(os.environ.get("FIRESTORE_EMULATOR_HOST")))
 
     def samples() -> list[dict]:
         folder = Path(cfg.samples_dir) if cfg.samples_dir else None
@@ -327,9 +329,22 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.get("/api/samples")
     def list_samples():
         return [
-            {"file": s["file"], "persona": s["persona"], "property": s["property"]}
+            {
+                "file": s["file"],
+                "persona": s["persona"],
+                "property": s["property"],
+                "reply_to": s["reply_to"],
+                "message": sample_message(s["file"]),
+            }
             for s in samples()
         ]
+
+    def sample_message(file: str) -> str:
+        raw = (Path(cfg.samples_dir) / file).read_bytes()
+        part = (
+            BytesParser(policy=policy.default).parsebytes(raw).get_body(preferencelist=("plain",))
+        )
+        return part.get_content().strip() if part is not None else ""
 
     @app.post("/api/samples/{name}", status_code=202)
     def submit_sample(name: str, background: BackgroundTasks):

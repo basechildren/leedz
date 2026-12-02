@@ -39,6 +39,7 @@ services:
     environment:
       <<: *app-env
       ROLE: api
+      STATUS_INTERVAL_SECONDS: ${STATUS_INTERVAL_SECONDS:-10}
       SYSTEM_CHECKS: >-
         api=http://127.0.0.1:8080/health,worker=http://workers:8080/health,pubsub=http://pubsub:8085,firestore=http://firestore:8080,gcs=http://gcs:4443/storage/v1/b,mailpit=http://mailpit:8025/livez,fake-gmail=http://fake-gmail:8090/health
     ports: ["127.0.0.1:8010:8080"]
