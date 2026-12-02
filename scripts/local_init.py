@@ -16,6 +16,8 @@ DEAD = "leadpulse-dead"
 PUSH_ENDPOINT = os.environ.get("PUSH_ENDPOINT", "http://workers:8080/tasks")
 ACK_DEADLINE = int(os.environ.get("ACK_DEADLINE_SECONDS", "110"))
 MAX_DELIVERY = int(os.environ.get("MAX_DELIVERY_ATTEMPTS", "10"))
+MIN_BACKOFF = int(os.environ.get("MIN_BACKOFF_SECONDS", "10"))
+MAX_BACKOFF = int(os.environ.get("MAX_BACKOFF_SECONDS", "120"))
 
 
 def main() -> None:
@@ -40,8 +42,8 @@ def main() -> None:
                 "max_delivery_attempts": MAX_DELIVERY,
             },
             "retry_policy": {
-                "minimum_backoff": Duration(seconds=1),
-                "maximum_backoff": Duration(seconds=10),
+                "minimum_backoff": Duration(seconds=MIN_BACKOFF),
+                "maximum_backoff": Duration(seconds=MAX_BACKOFF),
             },
         },
         {"name": subscriber.subscription_path(PROJECT, "leadpulse-inspect"), "topic": dead},

@@ -1,0 +1,21 @@
+# Overrides for `make e2e`: enable failpoints and shorten timers so failure tests finish quickly.
+# Used as: docker compose -f docker-compose.yaml -f docker-compose.e2e.yaml up ...
+x-e2e-env: &e2e-env
+  FAILPOINTS: publish,crash_mid_processing,crash_after_send
+  LEASE_SECONDS: "4"
+
+services:
+  api:
+    environment: *e2e-env
+  worker:
+    environment: *e2e-env
+  init:
+    environment:
+      ACK_DEADLINE_SECONDS: "10"
+      MAX_DELIVERY_ATTEMPTS: "5"
+      MIN_BACKOFF_SECONDS: "1"
+      MAX_BACKOFF_SECONDS: "2"
+  scheduler:
+    environment:
+      SWEEP_SECONDS: "15"
+      GMAIL_SYNC_SECONDS: "5"

@@ -72,6 +72,8 @@ services:
       PUSH_ENDPOINT: http://workers:8080/tasks
       ACK_DEADLINE_SECONDS: ${ACK_DEADLINE_SECONDS:-110}
       MAX_DELIVERY_ATTEMPTS: ${MAX_DELIVERY_ATTEMPTS:-10}
+      MIN_BACKOFF_SECONDS: ${MIN_BACKOFF_SECONDS:-10}
+      MAX_BACKOFF_SECONDS: ${MAX_BACKOFF_SECONDS:-120}
     volumes: ["./scripts:/scripts:ro"]
     depends_on:
       pubsub: { condition: service_healthy }

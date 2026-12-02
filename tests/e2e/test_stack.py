@@ -1,0 +1,263 @@
+"""End-to-end tests against the running local stack (`make e2e`).
+
+They drive the real topology: API → Firestore emulator → Pub/Sub emulator → nginx → worker
+replicas, with fake-gcs-server handbooks, Redis, Mailpit and the scheduler container. Failpoints
+are armed per inquiry with ``fp:<name>`` in the source id (see src/leadpulse/failpoints.py).
+Skipped unless E2E=1, so `make test` stays fast and self-contained.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+import pytest
+
+pytestmark = pytest.mark.skipif(os.environ.get("E2E") != "1", reason="needs `make e2e`")
+
+API = os.environ.get("E2E_API", "http://127.0.0.1:8010")
+MAILPIT = os.environ.get("E2E_MAILPIT", "http://127.0.0.1:8025")
+ROOT = Path(__file__).resolve().parents[2]
+PERSONAS = ROOT / "samples" / "personas"
+TERMINAL = {"ANSWERED", "ESCALATED", "FAILED"}
+MESSAGE = "Can I bring my indoor cat? Would the owner consider a lower rent?"
+COMPOSE = ["docker", "compose", "-f", "docker-compose.yaml", "-f", "docker-compose.e2e.yaml"]
+
+
+def call(path: str, payload: dict | None = None, method: str | None = None):
+    data = None if payload is None else json.dumps(payload).encode()
+    req = Request(
+        API + path, data=data, method=method, headers={"Content-Type": "application/json"}
+    )
+    with urlopen(req, timeout=30) as response:
+        return response.status, json.load(response)
+
+
+def submit(tag: str, **extra) -> tuple[dict, str]:
+    """Post one inquiry with a unique source id and reply address; returns (row, address)."""
+    unique = uuid.uuid4().hex[:10]
+    address = f"{tag.replace(':', '-')}-{unique}@example.com"
+    body = {
+        "property_id": "aspen-court",
+        "source_id": f"e2e-{tag}-{unique}",
+        "message": MESSAGE,
+        "reply_to": address,
+        **extra,
+    }
+    status, row = call("/api/inquiries", body)
+    assert status == 202
+    return row, address
+
+
+def wait(key: str, done=lambda r: r["state"] in TERMINAL, timeout: float = 120) -> dict:
+    deadline = time.monotonic() + timeout
+    while True:
+        _, row = call("/api/inquiries/" + key)
+        if done(row):
+            return row
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out waiting; last state {row['state']} {row['outbox']}")
+        time.sleep(0.25)
+
+
+def mail_to(address: str) -> list[dict]:
+    query = quote(f'to:"{address}"')
+    with urlopen(f"{MAILPIT}/api/v1/search?query={query}", timeout=10) as response:
+        return json.load(response)["messages"]
+
+
+def logs(service: str) -> str:
+    out = subprocess.run(
+        [*COMPOSE, "logs", "--no-color", service], cwd=ROOT, capture_output=True, text=True
+    )
+    return out.stdout
+
+
+def test_stack_is_healthy():
+    _, services = call("/api/system")
+    assert {s["name"]: s["ok"] for s in services} == {
+        "api": True,
+        "worker": True,
+        "pubsub": True,
+        "firestore": True,
+        "gcs": True,
+        "mailpit": True,
+        "fake-gmail": True,
+        "redis": True,
+    }
+    _, config = call("/api/config")
+    assert config["emulators"] and config["profile"] == "gcp" and config["model"] == "fake"
+
+
+def test_pubsub_push_to_worker():
+    row, address = submit("happy")
+    done = wait(row["id"])
+    assert done["state"] == "ESCALATED" and done["generation"] == 1 and done["outbox"] == "done"
+    assert done["created"] <= done["dispatched"] <= done["claimed"] <= done["completed"]
+    assert done["result"]["answers"][0]["page"] == 2
+    assert {d["status"] for d in done["deliveries"].values()} == {"SENT"}
+    assert len(mail_to(address)) == 1
+    assert f"inquiry={row['id']} generation=1" in logs("worker")
+
+
+def test_duplicate_submissions_make_one_inquiry_and_one_email():
+    unique = uuid.uuid4().hex[:10]
+    address = f"dup-{unique}@example.com"
+    body = {
+        "property_id": "pine-court",
+        "source_id": f"e2e-dup-{unique}",
+        "message": MESSAGE,
+        "reply_to": address,
+    }
+    with ThreadPoolExecutor(10) as pool:
+        results = list(pool.map(lambda _: call("/api/inquiries", body), range(10)))
+    ids = {row["id"] for status, row in results if status == 202}
+    assert len(ids) == 1
+    done = wait(ids.pop())
+    assert done["generation"] == 1
+    time.sleep(2)  # let any duplicate push deliveries land before counting mail
+    assert len(mail_to(address)) == 1
+    with pytest.raises(HTTPError) as conflict:
+        call("/api/inquiries", {**body, "message": "different"})
+    assert conflict.value.code == 409
+
+
+def test_lost_publish_is_recovered_by_scheduled_sweep():
+    row, _ = submit("fp:publish")
+    _, fresh = call("/api/inquiries/" + row["id"])
+    assert fresh["outbox"] == "pending" and "dispatched" not in fresh
+    done = wait(row["id"], timeout=60)
+    assert done["state"] in {"ANSWERED", "ESCALATED"} and done["generation"] == 1
+    assert f"publish deferred inquiry={row['id']}" in logs("api")
+    assert "/ops/sweep 200" in logs("scheduler")
+
+
+def test_worker_crash_claim_expires_and_another_attempt_finishes():
+    row, address = submit("fp:crash_mid_processing")
+    done = wait(row["id"])
+    assert done["generation"] == 2
+    assert done["state"] == "ESCALATED"
+    assert done["claimed"] - done["created"] >= 4  # waited for the 4 s lease to expire
+    assert {d["status"] for d in done["deliveries"].values()} == {"SENT"}
+    assert len(mail_to(address)) == 1
+    assert "failpoint crash_mid_processing" in logs("worker")
+
+
+def test_uncertain_send_is_flagged_not_resent():
+    row, address = submit("fp:crash_after_send")
+    done = wait(row["id"])
+    assert done["generation"] == 2 and done["state"] == "ESCALATED"
+    assert done["deliveries"]["prospect"]["status"] == "REVIEW"
+    assert done["deliveries"]["prospect"]["reason"] == "Previous send outcome unknown"
+    assert done["deliveries"]["manager"]["status"] == "SENT"
+    assert len(mail_to(address)) == 1  # sent once before the crash, never again
+
+
+def test_redis_outage_falls_back_to_the_index():
+    subprocess.run([*COMPOSE, "stop", "redis"], cwd=ROOT, check=True, capture_output=True)
+    try:
+        _, services = call("/api/system")
+        assert {s["name"]: s["ok"] for s in services}["redis"] is False
+        row, _ = submit("redis-down", message="Is there a pet fee?")
+        done = wait(row["id"])
+        assert done["state"] == "ANSWERED"
+        assert done["result"]["answers"][0]["section"] == "Pet fee"
+    finally:
+        subprocess.run([*COMPOSE, "start", "redis"], cwd=ROOT, check=True, capture_output=True)
+
+
+EXPECTED = json.loads((PERSONAS / "expected.json").read_text())["personas"]
+
+
+@pytest.mark.parametrize("expected", EXPECTED, ids=[e["file"] for e in EXPECTED])
+def test_persona_through_the_stack(expected):
+    _, row = call("/api/samples/" + quote(expected["file"]), method="POST")
+    done = wait(row["id"])
+    result = done["result"]
+    assert result["fields"] == expected["fields"]
+    answered = [(a["question"], a["section"], a["page"]) for a in result["answers"]]
+    assert answered == [(a["question"], a["section"], a["page"]) for a in expected["answered"]]
+    assert result["review"] == expected["escalated"]
+    assert done["state"] == expected["state"]
+    assert done["deliveries"]["prospect"]["recipient"] == expected["reply_to"]
+    for text in expected.get("must_not_contain", []):
+        assert text not in done["deliveries"]["prospect"]["body"]
+
+
+def test_gmail_intake_through_fake_mailbox():
+    mailbox = ROOT / ".leadpulse" / "mailbox" / "pine-court"
+    mailbox.mkdir(parents=True, exist_ok=True)
+    stem = "e2e-" + uuid.uuid4().hex[:10]
+    shutil.copy(PERSONAS / "06-terse-phone.eml", mailbox / (stem + ".eml"))
+    deadline = time.monotonic() + 60
+    match = None
+    while match is None and time.monotonic() < deadline:
+        _, rows = call("/api/inquiries?limit=200")
+        match = next((r for r in rows if r["input"]["source_id"] == "gmail:" + stem), None)
+        time.sleep(0.5)
+    assert match is not None, "scheduled gmail-sync did not pick up the message"
+    done = wait(match["id"])
+    assert done["result"]["answers"][0]["section"] == "Parking"
+    assert (ROOT / ".leadpulse" / "mailbox" / "processed" / (stem + ".eml")).is_file()
+
+
+# Pub/Sub (and its emulator) slows pushes to an endpoint that keeps failing, per subscription.
+# So this test makes its own push subscription to the same worker endpoint, with the same
+# dead-letter policy as the stack's, instead of failing the shared one the tests above rely on.
+def test_dead_letter_after_max_delivery_attempts():
+    os.environ.setdefault("PUBSUB_EMULATOR_HOST", "127.0.0.1:8085")
+    from google.cloud import pubsub_v1
+
+    publisher = pubsub_v1.PublisherClient()
+    subscriber = pubsub_v1.SubscriberClient()
+    run = uuid.uuid4().hex[:8]
+    project = "projects/leadpulse-local"
+    topic, dead_topic = f"{project}/topics/e2e-tasks-{run}", f"{project}/topics/e2e-dead-{run}"
+    push, dead = (
+        f"{project}/subscriptions/e2e-push-{run}",
+        f"{project}/subscriptions/e2e-dead-{run}",
+    )
+    publisher.create_topic(name=topic)
+    publisher.create_topic(name=dead_topic)
+    subscriber.create_subscription(request={"name": dead, "topic": dead_topic})
+    subscriber.create_subscription(
+        request={
+            "name": push,
+            "topic": topic,
+            "ack_deadline_seconds": 10,
+            "push_config": {"push_endpoint": "http://workers:8080/tasks"},
+            "dead_letter_policy": {"dead_letter_topic": dead_topic, "max_delivery_attempts": 5},
+        }
+    )
+    try:
+        marker = "not-a-task-" + run
+        publisher.publish(topic, marker.encode()).result()
+        message = None
+        deadline = time.monotonic() + 120
+        while message is None and time.monotonic() < deadline:
+            response = subscriber.pull(
+                request={"subscription": dead, "max_messages": 10}, timeout=15
+            )
+            message = next(
+                (
+                    m.message
+                    for m in response.received_messages
+                    if m.message.data == marker.encode()
+                ),
+                None,
+            )
+        assert message is not None, "message was not dead-lettered"
+        assert message.attributes["CloudPubSubDeadLetterSourceDeliveryCount"] == "5"
+        assert logs("worker").count('"POST /tasks HTTP/1.1" 400') >= 5
+    finally:
+        subscriber.delete_subscription(request={"subscription": push})
+        subscriber.delete_subscription(request={"subscription": dead})
+        publisher.delete_topic(request={"topic": topic})
+        publisher.delete_topic(request={"topic": dead_topic})

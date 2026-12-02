@@ -1,6 +1,6 @@
 # LeadPulse: every common task starts here. Run `make help` for the list.
 .DEFAULT_GOAL := help
-.PHONY: help install ui dev up down logs test lint format bench handbooks demo-personas
+.PHONY: help install ui dev up down logs test lint format bench bench-inprocess handbooks demo-personas e2e gmail-drop
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -15,14 +15,15 @@ ui: ## Build the console into console/dist
 dev: ui ## Run the API + local workers on http://127.0.0.1:8010 without Docker
 	uv run uvicorn leadpulse.api:app --host 127.0.0.1 --port 8010
 
-up: ## Start the Docker stack: API :8010, Mailpit :8025, Redis
-	docker compose up -d --build
+up: ## Start the local stack (emulators, api, worker, ...): console :8010, Mailpit :8025
+	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court
+	docker compose up -d --build --remove-orphans
 
-down: ## Stop the Docker stack (data stays in the leadpulse-state volume)
+down: ## Stop the local stack (emulator data is in memory and is discarded)
 	docker compose down
 
-logs: ## Follow the API container logs
-	docker compose logs -f api
+logs: ## Follow the api and worker logs
+	docker compose logs -f api worker
 
 test: ## Run the Python test suite
 	uv run pytest
@@ -34,7 +35,10 @@ lint: ## Ruff, Pyright and oxlint
 format: ## Auto-format and auto-fix Python code
 	uv run ruff format . && uv run ruff check --fix .
 
-bench: ## Burst benchmark; results in .leadpulse/benchmark/
+bench: ## Load test the compose stack with 1 and 4 workers; writes docs/evidence/local-load.md
+	uv run python scripts/bench_stack.py --workers 1 4
+
+bench-inprocess: ## In-process benchmark (TestClient + SQLite); results in .leadpulse/benchmark/
 	uv run python scripts/benchmark.py
 
 handbooks: ## Regenerate the synthetic handbook PDFs
@@ -42,3 +46,11 @@ handbooks: ## Regenerate the synthetic handbook PDFs
 
 demo-personas: ## Submit the persona sample emails to the running stack (make up first)
 	uv run python scripts/demo_personas.py
+
+e2e: ## Recreate the stack with failpoints (2 workers) and run the end-to-end tests against it
+	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court
+	docker compose -f docker-compose.yaml -f docker-compose.e2e.yaml up -d --build --force-recreate --remove-orphans --scale worker=2
+	E2E=1 uv run pytest tests/e2e -v
+
+gmail-drop: ## Drop the persona emails into the fake Gmail inbox (picked up by the scheduler)
+	uv run python scripts/gmail_drop.py
