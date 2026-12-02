@@ -24,6 +24,7 @@ def settings(tmp_path, **overrides) -> Settings:
         "twilio_from_number": "+17205550000",
         "voice_base_url": BASE,
         "voice_allowed_numbers": PHONE,
+        "voice_engine": "gather",
         **overrides,
     }
     return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]

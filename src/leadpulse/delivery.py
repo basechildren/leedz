@@ -41,15 +41,22 @@ def cited(answer: dict) -> str:
 def call_lines(call: dict) -> tuple[list[str], list[str], list[str]]:
     """Transcript, answers given and questions flagged during a phone call."""
     transcript, answered, flagged = [], [], []
+    spoken = call.get("transcript")
     for turn in call.get("turns", []):
-        transcript.append("Caller asked: " + turn["question"])
+        if not spoken:
+            transcript.append("Caller asked: " + turn["question"])
         for answer in turn["answers"]:
-            transcript.append("  Agent cited: " + cited(answer))
+            if not spoken:
+                transcript.append("  Agent cited: " + cited(answer))
             answered.append(cited(answer))
         for question in turn["review"]:
-            transcript.append("  Flagged for review")
+            if not spoken:
+                transcript.append("  Flagged for review")
             flagged.append(question)
-    return transcript, answered, flagged
+    if spoken:
+        names = {"agent": "Agent", "caller": "Caller"}
+        transcript = [f"{names.get(t['who'], t['who'])}: {t['text']}" for t in spoken]
+    return transcript, list(dict.fromkeys(answered)), list(dict.fromkeys(flagged))
 
 
 def messages(record, result, cfg: Settings):

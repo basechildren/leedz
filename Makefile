@@ -1,6 +1,6 @@
 # LeadPulse: every common task starts here. Run `make help` for the list.
 .DEFAULT_GOAL := help
-.PHONY: help install ui dev up down logs test lint format bench bench-inprocess handbooks demo-personas e2e gmail-drop
+.PHONY: help install ui dev up down logs test lint format bench bench-inprocess handbooks demo-personas e2e gmail-drop voice-up voice-down
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -54,3 +54,11 @@ e2e: ## Recreate the stack with failpoints (2 workers) and run the end-to-end te
 
 gmail-drop: ## Drop the persona emails into the fake Gmail inbox (picked up by the scheduler)
 	uv run python scripts/gmail_drop.py
+
+voice-up: ## Start the stack plus the Gemini Live phone at :8030 (USES VERTEX AI CREDITS)
+	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court
+	VOICE_MODE=simulated docker compose --profile voice up -d --build --remove-orphans
+
+voice-down: ## Stop the voice service and turn simulated calling off again
+	docker compose --profile voice stop voice
+	docker compose up -d --remove-orphans

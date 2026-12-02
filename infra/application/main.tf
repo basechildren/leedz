@@ -78,6 +78,10 @@ variable "voice_allowed_numbers" {
   default     = ""
   description = "Comma-separated E.164 numbers the agent may call (Twilio trial: your verified numbers)."
 }
+variable "voice_model" {
+  type    = string
+  default = "gemini-live-2.5-flash-native-audio"
+}
 variable "voice_min_instances" {
   type        = number
   default     = 0
@@ -176,6 +180,13 @@ resource "google_project_iam_member" "inference" {
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.app["worker"].email}"
 }
+# The voice service runs the Gemini Live agent on Vertex AI.
+resource "google_project_iam_member" "live" {
+  count   = local.voice ? 1 : 0
+  project = data.google_project.course.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.app["voice"].email}"
+}
 resource "google_secret_manager_secret_iam_member" "gmail" {
   for_each  = var.gmail_secret == "" ? toset([]) : local.roles
   secret_id = var.gmail_secret
@@ -196,7 +207,7 @@ resource "google_cloud_run_v2_service" "service" {
   }
   template {
     service_account                  = google_service_account.app[each.key].email
-    timeout                          = "100s"
+    timeout                          = each.key == "voice" ? "900s" : "100s" # a call holds one WebSocket
     max_instance_request_concurrency = each.key == "worker" ? 1 : 20
     scaling {
       min_instance_count = each.key == "voice" ? var.voice_min_instances : 0
@@ -214,7 +225,9 @@ resource "google_cloud_run_v2_service" "service" {
           MANAGER_EMAIL          = var.manager_email, GMAIL_TEST_RECIPIENT = var.gmail_test_recipient,
           LLM_BACKEND            = var.gemini_model == "" ? "fake" : "gemini", GEMINI_MODEL = var.gemini_model,
           TWILIO_ACCOUNT_SID     = var.twilio_account_sid, TWILIO_FROM_NUMBER = var.twilio_from_number,
-          VOICE_BASE_URL         = local.voice_url, VOICE_ALLOWED_NUMBERS = var.voice_allowed_numbers
+          VOICE_BASE_URL         = local.voice_url, VOICE_ALLOWED_NUMBERS = var.voice_allowed_numbers,
+          VOICE_MODE             = local.voice ? "twilio" : "off", VOICE_ENGINE = "live", VOICE_MODEL = var.voice_model,
+          VOICE_PROJECT          = var.project_id
         }
         content {
           name  = env.key

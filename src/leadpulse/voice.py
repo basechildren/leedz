@@ -27,6 +27,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass, field
 from xml.sax.saxutils import escape, quoteattr
 
 from leadpulse.config import Settings
@@ -43,6 +44,8 @@ DONE = re.compile(
 
 
 def enabled(cfg: Settings) -> bool:
+    if cfg.voice_mode != "twilio":
+        return cfg.voice_mode == "simulated"
     return bool(
         cfg.twilio_account_sid
         and cfg.twilio_auth_token
@@ -55,6 +58,8 @@ def allowed(cfg: Settings, phone: str | None) -> bool:
     """Only call numbers on the allowlist (trial accounts can only reach verified numbers)."""
     if not phone or not enabled(cfg):
         return False
+    if cfg.voice_mode == "simulated":
+        return True  # Nothing is dialed; the call rings in the local simulator.
     allow = {n.strip() for n in cfg.voice_allowed_numbers.split(",") if n.strip()}
     return "*" in allow or phone in allow
 
@@ -64,6 +69,8 @@ def allowed(cfg: Settings, phone: str | None) -> bool:
 
 def place_call(cfg: Settings, key: str, phone: str) -> str:
     """Start an outbound call and return its Call SID."""
+    if cfg.voice_mode == "simulated":
+        return "SIM" + key[:16]
     base = cfg.voice_base_url.rstrip("/")
     query = "?id=" + key
     form = {
@@ -133,17 +140,19 @@ def opening(record: dict) -> list[str]:
     ]
     for answer in record["result"]["answers"]:
         lines.append(f"You asked: {answer['question']} {cite(answer)}")
-    review = [
-        q
-        for q in (PHONE.sub("", r).strip() for r in record["result"]["review"])
-        if any(c.isalpha() for c in q) and not q.startswith("No supported")
-    ]
+    review = spoken_review(record["result"]["review"])
     if review:
         lines.append(
             "I've passed the following to the property manager, who will follow up: "
             + " ".join(review)
         )
     return lines
+
+
+def spoken_review(review: list[str]) -> list[str]:
+    """Flagged items worth saying aloud: no bare phone numbers or placeholder notes."""
+    cleaned = (PHONE.sub("", r).strip() for r in review)
+    return [q for q in cleaned if any(c.isalpha() for c in q) and not q.startswith("No supported")]
 
 
 def reply(analysis: dict) -> list[str]:
@@ -157,6 +166,50 @@ def reply(analysis: dict) -> list[str]:
     return lines
 
 
+# --- Call scripts --------------------------------------------------------------------------
+
+
+@dataclass
+class Script:
+    """One step of the call: lines to say, then either listen (``prompt``) or hang up."""
+
+    say: list[str]
+    prompt: str | None = None
+    silence: list[str] = field(default_factory=list)  # said if the caller stays silent
+
+    def json(self) -> dict:
+        return {
+            "say": self.say,
+            "prompt": self.prompt,
+            "listening": self.prompt is not None,
+            "silence": self.silence,
+        }
+
+
+def answer_call(record: dict) -> Script:
+    return Script(
+        say=opening(record),
+        prompt="Do you have any other questions? You can ask me now.",
+        silence=["I didn't hear anything, so I'll send you an email recap. Goodbye!"],
+    )
+
+
+def turn_response(analysis: dict | None, turns: int) -> Script:
+    """The step after one follow-up. ``analysis`` is None when the caller is done."""
+    if analysis is None:
+        return Script(say=["Thanks for your time. I'll email you a recap shortly. Goodbye!"])
+    lines = reply(analysis)
+    if turns >= MAX_TURNS:
+        return Script(say=lines + ["I'll email you a recap of everything we covered. Goodbye!"])
+    return Script(say=lines, prompt="Anything else?", silence=["I'll email you a recap. Goodbye!"])
+
+
+def unknown_call() -> Script:
+    return Script(
+        say=["Sorry, I couldn't find the inquiry for this call. Please reply to our email."]
+    )
+
+
 # --- TwiML --------------------------------------------------------------------------------
 
 
@@ -164,61 +217,43 @@ def say(lines: list[str]) -> str:
     return "".join(f"<Say voice={quoteattr(VOICE)}>{escape(line)}</Say>" for line in lines)
 
 
-def gather(cfg: Settings, key: str, prompt: str) -> str:
-    action = cfg.voice_base_url.rstrip("/") + "/voice/turn?id=" + key
+def stream_twiml(cfg: Settings, key: str, token: str) -> str:
+    """Hand the call's audio to the Gemini Live bridge over a Media Stream WebSocket."""
+    url = cfg.voice_base_url.rstrip("/").replace("https://", "wss://", 1) + "/voice/stream"
     return (
-        f'<Gather input="speech" speechTimeout="auto" language="en-US" '
-        f'actionOnEmptyResult="true" action={quoteattr(action)} method="POST">'
-        f"{say([prompt])}</Gather>"
+        '<?xml version="1.0" encoding="UTF-8"?><Response><Connect>'
+        f"<Stream url={quoteattr(url)}>"
+        f'<Parameter name="id" value={quoteattr(key)}/>'
+        f'<Parameter name="token" value={quoteattr(token)}/>'
+        "</Stream></Connect></Response>"
     )
 
 
-def twiml(body: str) -> str:
+def twiml(cfg: Settings, key: str, script: Script) -> str:
+    body = say(script.say)
+    if script.prompt is None:
+        body += "<Hangup/>"
+    else:
+        action = cfg.voice_base_url.rstrip("/") + "/voice/turn?id=" + key
+        body += (
+            f'<Gather input="speech" speechTimeout="auto" language="en-US" '
+            f'actionOnEmptyResult="true" action={quoteattr(action)} method="POST">'
+            f"{say([script.prompt])}</Gather>" + say(script.silence)
+        )
     return f'<?xml version="1.0" encoding="UTF-8"?><Response>{body}</Response>'
 
 
-def answer_call(cfg: Settings, record: dict) -> str:
-    return twiml(
-        say(opening(record))
-        + gather(cfg, record["id"], "Do you have any other questions? You can ask me now.")
-        + say(["I didn't hear anything, so I'll send you an email recap. Goodbye!"])
-    )
-
-
-def turn_response(cfg: Settings, key: str, analysis: dict | None, turns: int) -> str:
-    """TwiML after one follow-up. ``analysis`` is None when the caller is done."""
-    if analysis is None:
-        return twiml(
-            say(["Thanks for your time. I'll email you a recap shortly. Goodbye!"]) + "<Hangup/>"
-        )
-    lines = reply(analysis)
-    if turns >= MAX_TURNS:
-        return twiml(
-            say(lines + ["I'll email you a recap of everything we covered. Goodbye!"]) + "<Hangup/>"
-        )
-    return twiml(
-        say(lines) + gather(cfg, key, "Anything else?") + say(["I'll email you a recap. Goodbye!"])
-    )
-
-
-def unknown_call() -> str:
-    return twiml(
-        say(["Sorry, I couldn't find the inquiry for this call. Please reply to our email."])
-        + "<Hangup/>"
-    )
+def turn_entry(question: str, analysis: dict | None) -> dict:
+    return {
+        "at": time.time(),
+        "question": question,
+        "answers": analysis["answers"] if analysis else [],
+        "review": [q for q in (analysis or {}).get("review", []) if not q.startswith("No ")],
+    }
 
 
 def record_turn(call: dict, question: str, analysis: dict | None) -> dict:
-    turns = list(call.get("turns", []))
-    turns.append(
-        {
-            "at": time.time(),
-            "question": question,
-            "answers": analysis["answers"] if analysis else [],
-            "review": [q for q in (analysis or {}).get("review", []) if not q.startswith("No ")],
-        }
-    )
-    return {**call, "turns": turns}
+    return {**call, "turns": [*call.get("turns", []), turn_entry(question, analysis)]}
 
 
 def is_done(speech: str) -> bool:

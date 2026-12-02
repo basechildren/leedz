@@ -54,6 +54,10 @@ services:
     environment:
       <<: *app-env
       ROLE: worker
+      # `make voice-up` sets VOICE_MODE=simulated so workers ring the local browser phone. Plain
+      # `make up` keeps it off: without the voice service an inquiry with a phone number would
+      # wait in CALLING with nothing to answer or time out the call.
+      VOICE_MODE: ${VOICE_MODE:-off}
     depends_on:
       init: { condition: service_completed_successfully }
 
@@ -131,7 +135,20 @@ services:
   redis:
     image: redis:8-alpine
 
-  # Room for the local voice simulator, owned by the voice workstream:
-  # voice:
-  #   <<: *app
-  #   environment: { <<: *app-env, ROLE: voice }
+  # Simulated phone + Gemini Live agent at http://127.0.0.1:8030 (`make voice-up`).
+  # Uses REAL Vertex AI (Gemini Live) with your Application Default Credentials, so it costs
+  # credits; it is behind the `voice` profile and is never started by plain `make up`.
+  voice:
+    <<: *app
+    profiles: [voice]
+    environment:
+      <<: *app-env
+      ROLE: voice
+      VOICE_MODE: simulated
+      VOICE_PROJECT: leadpulse-cu
+      GOOGLE_APPLICATION_CREDENTIALS: /home/app/adc.json
+    ports: ["127.0.0.1:8030:8080"]
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/home/app/adc.json:ro
+    depends_on:
+      init: { condition: service_completed_successfully }
