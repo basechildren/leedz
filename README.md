@@ -19,6 +19,9 @@ SQLite, Redis and Mailpit with Docker Compose.
 
 ## Architecture
 
+A step-by-step request flow and a table of every component (purpose, why it was chosen, what it
+talks to) are in [docs/architecture.md](docs/architecture.md).
+
 ```
  browser console / CLI / Gmail label sync
               │  POST /api/inquiries
@@ -67,29 +70,38 @@ Key properties:
 ## Repository layout
 
 ```
-src/leedz/
-  main.py         FastAPI app: /api/* (api role), /tasks (worker role), /ops/sweep, /ops/gmail-sync,
-                  /health; serves the built console; runs in-process workers in the local profile
-  service.py      Workflow: accept (transaction + outbox), dispatch/sweep, process (claim, lease, deliveries)
-  store.py        SQLiteStore (local) and FirestoreStore (gcp), both with an atomic mutate()
-  policy.py       Inquiry model, handbook retrieval and caching, field extraction, question matching
-  mail.py         Delivery adapters (capture, SMTP, Gmail API) and email-to-inquiry parsing
-  cli.py          `leadpulse` command-line client for the HTTP API
-  settings.py     Environment-based configuration (pydantic-settings)
-  handbooks/      Synthetic two-page handbook PDFs for Aspen Court and Pine Court
-console/          React + TypeScript (Vite) operator console
-tests/unit/       Health endpoint test
-tests/integration/test_workflow.py   End-to-end workflow and failure-mode tests
-scripts/
-  benchmark.py        Burst benchmark through the API and local workers
-  make_handbooks.py   Regenerates the handbook PDFs
-  example.eml         Sample inquiry email
-infra/foundation/     Terraform: enable APIs, Terraform state bucket, Artifact Registry
-infra/application/    Terraform: Firestore, Storage, Pub/Sub, service accounts/IAM, Cloud Run, Scheduler
-Dockerfile            Multi-stage build: console (Node) + API/worker image (Python, uv)
-docker-compose.yaml   Local stack: api + Mailpit + Redis
-Makefile              Common commands
+leedz/
+├── Makefile              single entry point for every task (`make help`)
+├── README.md             this file
+├── docs/architecture.md  request flow, component table, data model, IAM
+├── src/leadpulse/        the Python service (one image, two roles: api and worker)
+│   ├── api.py            FastAPI app: /api/*, /ops/*, /health (api role); POST /tasks (worker role)
+│   ├── workflow.py       intake + outbox, dispatch/sweep, claim with lease + generation, deliveries
+│   ├── storage.py        FirestoreStore (cloud) and SQLiteStore (local) with atomic mutate()
+│   ├── models.py         properties, Inquiry model, supported policy topics
+│   ├── retrieval.py      handbook PDF loading (Cloud Storage or bundled) and evidence cache
+│   ├── extraction.py     name / budget / move-in extraction (regex or Gemini)
+│   ├── answering.py      sentence-level answer-or-review decision with citations
+│   ├── delivery.py       prospect reply + manager summary; capture / SMTP / Gmail sending
+│   ├── gmail.py          Gmail API client (send, label-based intake)
+│   ├── email_intake.py   email → Inquiry
+│   ├── cli.py            `leadpulse` command-line client
+│   ├── config.py         settings from environment / .env
+│   └── handbooks/        synthetic handbook PDFs bundled as package data
+├── console/              React + TypeScript operator console (see console/README.md)
+├── tests/
+│   ├── unit/             /health response
+│   └── integration/      end-to-end workflow and failure-mode tests
+├── samples/inquiry.eml   sample inquiry email for `leadpulse import-eml`
+├── scripts/              benchmark.py, make_handbooks.py (run through make)
+├── infra/
+│   ├── foundation/       Terraform: APIs, state bucket, Artifact Registry
+│   └── application/      Terraform: Firestore, Storage, Pub/Sub, IAM, Cloud Run, Scheduler
+├── Dockerfile            multi-stage build: console (Node) + service (Python, uv)
+└── docker-compose.yaml   local stack: api + Mailpit + Redis
 ```
+
+The Python package is `leadpulse`; the GitHub repository is still named `leedz`.
 
 ## Prerequisites
 
@@ -108,7 +120,7 @@ Makefile              Common commands
 ```bash
 git clone https://github.com/basechildren/leedz.git
 cd leedz
-uv sync
+make install
 make up
 ```
 
@@ -123,7 +135,7 @@ Submit an inquiry from the console, or from the command line:
 
 ```bash
 uv run leadpulse submit --key demo-1 --wait
-uv run leadpulse import-eml scripts/example.eml --property pine-court
+uv run leadpulse import-eml samples/inquiry.eml --property pine-court
 uv run leadpulse list
 ```
 
@@ -131,17 +143,20 @@ The example message ends `ESCALATED`: the cat question is answered from the Aspe
 handbook, page 2, and the rent question is sent to the manager for review. Both emails appear in
 Mailpit.
 
-Other commands:
+All commands go through the Makefile; `make help` prints this list:
 
 | Command | What it does |
 |---|---|
-| `make test` | Run the Python test suite (`uv run pytest`) |
-| `make lint` | Ruff lint + format check, Pyright, and oxlint for the console |
-| `make bench` | Burst benchmark (50 inquiries × 1 and 2 worker threads × 3 repeats); results in `.leadpulse/benchmark/` |
+| `make install` | Install Python (uv) and console (pnpm) dependencies |
+| `make up` / `make down` | Start / stop the Docker stack (state is kept in the `leadpulse-state` volume) |
 | `make logs` | Follow API container logs |
-| `make down` | Stop the Docker stack (state is kept in the `leadpulse-state` volume) |
-| `make dev` | Build the console and run the API with uvicorn on port 8010 without Docker (stop `make up` first; uses capture delivery and SQLite) |
+| `make dev` | Build the console and run the API with uvicorn on port 8010 without Docker (stop `make up` first; uses `.env` or the defaults: SQLite, capture delivery) |
+| `make ui` | Build the console into `console/dist` |
+| `make test` | Run the Python test suite |
+| `make lint` | Ruff lint + format check, Pyright, and oxlint for the console |
 | `make format` | Apply Ruff formatting and fixes |
+| `make bench` | Burst benchmark (50 inquiries × 1 and 2 worker threads × 3 repeats); results in `.leadpulse/benchmark/` |
+| `make handbooks` | Regenerate the synthetic handbook PDFs |
 
 ## Configuration
 
@@ -299,7 +314,7 @@ make lint
   unknown as `REVIEW` and sends only the other email.
 - **Late worker cannot commit:** if another worker takes over during analysis, the first worker's
   writes are rejected and no deliveries are recorded.
-- **Property isolation and email intake:** parsing `scripts/example.eml` for Pine Court extracts
+- **Property isolation and email intake:** parsing `samples/inquiry.eml` for Pine Court extracts
   name and budget, quotes Pine Court's (not Aspen Court's) cat policy, and a compound question
   ("cat and two dogs") goes to review instead of being answered.
 
@@ -321,3 +336,5 @@ make lint
 - The deployed API is private; there is no end-user authentication beyond Cloud Run IAM.
 - Cloud Run services scale to zero, so the first request after idle has a cold start.
 - There is no CI pipeline; tests and lint are run locally.
+- `bm25s` and the OpenTelemetry packages are declared in `pyproject.toml` but not used yet;
+  retrieval reads the cited line under a fixed handbook heading rather than ranking passages.

@@ -1,0 +1,90 @@
+# LeadPulse architecture
+
+This document describes what the code in `src/leadpulse/` and `infra/` actually does. Module names
+are given in `code` so each step can be found quickly.
+
+## Request flow (Google Cloud profile)
+
+```
+ 1. Client (console, `leadpulse` CLI, or Gmail label sync) ──POST /api/inquiries──▶ leadpulse-api
+ 2. api.py validates the Inquiry (models.py) and calls workflow.accept()
+ 3. accept(): one Firestore transaction (storage.py) creates the inquiry document with
+      id = sha256(source_id)[:32], state = RECEIVED, generation = 0, outbox = "pending"
+    - same source_id + same payload   → existing record returned (idempotent)
+    - same source_id + other payload  → 409 Conflict
+ 4. HTTP 202 is returned; a background task then publishes {"id", "v": 1} to Pub/Sub
+    `leadpulse-tasks` and marks outbox = "dispatched". If the publish fails, the outbox stays
+    "pending" and Cloud Scheduler's minutely POST /ops/sweep republishes it.
+ 5. Pub/Sub pushes the task (OIDC-authenticated) to leadpulse-worker  POST /tasks
+ 6. workflow.process() claims the inquiry in a transaction:
+      generation += 1, state = PROCESSING, lease_until = now + 120 s
+    - lease still held by another worker → Busy → HTTP 503 → Pub/Sub retries later
+    - already ANSWERED / ESCALATED / FAILED → no-op (duplicate delivery)
+    - generation already 5 → FAILED
+ 7. answering.analyze():
+      extraction.extract()  name / budget / move-in (regex, or Gemini on Vertex AI)
+      retrieval.Handbook    PDF from Cloud Storage → page-2 policy text per topic (cached)
+      each sentence that fully matches a topic pattern (models.INTENTS) → cited answer,
+      everything else → manager review list
+ 8. delivery.messages() builds the prospect reply and manager summary. For each one:
+      record IN_PROGRESS → delivery.send() → record SENT / CAPTURED / REVIEW
+    A delivery found IN_PROGRESS by a later worker is marked REVIEW, never re-sent.
+ 9. Final write: state = ESCALATED if anything needs review, else ANSWERED; outbox = "done".
+    Every write after the claim (steps 7–9) checks generation, state and lease_until in the same
+    transaction, so a worker that lost its claim cannot commit anything.
+10. After 10 failed push attempts Pub/Sub moves the message to `leadpulse-dead`.
+```
+
+In the **local profile** (`PROFILE=local`, used by `make up`, `make dev` and the tests) the same
+`workflow.py` runs with `storage.SQLiteStore` instead of Firestore, and worker threads inside the
+API process poll for `outbox = "pending"` rows and call `process()` directly instead of going
+through Pub/Sub.
+
+## Components
+
+| Component | Purpose | Why chosen | Interacts with |
+|---|---|---|---|
+| `api.py` (FastAPI on Cloud Run, `leadpulse-api`) | Intake, read APIs for the console, `/ops/sweep` and `/ops/gmail-sync` for Cloud Scheduler, serves the built console | Small typed HTTP layer; Cloud Run scales to zero and only allows IAM-authorized callers | `workflow`, `storage` (reads), Pub/Sub (via `workflow`), Cloud Scheduler |
+| `api.py` with `ROLE=worker` (`leadpulse-worker`) | Pub/Sub push endpoint `POST /tasks`; nothing else is exposed | Separate service so worker concurrency (1 request per instance, 1–8 instances) is tuned independently of the API | Pub/Sub push subscription, `workflow.process` |
+| `workflow.py` | Idempotent accept with outbox, dispatch/sweep, claim with lease + generation, fenced writes, delivery state machine | Puts every correctness rule (duplicates, crashes, late workers, uncertain sends) in one place that is tested without the cloud | `storage`, `answering`, `retrieval`, `delivery`, Pub/Sub publisher |
+| `storage.py` | `FirestoreStore` (cloud) and `SQLiteStore` (local), both exposing an atomic read-modify-write `mutate()` | Firestore transactions give per-document atomicity with no servers to manage; SQLite `BEGIN IMMEDIATE` gives the same contract locally | `workflow`, `api` |
+| Pub/Sub `leadpulse-tasks` / `leadpulse-dead` | Decouple intake from processing; at-least-once delivery with backoff (10–120 s) and dead-lettering | Managed push delivery with retries; duplicates are made harmless by the claim/generation design | `api` (publish), `leadpulse-worker` (push) |
+| Cloud Scheduler `leadpulse-sweep` | Calls `/ops/sweep` every minute to republish inquiries whose post-commit publish failed | Closes the gap between the Firestore commit and the Pub/Sub publish | `api` |
+| `retrieval.py` + Cloud Storage bucket | Load a property's handbook PDF and extract the quoted line under each policy heading on page 2 | Answers must cite a real document; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path | `answering`, `api` (`/api/handbooks/{id}`), Redis (optional cache) |
+| Redis (local Docker stack) | Optional cache of parsed handbook evidence, keyed by PDF hash (`CACHE_MODE=redis`) | Shows a shared cache that degrades to re-reading the PDF if Redis is down | `retrieval` |
+| `extraction.py` | Pull name, budget and move-in date from the message | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message | `answering`, Vertex AI |
+| `answering.py` + `models.INTENTS` | Decide, sentence by sentence, what can be answered from the handbook and what goes to the manager | Whole-sentence matching avoids answering a question that carries extra conditions ("cat and two dogs") | `extraction`, `retrieval`, `workflow` |
+| `delivery.py` + `gmail.py` | Build both emails; send by `capture`, `smtp` (Mailpit locally) or the Gmail API (allowlisted test mailboxes only) | Capture mode makes the cloud demo safe by default; Gmail needs an explicit OAuth secret in Secret Manager | `workflow`, Mailpit, Gmail API, Secret Manager |
+| `email_intake.py` + `gmail.py` sync | Convert an `.eml` or Gmail message into an `Inquiry`, using the Message-ID / Gmail ID as `source_id` | Reuses the idempotent intake path, so re-reading the same email cannot create a second inquiry | `cli`, `api` (`/ops/gmail-sync`) |
+| `cli.py` (`leadpulse`) | Command-line client for the same HTTP API | Scriptable demo and testing, works through `gcloud run services proxy` | `api` |
+| `console/` | React operator console: submit, watch state, read citations and delivery history, replay | Makes the workflow visible to a reviewer | `api` |
+| `config.py` | Typed settings from environment / `.env` | One place for every switch between local and cloud behaviour | every module |
+| `infra/foundation` | Enables APIs, creates the Terraform state bucket and Artifact Registry repository | Bootstraps what the application root needs (remote state, image registry) | `infra/application` |
+| `infra/application` | Firestore, handbook bucket, Pub/Sub, service accounts and IAM, both Cloud Run services, Scheduler | Whole deployment is reproducible from one `terraform apply` with an immutable image digest | Google Cloud |
+
+## Inquiry document
+
+```json
+{
+  "id": "32 hex chars",
+  "input": {"property_id": "...", "source_id": "...", "message": "...", "reply_to": "..."},
+  "state": "RECEIVED | PROCESSING | ANSWERED | ESCALATED | FAILED",
+  "created": 0.0, "completed": null, "claimed": 0.0,
+  "outbox": "pending | dispatched | done",
+  "generation": 0, "lease_until": 0,
+  "result": {"fields": {}, "answers": [], "review": []},
+  "deliveries": {"prospect": {"status": "...", "mode": "..."}, "manager": {}},
+  "last_error": "only after a failed attempt"
+}
+```
+
+## Service accounts and access
+
+| Account | Roles |
+|---|---|
+| `leadpulse-api` | Firestore user, handbook bucket reader, publisher on `leadpulse-tasks` |
+| `leadpulse-worker` | Firestore user, handbook bucket reader, Vertex AI user (only when Gemini is enabled) |
+| `leadpulse-trigger` | Cloud Run invoker on both services; used by the Pub/Sub push and Cloud Scheduler OIDC tokens |
+| `operator_member` (you) | Cloud Run invoker on the API only |
+
+Both services are private; there is no unauthenticated access.
