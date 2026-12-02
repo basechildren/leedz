@@ -806,6 +806,7 @@ dependencies = [
 dev = [
     { name = "httpx" },
     { name = "locust" },
+    { name = "packaging" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -832,6 +833,7 @@ requires-dist = [
 dev = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "locust", specifier = ">=2.47.0" },
+    { name = "packaging", specifier = ">=26.3" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },

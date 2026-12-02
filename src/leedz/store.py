@@ -1,0 +1,102 @@
+"""Both stores atomically transform one inquiry, including its embedded outbox and deliveries."""
+
+import json
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Protocol
+
+Record = dict[str, Any]
+Change = Callable[[Record | None], Record | None]
+
+
+class Store(Protocol):
+    def mutate(self, key: str, change: Change) -> Record | None: ...
+    def get(self, key: str) -> Record | None: ...
+    def recent(self, limit: int) -> list[Record]: ...
+    def pending(self, limit: int) -> list[Record]: ...
+
+
+class SQLiteStore:
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE IF NOT EXISTS leads (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+            for field in ("created", "outbox"):
+                db.execute(
+                    f"CREATE INDEX IF NOT EXISTS idx_{field} "
+                    f"ON leads(json_extract(data,'$.{field}'))"
+                )
+
+    def connect(self):
+        return sqlite3.connect(self.path, timeout=10)
+
+    def mutate(self, key: str, change: Change) -> Record | None:
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT data FROM leads WHERE id=?", (key,)).fetchone()
+            old = json.loads(row[0]) if row else None
+            new = change(old)
+            if new is not None:
+                db.execute("INSERT OR REPLACE INTO leads VALUES (?, ?)", (key, json.dumps(new)))
+            return new if new is not None else old
+
+    def get(self, key: str) -> Record | None:
+        with self.connect() as db:
+            row = db.execute("SELECT data FROM leads WHERE id=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def recent(self, limit: int) -> list[Record]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT data FROM leads ORDER BY json_extract(data,'$.created') DESC LIMIT ?",
+                (limit,),
+            )
+            return [json.loads(s[0]) for s in rows]
+
+    def pending(self, limit: int) -> list[Record]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT data FROM leads WHERE json_extract(data,'$.outbox')='pending' "
+                "ORDER BY rowid LIMIT ?",
+                (limit,),
+            )
+            return [json.loads(s[0]) for s in rows]
+
+
+class FirestoreStore:
+    def __init__(self, project: str):
+        from google.cloud import firestore
+
+        self.db = firestore.Client(project=project)
+        self.collection = self.db.collection("leadpulse_inquiries")
+
+    def mutate(self, key: str, change: Change) -> Record | None:
+        from google.cloud import firestore
+
+        ref = self.collection.document(key)
+
+        @firestore.transactional
+        def write(tx):
+            old = ref.get(transaction=tx).to_dict()
+            new = change(old)
+            if new is not None:
+                tx.set(ref, new)
+            return new if new is not None else old
+
+        return write(self.db.transaction())
+
+    def get(self, key: str) -> Record | None:
+        return self.collection.document(key).get().to_dict()
+
+    def recent(self, limit: int) -> list[Record]:
+        query = self.collection.order_by("created", direction="DESCENDING").limit(limit)
+        return [d for s in query.stream() if (d := s.to_dict()) is not None]
+
+    def pending(self, limit: int) -> list[Record]:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.collection.where(filter=FieldFilter("outbox", "==", "pending")).limit(limit)
+        return [d for s in query.stream() if (d := s.to_dict()) is not None]
