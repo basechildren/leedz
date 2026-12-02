@@ -34,13 +34,45 @@ def send(cfg: Settings, recipient: str, subject: str, body: str, identifier: str
     return Gmail(cfg).request("POST", "/messages/send", json={"raw": raw})["id"]
 
 
+def cited(answer: dict) -> str:
+    return f"{answer['quote']} ({answer['document']}, p. {answer['page']})"
+
+
+def call_lines(call: dict) -> tuple[list[str], list[str], list[str]]:
+    """Transcript, answers given and questions flagged during a phone call."""
+    transcript, answered, flagged = [], [], []
+    for turn in call.get("turns", []):
+        transcript.append("Caller asked: " + turn["question"])
+        for answer in turn["answers"]:
+            transcript.append("  Agent cited: " + cited(answer))
+            answered.append(cited(answer))
+        for question in turn["review"]:
+            transcript.append("  Flagged for review")
+            flagged.append(question)
+    return transcript, answered, flagged
+
+
 def messages(record, result, cfg: Settings):
     name = PROPERTIES[record["input"]["property_id"]]
-    supported = [f"{a['quote']} ({a['document']}, p. {a['page']})" for a in result["answers"]]
-    unresolved = result["review"]
+    supported = [cited(a) for a in result["answers"]]
+    unresolved = list(result["review"])
+    call = record.get("call") or {}
+    talked = bool(call.get("answered"))
+    transcript, call_answers, call_flagged = call_lines(call)
+    unresolved += call_flagged
+    intro = (
+        ["Thanks for speaking with us. Here is a recap of what we covered on the call."]
+        if talked
+        else []
+    )
     reply = "\n".join(
-        supported
+        intro
+        + supported
+        + call_answers
         + (["Your remaining questions have been referred to the manager."] if unresolved else [])
+    )
+    call_summary = (
+        [f"Phone call to {call.get('phone')}: {call.get('status')}", *transcript] if call else []
     )
     summary = "\n".join(
         [
@@ -48,10 +80,12 @@ def messages(record, result, cfg: Settings):
             record["input"]["message"],
             "Extracted: " + json.dumps(result["fields"]),
             *supported,
+            *call_summary,
             *["Review: " + q for q in unresolved],
         ]
     )
+    subject = f"Recap of our call about {name}" if talked else f"Your inquiry about {name}"
     return {
-        "prospect": (record["input"]["reply_to"], f"Your inquiry about {name}", reply),
+        "prospect": (record["input"]["reply_to"], subject, reply),
         "manager": (cfg.manager_email, f"Inquiry summary · {name}", summary),
     }

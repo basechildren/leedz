@@ -7,11 +7,14 @@ Policy answers come from each property's handbook (see ``retrieval`` and ``answe
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Property = Literal["aspen-court", "pine-court"]
 PROPERTIES = {"aspen-court": "Aspen Court", "pine-court": "Pine Court"}
 EXAMPLE = "Can I bring my indoor cat? Would the owner consider a lower rent?"
+PHONE = re.compile(
+    r"(?<![\d+])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)"
+)
 EMAIL = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
 
 
@@ -20,6 +23,7 @@ class Inquiry(BaseModel):
     source_id: str = Field(min_length=1, max_length=200)
     message: str = Field(min_length=1, max_length=6000)
     reply_to: str = Field(max_length=254, default="prospect@example.test")
+    phone: str | None = Field(default=None, max_length=20)
 
     @field_validator("source_id", "message", mode="before")
     @classmethod
@@ -32,6 +36,29 @@ class Inquiry(BaseModel):
         if not re.fullmatch(EMAIL, value) or ".." in value:
             raise ValueError("Enter one valid reply address")
         return value
+
+    @field_validator("phone")
+    @classmethod
+    def e164(cls, value: str | None):
+        if value in (None, ""):
+            return None
+        number = find_phone(value)
+        if number is None:
+            raise ValueError("Enter a US phone number")
+        return number
+
+    @model_validator(mode="after")
+    def phone_from_message(self):
+        """Prospects often leave a callback number in the message or signature."""
+        if self.phone is None:
+            self.phone = find_phone(self.message)
+        return self
+
+
+def find_phone(text: str) -> str | None:
+    """Return the first US phone number in ``text`` in E.164 form, e.g. ``+13035550123``."""
+    match = PHONE.search(text)
+    return "+1" + "".join(match.groups()) if match else None
 
 
 class Extracted(BaseModel):
