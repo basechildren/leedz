@@ -1,0 +1,323 @@
+# LeadPulse: Event-Driven Inquiry Processing on Google Cloud
+
+## Team
+
+- **Vraj Patel** (individual project)
+- CSCI 5253 Datacenter Scale Computing, Fall 2026
+
+## Overview
+
+LeadPulse turns free-text rental inquiries ("Can I bring my indoor cat? Would the owner consider a
+lower rent?") into two outputs: a reply to the prospect that answers only what the property
+handbook actually says, with a page citation, and a summary for the property manager that lists
+the extracted facts and every question a person still needs to answer. Intake is a small HTTP API
+that commits the inquiry and an outbox marker in a single Firestore transaction. Processing is
+asynchronous: Pub/Sub pushes a task to a separate Cloud Run worker, which claims the inquiry with
+an expiring lease and a generation number, so duplicate deliveries, crashed workers and late
+workers cannot double-send mail or overwrite newer work. The same code runs locally against
+SQLite, Redis and Mailpit with Docker Compose.
+
+## Architecture
+
+```
+ browser console / CLI / Gmail label sync
+              │  POST /api/inquiries
+              ▼
+ ┌────────────────────────┐   one transaction    ┌──────────────────────────────┐
+ │ leadpulse-api          │ ───────────────────▶ │ Firestore: inquiry document  │
+ │ (Cloud Run, FastAPI)   │                      │ + embedded outbox = pending  │
+ └────────────────────────┘                      └──────────────────────────────┘
+              │ publish after commit (retried by Cloud Scheduler → /ops/sweep every minute)
+              ▼
+ ┌────────────────────────┐  authenticated push  ┌──────────────────────────────┐
+ │ Pub/Sub leadpulse-tasks│ ───────────────────▶ │ leadpulse-worker (Cloud Run) │
+ │ dead letter: -dead     │                      │ POST /tasks                  │
+ └────────────────────────┘                      └──────────────────────────────┘
+                                                               │
+     1. claim: generation += 1, lease_until = now + 120 s (transaction)
+     2. retrieve handbook PDF from Cloud Storage (page 2 policy text, cached per version)
+     3. extract name / budget / move-in (regex, or Gemini on Vertex AI when enabled)
+     4. match each sentence to a supported policy question, everything else → review
+     5. record each delivery as IN_PROGRESS, send, then record SENT / CAPTURED / REVIEW
+     6. finish as ANSWERED or ESCALATED, only if this worker still owns the claim
+                                                               │
+                                     ┌─────────────────────────┴─────────────────────┐
+                                     ▼                                               ▼
+                          prospect reply (cited quotes)              manager summary (facts +
+                                                                     questions needing review)
+```
+
+Key properties:
+
+- **Idempotent intake.** The inquiry ID is a hash of the caller's `source_id`. Resubmitting the
+  same payload returns the existing record; reusing a `source_id` with different content
+  returns `409 Conflict`.
+- **Transactional outbox.** The record is written with `outbox: "pending"` in the same
+  transaction as the inquiry. Publishing happens after commit; if it fails, the minutely sweep
+  republishes it. Pub/Sub redelivery is safe because processing is idempotent.
+- **Expiring claim + generation fencing.** A worker may only write while
+  `generation` and `lease_until` still match its claim. A worker that has lost its claim gets
+  `Busy` (HTTP 503 to Pub/Sub, so the message is retried later) and cannot commit.
+- **At-most-once email.** A delivery is marked `IN_PROGRESS` before sending. If a worker
+  crashes mid-send, the next worker cannot know whether the mail went out, so it marks that
+  delivery `REVIEW` instead of sending a duplicate.
+- **Bounded retries.** After 5 claims an inquiry is marked `FAILED`; Pub/Sub sends a message
+  to `leadpulse-dead` after 10 delivery attempts.
+
+## Repository layout
+
+```
+src/leedz/
+  main.py         FastAPI app: /api/* (api role), /tasks (worker role), /ops/sweep, /ops/gmail-sync,
+                  /health; serves the built console; runs in-process workers in the local profile
+  service.py      Workflow: accept (transaction + outbox), dispatch/sweep, process (claim, lease, deliveries)
+  store.py        SQLiteStore (local) and FirestoreStore (gcp), both with an atomic mutate()
+  policy.py       Inquiry model, handbook retrieval and caching, field extraction, question matching
+  mail.py         Delivery adapters (capture, SMTP, Gmail API) and email-to-inquiry parsing
+  cli.py          `leadpulse` command-line client for the HTTP API
+  settings.py     Environment-based configuration (pydantic-settings)
+  handbooks/      Synthetic two-page handbook PDFs for Aspen Court and Pine Court
+console/          React + TypeScript (Vite) operator console
+tests/unit/       Health endpoint test
+tests/integration/test_workflow.py   End-to-end workflow and failure-mode tests
+scripts/
+  benchmark.py        Burst benchmark through the API and local workers
+  make_handbooks.py   Regenerates the handbook PDFs
+  example.eml         Sample inquiry email
+infra/foundation/     Terraform: enable APIs, Terraform state bucket, Artifact Registry
+infra/application/    Terraform: Firestore, Storage, Pub/Sub, service accounts/IAM, Cloud Run, Scheduler
+Dockerfile            Multi-stage build: console (Node) + API/worker image (Python, uv)
+docker-compose.yaml   Local stack: api + Mailpit + Redis
+Makefile              Common commands
+```
+
+## Prerequisites
+
+| Tool | Version used | Needed for |
+|---|---|---|
+| Python | 3.15 (`requires-python >= 3.15`) | running and testing locally |
+| [uv](https://docs.astral.sh/uv/) | 0.13.9 | Python dependencies (`uv.lock`) |
+| Node.js | 26 | building the console |
+| pnpm | 11.x | console dependencies (`pnpm-lock.yaml`) |
+| Docker Desktop with Compose v2 | Docker 29, Compose 5 | `make up`, building the deploy image |
+| Google Cloud SDK (`gcloud`) | 594 | deployment |
+| Terraform | >= 1.6, < 2.0 (Google provider ~> 7.0) | deployment |
+
+## Quick start (local)
+
+```bash
+git clone https://github.com/basechildren/leedz.git
+cd leedz
+uv sync
+make up
+```
+
+`make up` builds the image and starts three containers: the API (with in-process workers, SQLite
+storage, Redis cache and SMTP delivery), Mailpit and Redis.
+
+- Console: http://127.0.0.1:8010
+- Mailpit (captured prospect and manager emails): http://127.0.0.1:8025
+- Health check: `curl http://127.0.0.1:8010/health`
+
+Submit an inquiry from the console, or from the command line:
+
+```bash
+uv run leadpulse submit --key demo-1 --wait
+uv run leadpulse import-eml scripts/example.eml --property pine-court
+uv run leadpulse list
+```
+
+The example message ends `ESCALATED`: the cat question is answered from the Aspen Court
+handbook, page 2, and the rent question is sent to the manager for review. Both emails appear in
+Mailpit.
+
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `make test` | Run the Python test suite (`uv run pytest`) |
+| `make lint` | Ruff lint + format check, Pyright, and oxlint for the console |
+| `make bench` | Burst benchmark (50 inquiries × 1 and 2 worker threads × 3 repeats); results in `.leadpulse/benchmark/` |
+| `make logs` | Follow API container logs |
+| `make down` | Stop the Docker stack (state is kept in the `leadpulse-state` volume) |
+| `make dev` | Build the console and run the API with uvicorn on port 8010 without Docker (stop `make up` first; uses capture delivery and SQLite) |
+| `make format` | Apply Ruff formatting and fixes |
+
+## Configuration
+
+Settings are read from environment variables (case-insensitive) and from an optional `.env`
+file. Copy `.env.example` to `.env` for local runs; `.env` is gitignored. On Cloud Run, Terraform
+sets these variables.
+
+| Variable | Default | Description |
+|---|---|---|
+| `ROLE` | `api` | `api` serves the console and `/api/*`; `worker` serves only Pub/Sub push at `/tasks` |
+| `PROFILE` | `local` | `local`: SQLite + in-process worker threads. `gcp`: Firestore + Pub/Sub |
+| `SQLITE_PATH` | `.leadpulse/inquiries.sqlite` | SQLite database file (local profile) |
+| `GOOGLE_CLOUD_PROJECT` | `leedz-local` | GCP project for Firestore, Pub/Sub, Storage, Vertex AI |
+| `TASK_TOPIC` | `leadpulse-tasks` | Pub/Sub topic for work items |
+| `HANDBOOK_BUCKET` | *(empty)* | Cloud Storage bucket with handbook PDFs; empty uses the bundled PDFs |
+| `HANDBOOK_PREFIX` | `handbooks/v1` | Object prefix inside the bucket |
+| `LLM_BACKEND` | `fake` | `fake` = deterministic regex extraction; `gemini` = Vertex AI |
+| `GEMINI_MODEL` | *(empty)* | Vertex AI model ID; required when `LLM_BACKEND=gemini` |
+| `DELIVERY_MODE` | `capture` | `capture` records emails without sending; `smtp` sends via SMTP; `gmail` sends via the Gmail API |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | SMTP server for `smtp` mode (Mailpit in Docker Compose) |
+| `MANAGER_EMAIL` | `manager@example.test` | Recipient of manager summaries |
+| `GMAIL_TEST_RECIPIENT` | *(empty)* | Only address (besides the manager) that `gmail` mode may send to |
+| `GMAIL_CREDENTIALS_FILE` | *(empty)* | Path to an authorized-user OAuth JSON for Gmail mode |
+| `CACHE_MODE` | `memory` | Handbook evidence cache: `memory`, `redis` or `off` |
+| `REDIS_URL` | `redis://localhost:6379/0` | Redis connection for `CACHE_MODE=redis` |
+| `WORKER_THREADS` | `1` | In-process worker threads in the local profile (1–8) |
+| `LOCAL_POLL_SECONDS` | `0.25` | Local worker poll interval |
+| `GIT_SHA` | `dev` | Build identifier reported by `/health` (set at image build time) |
+
+## Deploy to Google Cloud
+
+The configuration targets project `leadpulse-cu` in `us-central1`. Both Terraform roots check the
+project number (`expected_project_number`) before changing anything; override `project_id` and
+`expected_project_number` to deploy into a different project.
+
+### 1. Authenticate
+
+```bash
+gcloud auth login
+gcloud auth application-default login
+gcloud config set project leadpulse-cu
+```
+
+The project must have billing enabled.
+
+### 2. Foundation (APIs, state bucket, Artifact Registry)
+
+```bash
+cd infra/foundation
+terraform init
+terraform apply
+terraform output
+```
+
+This enables the required APIs and creates a versioned bucket for Terraform state and the
+`leadpulse` Docker repository. Its own state is stored locally in
+`infra/foundation/terraform.tfstate` (gitignored); keep that file.
+
+Record the outputs:
+
+```bash
+STATE_BUCKET=$(terraform output -raw state_bucket)
+REPO=$(terraform output -raw image_repository)   # us-central1-docker.pkg.dev/leadpulse-cu/leadpulse/app
+cd ../..
+```
+
+### 3. Build and push the image
+
+The same image runs both the API and the worker (`ROLE` is set per service). Build for
+`linux/amd64`, which Cloud Run requires:
+
+```bash
+gcloud auth configure-docker us-central1-docker.pkg.dev
+TAG=$(git rev-parse --short HEAD)
+docker build --platform linux/amd64 --build-arg GIT_SHA=$TAG -t "$REPO:$TAG" .
+docker push "$REPO:$TAG"
+DIGEST=$(gcloud artifacts docker images describe "$REPO:$TAG" --format='value(image_summary.digest)')
+IMAGE="$REPO@$DIGEST"
+```
+
+The application Terraform only accepts an immutable digest (`...@sha256:<64 hex>`).
+
+### 4. Application (Firestore, Pub/Sub, Cloud Run, Scheduler)
+
+```bash
+cd infra/application
+terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="prefix=application"
+terraform apply -var "image=$IMAGE" -var "operator_member=user:YOUR_EMAIL"
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `image` | *(required)* | Artifact Registry image digest |
+| `operator_member` | *(required)* | IAM member allowed to invoke the private API, e.g. `user:you@colorado.edu` |
+| `worker_limit` | `2` | Maximum worker instances: 1, 2, 4 or 8 |
+| `gemini_model` | `""` | Set to a Vertex AI model ID to enable Gemini extraction |
+| `gmail_secret` | `""` | Existing Secret Manager secret with Gmail OAuth JSON; enables Gmail delivery and `/ops/gmail-sync` |
+| `manager_email` / `gmail_test_recipient` | `manager@example.test` / `""` | Test mailboxes; both must be set when `gmail_secret` is set |
+| `project_id`, `expected_project_number`, `region` | `leadpulse-cu`, `825143605547`, `us-central1` | Target project |
+
+This creates the Firestore database, a handbook bucket with the PDFs under a content-hashed
+prefix, the `leadpulse-tasks` topic with an OIDC-authenticated push subscription to the worker and
+a dead-letter topic, one service account per role, the `leadpulse-api` and `leadpulse-worker`
+Cloud Run services (both private), and a Cloud Scheduler job that calls `/ops/sweep` every minute.
+Without `gmail_secret`, deliveries run in `capture` mode and are recorded on the inquiry instead
+of being emailed.
+
+### 5. Use the deployed service
+
+The API is not public. Proxy it to your machine with your own credentials:
+
+```bash
+gcloud run services proxy leadpulse-api --region us-central1 --port 8010
+```
+
+Then open http://127.0.0.1:8010, or in another terminal:
+
+```bash
+uv run leadpulse --url http://127.0.0.1:8010 submit --key cloud-demo-1 --wait
+```
+
+Logs: `gcloud run services logs read leadpulse-worker --region us-central1`.
+
+### 6. Tear down
+
+```bash
+cd infra/application && terraform destroy -var "image=$IMAGE" -var "operator_member=user:YOUR_EMAIL"
+```
+
+The Firestore database uses `deletion_policy = "ABANDON"`, so it stays in the project after
+destroy. The foundation state bucket has `prevent_destroy` set.
+
+## Testing
+
+```bash
+make test     # 7 tests
+make lint
+```
+
+`tests/integration/test_workflow.py` exercises the real workflow with a temporary SQLite store:
+
+- **API to worker and replay:** submit through the HTTP API, wait for the in-process worker, check
+  the `ESCALATED` result (one cited answer from page 2, one question for review), the cited
+  handbook link returns a PDF, both deliveries recorded; resubmitting the same payload returns the
+  same deliveries, a conflicting payload with the same `source_id` returns 409, an unknown property
+  returns 422.
+- **Persistence and concurrent duplicates:** 10 concurrent submissions of the same inquiry produce
+  one record; a new `Workflow` over the same database sees the pending outbox and sweeps it;
+  reprocessing a finished inquiry changes nothing.
+- **Post-commit publish failure and redelivery:** in the `gcp` profile with a mocked publisher, a
+  publish timeout leaves the outbox `pending`; the sweep dispatches it; two identical Pub/Sub pushes
+  to the worker process it once; the worker role hides `/api/*` and rejects a malformed envelope.
+- **Uncertain send and expiring claim:** an active lease makes a second worker back off (`Busy`);
+  after the lease expires, the next worker takes generation 2, marks the delivery whose outcome is
+  unknown as `REVIEW` and sends only the other email.
+- **Late worker cannot commit:** if another worker takes over during analysis, the first worker's
+  writes are rejected and no deliveries are recorded.
+- **Property isolation and email intake:** parsing `scripts/example.eml` for Pine Court extracts
+  name and budget, quotes Pine Court's (not Aspen Court's) cat policy, and a compound question
+  ("cat and two dogs") goes to review instead of being answered.
+
+`tests/unit/test_health.py` checks the `/health` response shape.
+
+## Known limitations
+
+- Only two synthetic properties and three policy topics (cats, parking, security deposit) are
+  supported; question matching is whole-sentence regular expressions, so anything else is
+  escalated to the manager.
+- Extraction is deterministic regex by default. Gemini extraction is wired up through Vertex AI
+  but only runs when `gemini_model` is set.
+- Email is captured, not sent, in the cloud unless a Gmail OAuth secret and two dedicated test
+  mailboxes are configured; Gmail mode refuses to send to any other address.
+- An email whose send outcome is unknown after a crash is marked for manual review rather than
+  retried (at-most-once delivery).
+- The local profile replaces Firestore and Pub/Sub with SQLite and polling threads, so Pub/Sub
+  push behaviour is only covered by tests with a mocked publisher.
+- The deployed API is private; there is no end-user authentication beyond Cloud Run IAM.
+- Cloud Run services scale to zero, so the first request after idle has a cold start.
+- There is no CI pipeline; tests and lint are run locally.
