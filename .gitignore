@@ -1,10 +1,37 @@
+# Environment and secrets
 .env
-.terraform/
-*.tfstate*
-.DS_Store
+.env.*
+!.env.example
+.env.host
+*credentials*.json
+authorized*.json
+client_secret*.json
+token*.json
+*.pem
+*.key
+
+# Python
 .venv
-.vscode
 __pycache__/
+*.py[cod]
 .pytest_cache/
 .ruff_cache/
-.env.host
+
+# Node / console build output (also covered by console/.gitignore)
+console/node_modules/
+console/dist/
+src/leedz/static/
+
+# Local runtime state and benchmark output
+.leadpulse/
+
+# Terraform
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+
+# Editors / OS
+.DS_Store
+.vscode
+.idea

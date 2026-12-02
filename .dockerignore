@@ -1,0 +1,9 @@
+.git
+.env*
+.venv
+.leadpulse
+**/__pycache__
+console/node_modules
+console/dist
+infra
+docs
