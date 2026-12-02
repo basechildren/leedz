@@ -142,3 +142,20 @@ def test_normalization_does_not_bypass_rent_rule(book):
     result = ask(book, "aspen-court", "Can my kitty get a discount on rent?")
     assert result["answers"] == []
     assert result["review"] == ["Can my kitty get a discount on rent?"]
+
+
+@pytest.mark.parametrize(
+    ("message", "name"),
+    [
+        ("How much is parking?\n\nDerek", "Derek"),
+        ("can i bring my kitty?\nthx!!\njay", "jay"),
+        ("Are dogs allowed?\n\nThanks", None),
+        ("how much is parking\n\nSent from my iPhone", None),
+        ("Which month?", None),
+        ("Name: Ethan Park\nAre cats allowed?\nThank you,\nLinda Park", "Ethan Park"),
+    ],
+)
+def test_name_rule_explicit_then_sign_off(message, name):
+    from leadpulse.extraction import extract
+
+    assert extract(message, settings())["name"] == name

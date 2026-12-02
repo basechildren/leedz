@@ -373,6 +373,10 @@ answered from which section and page, which are escalated, final state, reply ad
 | No name, budget or move-in (dogs, gym/pool) | Aspen Court | 1 | 1 | ESCALATED |
 
 The injection line and the $200 demand are escalated, and "$200 off" never appears in the reply.
+Run locally against `gemini-3.1-flash-lite` (2026-12-02), the Gemini backend gave the same answers,
+citations, escalations and fields for all 7 personas, with no citation rejected. Names follow one
+rule for both backends: an explicitly stated name wins, otherwise the sign-off name (see
+`extraction.py`).
 
 `tests/unit/test_retrieval.py` covers retrieval and answering on the real handbook PDFs:
 

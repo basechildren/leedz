@@ -37,8 +37,9 @@ are given in `code` so each step can be found quickly.
         best score < MIN_SCORE (1.0) or no hits                  → review
         best chunk covers the whole question                     → answer = chunk text,
           (fake backend: all handbook words of the question         cited by document + page
-           are in that chunk; gemini backend: the model cites
-           chunk ids, validated against the retrieved set)
+           are in that chunk; gemini backend: the model gets the
+           original and the normalized question, cites chunk
+           ids, and ids outside the retrieved set are rejected)
         otherwise (extra conditions, several topics)             → review
  8. delivery.messages() builds the prospect reply and manager summary. For each one:
       record IN_PROGRESS → delivery.send() → record SENT / CAPTURED / REVIEW
@@ -66,7 +67,7 @@ through Pub/Sub.
 | Cloud Scheduler `leadpulse-sweep` | Calls `/ops/sweep` every minute to republish inquiries whose post-commit publish failed | Closes the gap between the Firestore commit and the Pub/Sub publish | `api` |
 | `retrieval.py` + Cloud Storage bucket | Load a property's handbook PDF, split it into page-aware chunks, build a BM25S index per property and document version, return top-k chunks with scores | Answers must cite a real document and page; BM25S is fast, dependency-light lexical search that needs no embedding service; one index per property makes cross-property citations impossible; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path and a new index | `answering`, `api` (`/api/handbooks/{id}`), Redis (optional cache) |
 | Redis (local Docker stack) | Optional cache of retrieval results keyed by property, document version and normalised query (`CACHE_MODE=redis`) | Shows a shared cache across workers that degrades to searching the in-process index if Redis is down | `retrieval` |
-| `extraction.py` | Pull name, budget and move-in date from the message | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message | `answering`, Vertex AI |
+| `extraction.py` | Pull name, budget and move-in date from the message | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message. Both backends share one name rule: an explicitly stated name ("My name is", "Name:") wins, otherwise the sign-off name; never a greeting or device signature | `answering`, Vertex AI |
 | `normalization.py` | Small explicit map from slang and paraphrases to handbook words (kitty → cat, whip → parking, short lease → lease length), applied to questions only | Keeps the deterministic backend usable for real-world wording without an embedding model; one place to read and extend | `retrieval`, `answering` |
 | `answering.py` | Decide, sentence by sentence, what can be answered from the retrieved chunks and what goes to the manager; rent exceptions, lease changes and instructions to the system always go to the manager | Score threshold plus a whole-question coverage check avoids answering a question that carries extra conditions ("cat and two dogs"); with Gemini, the model only chooses among this property's retrieved chunks and its citations are validated | `extraction`, `retrieval`, `workflow`, Vertex AI |
 | `delivery.py` + `gmail.py` | Build both emails; send by `capture`, `smtp` (Mailpit locally) or the Gmail API (allowlisted test mailboxes only) | Capture mode makes the cloud demo safe by default; Gmail needs an explicit OAuth secret in Secret Manager | `workflow`, Mailpit, Gmail API, Secret Manager |

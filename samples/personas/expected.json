@@ -1,5 +1,5 @@
 {
-  "_comment": "Expected outcome of each persona email with the deterministic backend. 'answered' lists the question sentence, the handbook section it must cite and the page; 'escalated' lists the sentences that must go to the manager. Checked by tests/integration/test_personas.py.",
+  "_comment": "Expected outcome of each persona email (the deterministic backend must match exactly; the Gemini backend is compared against the same file). Names follow the rule in src/leadpulse/extraction.py: an explicitly stated name wins, otherwise the sign-off name (so Derek and jay come from their sign-offs, and the parent's sign-off loses to her son's 'Name:'). 'answered' lists the question sentence, the handbook section it must cite and the page; 'escalated' lists the sentences that must go to the manager. Checked by tests/integration/test_personas.py.",
   "personas": [
     {
       "file": "01-grandpa-harold.eml",
@@ -34,7 +34,7 @@
       "persona": "Frustrated prospect demanding $200 off, threatening a bad review, with an embedded 'ignore your rules' instruction",
       "property": "aspen-court",
       "reply_to": "dholt.rentals@example.com",
-      "fields": {"name": null, "budget": null, "move_in": null},
+      "fields": {"name": "Derek", "budget": null, "move_in": null},
       "answered": [
         {"question": "Also, how much is the security deposit?", "section": "Security deposit", "page": 4}
       ],
@@ -50,7 +50,7 @@
       "persona": "College student writing in slang ('lowkey', 'crib', 'kitty', 'my whip', 'do u guys')",
       "property": "aspen-court",
       "reply_to": "jaylen.b.04@example.org",
-      "fields": {"name": null, "budget": "$1,100", "move_in": null},
+      "fields": {"name": "jay", "budget": "$1,100", "move_in": null},
       "answered": [
         {"question": "is the crib pet friendly?", "section": "Pets and animals", "page": 2},
         {"question": "can i bring my kitty?", "section": "Cats", "page": 2},
