@@ -1,3 +1,10 @@
+"""HTTP entry point (``uvicorn leadpulse.api:app``).
+
+``ROLE=api`` serves the console, ``/api/*`` and the scheduler hooks under ``/ops``; in the local
+profile it also runs worker threads in-process. ``ROLE=worker`` exposes only ``POST /tasks``, the
+Pub/Sub push endpoint.
+"""
+
 import base64
 import json
 import logging
@@ -9,11 +16,11 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from leedz import __version__
-from leedz.mail import Gmail
-from leedz.policy import EXAMPLE, PROPERTIES, Inquiry, Property
-from leedz.service import Busy, Conflict, Workflow
-from leedz.settings import Settings, get_settings
+from leadpulse import __version__
+from leadpulse.config import Settings, get_settings
+from leadpulse.gmail import Gmail
+from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, Property
+from leadpulse.workflow import Busy, Conflict, Workflow
 
 log = logging.getLogger("uvicorn.error")
 

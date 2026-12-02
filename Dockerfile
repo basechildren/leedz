@@ -12,10 +12,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
-COPY --from=console /web/dist ./src/leedz/static
+COPY --from=console /web/dist ./src/leadpulse/static
 RUN uv sync --frozen --no-dev --no-editable
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA PATH="/app/.venv/bin:$PATH"
 RUN useradd --create-home app && mkdir /app/.leadpulse && chown app /app/.leadpulse
 USER app
-CMD ["sh", "-c", "exec uvicorn leedz.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "exec uvicorn leadpulse.api:app --host 0.0.0.0 --port ${PORT:-8080}"]

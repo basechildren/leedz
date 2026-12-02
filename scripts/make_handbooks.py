@@ -1,8 +1,11 @@
-"""Regenerate the two synthetic, text-based PDF fixtures with the standard library."""
+"""Regenerate the two synthetic, text-based handbook PDFs with the standard library.
+
+Usage: make handbooks   (or: uv run python scripts/make_handbooks.py)
+"""
 
 from pathlib import Path
 
-DEST = Path(__file__).resolve().parents[1] / "src/leedz/handbooks"
+DEST = Path(__file__).resolve().parents[1] / "src/leadpulse/handbooks"
 POLICIES = {
     "aspen-court": (
         "Aspen Court",

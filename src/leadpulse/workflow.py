@@ -1,13 +1,23 @@
+"""The inquiry workflow: idempotent intake with an outbox, dispatch, and fenced processing.
+
+``accept`` stores the inquiry and ``outbox=pending`` in one transaction. ``dispatch``/``sweep``
+publish pending work to Pub/Sub (gcp) or process it directly (local). ``process`` claims an
+inquiry with an expiring lease and a generation number; every later write checks that the claim is
+still held, so a late or duplicate worker cannot overwrite newer work or send mail twice.
+"""
+
 import hashlib
 import json
 import logging
 import time
 from functools import cached_property
 
-from leedz.mail import messages, send
-from leedz.policy import Handbook, Inquiry, analyze
-from leedz.settings import Settings
-from leedz.store import FirestoreStore, SQLiteStore, Store
+from leadpulse.answering import analyze
+from leadpulse.config import Settings
+from leadpulse.delivery import messages, send
+from leadpulse.models import Inquiry
+from leadpulse.retrieval import Handbook
+from leadpulse.storage import FirestoreStore, SQLiteStore, Store
 
 log = logging.getLogger("uvicorn.error")
 TERMINAL = {"ANSWERED", "ESCALATED", "FAILED"}

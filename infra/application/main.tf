@@ -81,7 +81,7 @@ data "google_project" "course" {
 locals {
   roles   = toset(["api", "worker"])
   packets = toset(["aspen-court", "pine-court"])
-  dir     = "${path.module}/../../src/leedz/handbooks"
+  dir     = "${path.module}/../../src/leadpulse/handbooks"
   prefix  = "handbooks/${substr(sha256(join("", [for p in sort(tolist(local.packets)) : filesha256("${local.dir}/${p}.pdf")])), 0, 12)}"
 }
 

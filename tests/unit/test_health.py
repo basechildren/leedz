@@ -3,7 +3,7 @@ import re
 from fastapi.testclient import TestClient
 from packaging.version import Version
 
-from leedz.main import create_app
+from leadpulse.api import create_app
 
 
 def test_health_check() -> None:

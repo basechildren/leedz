@@ -11,9 +11,9 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from leedz.mail import inquiry_from_email
-from leedz.policy import EXAMPLE, PROPERTIES
-from leedz.service import TERMINAL
+from leadpulse.email_intake import inquiry_from_email
+from leadpulse.models import EXAMPLE, PROPERTIES
+from leadpulse.workflow import TERMINAL
 
 
 def main(argv=None):

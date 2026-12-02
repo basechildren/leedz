@@ -20,7 +20,7 @@ __pycache__/
 # Node / console build output (also covered by console/.gitignore)
 console/node_modules/
 console/dist/
-src/leedz/static/
+src/leadpulse/static/
 
 # Local runtime state and benchmark output
 .leadpulse/

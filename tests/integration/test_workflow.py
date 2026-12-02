@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from leedz.mail import inquiry_from_email
-from leedz.main import create_app
-from leedz.policy import EXAMPLE, Inquiry, Property, analyze
-from leedz.service import Busy, Workflow
-from leedz.settings import Settings
-from leedz.store import Record
+from leadpulse.answering import analyze
+from leadpulse.api import create_app
+from leadpulse.config import Settings
+from leadpulse.email_intake import inquiry_from_email
+from leadpulse.models import EXAMPLE, Inquiry, Property
+from leadpulse.storage import Record
+from leadpulse.workflow import Busy, Workflow
 
 
 def settings(**overrides) -> Settings:
@@ -125,7 +126,9 @@ def test_uncertain_send_and_expiring_claim(workflow, monkeypatch):
         workflow.process(row["id"])
     workflow.store.mutate(row["id"], lambda old: {**old, "lease_until": 0})
     calls = []
-    monkeypatch.setattr("leedz.service.send", lambda *args: calls.append(args[1]) or "delivery-1")
+    monkeypatch.setattr(
+        "leadpulse.workflow.send", lambda *args: calls.append(args[1]) or "delivery-1"
+    )
     completed = workflow.process(row["id"])
     assert completed["generation"] == 2 and calls == ["manager@example.test"]
     assert completed["deliveries"]["prospect"]["status"] == "REVIEW"
@@ -138,14 +141,14 @@ def test_late_worker_cannot_commit(workflow, monkeypatch):
         workflow.store.mutate(row["id"], lambda old: {**old, "generation": old["generation"] + 1})
         return {"fields": {}, "answers": [], "review": []}
 
-    monkeypatch.setattr("leedz.service.analyze", takeover)
+    monkeypatch.setattr("leadpulse.workflow.analyze", takeover)
     with pytest.raises(Busy):
         workflow.process(row["id"])
     assert stored(workflow, row["id"])["deliveries"] == {}
 
 
 def test_property_isolation_and_email(workflow):
-    msg = BytesParser(policy=policy.default).parsebytes(Path("scripts/example.eml").read_bytes())
+    msg = BytesParser(policy=policy.default).parsebytes(Path("samples/inquiry.eml").read_bytes())
     req = inquiry_from_email(msg, "pine-court", "eml:" + str(msg["Message-ID"]))
     result = analyze(req, workflow.cfg, workflow.book)
     assert result["fields"] == {"name": "Alex", "budget": "$1800", "move_in": None}

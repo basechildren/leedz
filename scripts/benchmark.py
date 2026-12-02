@@ -1,4 +1,7 @@
-"""Burst through FastAPI and its normal workers, using a fresh store for each repetition."""
+"""Burst through FastAPI and its normal workers, using a fresh store for each repetition.
+
+Usage: make bench   (or: uv run python scripts/benchmark.py --count 50 --threads 1 2 --repeats 3)
+"""
 
 import argparse
 import csv
@@ -12,9 +15,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from leedz.main import create_app
-from leedz.policy import EXAMPLE
-from leedz.settings import Settings
+from leadpulse.api import create_app
+from leadpulse.config import Settings
+from leadpulse.models import EXAMPLE
 
 
 def run(count, threads, repeat, cache):
