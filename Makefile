@@ -1,6 +1,6 @@
 # LeadPulse: every common task starts here. Run `make help` for the list.
 .DEFAULT_GOAL := help
-.PHONY: help install ui dev up down logs test lint format bench bench-inprocess handbooks demo-personas e2e gmail-drop voice-up voice-down
+.PHONY: help install ui dev up down logs test lint format bench bench-inprocess packets demo-personas e2e gmail-drop voice-up voice-down
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -16,7 +16,7 @@ dev: ui ## Run the API + local workers on http://127.0.0.1:8010 without Docker
 	uv run uvicorn leadpulse.api:app --host 127.0.0.1 --port 8010
 
 up: ## Start the local stack (emulators, api, worker, ...): console :8010, Mailpit :8025
-	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court
+	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court .leadpulse/mailbox/maple-flats
 	docker compose up -d --build --remove-orphans
 
 down: ## Stop the local stack (emulator data is in memory and is discarded)
@@ -41,14 +41,14 @@ bench: ## Load test the compose stack with 1 and 4 workers; writes docs/evidence
 bench-inprocess: ## In-process benchmark (TestClient + SQLite); results in .leadpulse/benchmark/
 	uv run python scripts/benchmark.py
 
-handbooks: ## Regenerate the synthetic handbook PDFs
-	uv run python scripts/make_handbooks.py
+packets: ## Rebuild the property packets from documents/templates and documents/properties
+	uv run python scripts/make_packets.py
 
 demo-personas: ## Submit the persona sample emails to the running stack (make up first)
 	uv run python scripts/demo_personas.py
 
 e2e: ## Recreate the stack with failpoints (2 workers) and run the end-to-end tests against it
-	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court
+	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court .leadpulse/mailbox/maple-flats
 	docker compose -f docker-compose.yaml -f docker-compose.e2e.yaml up -d --build --force-recreate --remove-orphans --scale worker=2
 	E2E=1 uv run pytest tests/e2e -v
 
@@ -56,7 +56,7 @@ gmail-drop: ## Drop the persona emails into the fake Gmail inbox (picked up by t
 	uv run python scripts/gmail_drop.py
 
 voice-up: ## Start the stack plus the Gemini Live phone at :8030 (USES VERTEX AI CREDITS)
-	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court
+	mkdir -p .leadpulse/mailbox/aspen-court .leadpulse/mailbox/pine-court .leadpulse/mailbox/maple-flats
 	VOICE_MODE=simulated docker compose --profile voice up -d --build --remove-orphans
 
 voice-down: ## Stop the voice service and turn simulated calling off again

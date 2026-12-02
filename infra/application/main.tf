@@ -110,9 +110,11 @@ locals {
   roles = toset(local.voice ? ["api", "worker", "voice"] : ["api", "worker"])
   # Cloud Run's deterministic URL, so the worker can name the voice service without a cycle.
   voice_url = local.voice ? "https://leadpulse-voice-${data.google_project.course.number}.${var.region}.run.app" : ""
-  packets   = toset(["aspen-court", "pine-court"])
-  dir       = "${path.module}/../../src/leadpulse/handbooks"
-  prefix    = "handbooks/${substr(sha256(join("", [for p in sort(tolist(local.packets)) : filesha256("${local.dir}/${p}.pdf")])), 0, 12)}"
+  # Every file of every property packet (lease PDFs, application, manifest.json), uploaded under
+  # a content-hashed prefix so a rebuilt packet gets a new path.
+  dir     = "${path.module}/../../src/leadpulse/packets"
+  packets = fileset(local.dir, "*/*")
+  prefix  = "packets/${substr(sha256(join("", [for f in sort(tolist(local.packets)) : filesha256("${local.dir}/${f}")])), 0, 12)}"
 }
 
 resource "google_firestore_database" "leads" {
@@ -131,9 +133,9 @@ resource "google_storage_bucket" "docs" {
 resource "google_storage_bucket_object" "packet" {
   for_each     = local.packets
   bucket       = google_storage_bucket.docs.name
-  name         = "${local.prefix}/${each.key}.pdf"
-  source       = "${local.dir}/${each.key}.pdf"
-  content_type = "application/pdf"
+  name         = "${local.prefix}/${each.key}"
+  source       = "${local.dir}/${each.key}"
+  content_type = endswith(each.key, ".json") ? "application/json" : "application/pdf"
 }
 resource "google_pubsub_topic" "tasks" { name = "leadpulse-tasks" }
 resource "google_pubsub_topic" "dead" { name = "leadpulse-dead" }

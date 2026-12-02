@@ -39,13 +39,14 @@ def test_persona(workflow, expected):
     result = final["result"]
 
     assert result["fields"] == expected["fields"]
-    answered = [(a["question"], a["section"], a["page"]) for a in result["answers"]]
-    assert answered == [(a["question"], a["section"], a["page"]) for a in expected["answered"]]
+    answered = [(a["question"], a["citation"]) for a in result["answers"]]
+    assert answered == [(a["question"], a["citation"]) for a in expected["answered"]]
     assert result["review"] == expected["escalated"]
     assert final["state"] == expected["state"]
     for answer in result["answers"]:
         assert answer["chunk_id"].startswith(expected["property"] + ":")
-        assert answer["url"] == f"/api/handbooks/{expected['property']}#page={answer['page']}"
+        assert answer["url"].startswith(f"/api/documents/{expected['property']}/")
+        assert answer["url"].endswith(f"#page={answer['page']}")
 
     prospect = final["deliveries"]["prospect"]
     assert prospect["recipient"] == expected["reply_to"]

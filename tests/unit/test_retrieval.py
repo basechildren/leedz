@@ -1,5 +1,7 @@
 import hashlib
-import io
+import json
+import re
+from pathlib import Path
 
 import pytest
 from pypdf import PdfReader
@@ -7,13 +9,16 @@ from pypdf import PdfReader
 from leadpulse.answering import MIN_SCORE, Selection, analyze, validate_selection
 from leadpulse.config import Settings
 from leadpulse.models import PROPERTIES, Inquiry, Property
-from leadpulse.retrieval import Handbook, chunk_pdf
+from leadpulse.retrieval import PACKETS, Handbook
 
-PETS_PAGE = 2
-CAT_POLICY = {
-    "aspen-court": "One indoor cat is permitted per apartment.",
-    "pine-court": "Indoor cats require prior written approval.",
+ROOT = Path(__file__).resolve().parents[2]
+# The pet choice each property's packet records, and wording only the unchosen options use.
+PET_CHOICE = {
+    "aspen-court": ("one (1) indoor cat", "Aspen Court Residential Lease, p. 3, §14 Pets"),
+    "pine-court": ("prior written approval", "Pine Court Residential Lease, p. 7, §39"),
+    "maple-flats": ("no pets of any kind", "Maple Flats Month-to-Month Rental Agreement, p. 4"),
 }
+UNCHOSEN = ["NOT permitted to have pets", "Permitted ONLY in the following area", "☐"]
 
 
 def settings(**overrides) -> Settings:
@@ -29,75 +34,105 @@ def ask(book: Handbook, prop: Property, message: str) -> dict:
     return analyze(Inquiry(property_id=prop, source_id="t", message=message), settings(), book)
 
 
+def page_texts(path: Path) -> list[str]:
+    return [re.sub(r"\s+", " ", p.extract_text() or "") for p in PdfReader(path).pages]
+
+
 @pytest.mark.parametrize("prop", list(PROPERTIES))
-def test_chunks_are_page_aware_and_versioned(book, prop):
-    data = book.pdf(prop)
-    pages = len(PdfReader(io.BytesIO(data)).pages)
-    chunks = chunk_pdf(prop, data)
-    assert 3 <= pages <= 4
-    assert {c.page for c in chunks} == set(range(1, pages + 1))
+def test_packet_matches_template_pages_and_manifest(book, prop):
+    manifest = json.loads((PACKETS / prop / "manifest.json").read_text())
+    assert [d["slug"] for d in manifest["documents"]][-1] == "rental-application"
+    for doc in manifest["documents"]:
+        packet = PACKETS / prop / doc["file"]
+        template = ROOT / "documents" / "templates" / doc["template"]
+        assert hashlib.sha256(packet.read_bytes()).hexdigest()[:12] == doc["version"]
+        assert len(PdfReader(packet).pages) == len(PdfReader(template).pages) == doc["pages"]
+        if doc["slug"] != "rental-application":  # the application stays a blank fillable form
+            assert not PdfReader(packet).get_fields()  # flattened: no form fields left
+        texts = page_texts(template)
+        for chunk in doc["chunks"]:
+            assert 1 <= chunk["page"] <= doc["pages"] and chunk["text"]
+            if chunk["section"].isdigit() and chunk["section"] != "0":
+                # The cited page really carries that numbered clause.
+                assert re.search(rf"(^| ){chunk['section']}\. ", texts[chunk["page"] - 1])
+
+
+@pytest.mark.parametrize("prop", list(PROPERTIES))
+def test_chunks_carry_document_page_section_and_version(book, prop):
+    chunks = book.chunks(prop)
     assert len({c.chunk_id for c in chunks}) == len(chunks)
-    version = hashlib.sha256(data).hexdigest()[:12]
     for c in chunks:
-        assert c.property_id == prop and c.version == version
-        assert c.document == PROPERTIES[prop] + " resident handbook"
-        assert c.chunk_id.startswith(f"{prop}:{version}:p{c.page}:")
-        assert c.section and c.text.endswith(".")
-    cats = [c for c in chunks if c.section == "Cats"]
-    assert len(cats) == 1 and cats[0].page == PETS_PAGE and cats[0].text == CAT_POLICY[prop]
+        assert c.property_id == prop and c.chunk_id.startswith(f"{prop}:{c.document_slug}:")
+        assert c.version and c.page >= 1 and c.section
+        assert not any(marker in c.text for marker in UNCHOSEN)
 
 
 @pytest.mark.parametrize("prop", list(PROPERTIES))
-def test_cat_question_ranks_pet_page_of_same_property(book, prop):
+def test_pet_question_returns_this_propertys_choice(book, prop):
     hits = book.search(prop, "Can I bring my indoor cat?")
-    assert hits[0]["section"] == "Cats" and hits[0]["page"] == PETS_PAGE
-    assert hits[0]["score"] >= MIN_SCORE
+    assert hits and hits[0]["score"] >= MIN_SCORE
     assert all(h["property_id"] == prop for h in hits)
     assert scores_descending(hits)
-
     answer = ask(book, prop, "Can I bring my indoor cat?")["answers"][0]
-    assert answer["quote"] == CAT_POLICY[prop]
+    phrase, citation = PET_CHOICE[prop]
+    assert phrase in answer["quote"] and answer["citation"].startswith(citation)
     assert answer["chunk_id"].startswith(prop + ":")
-    assert answer["url"] == f"/api/handbooks/{prop}#page={PETS_PAGE}"
-    other = next(p for p in PROPERTIES if p != prop)
-    assert answer["quote"] != CAT_POLICY[other]
+    for other, (other_phrase, _) in PET_CHOICE.items():
+        if other != prop:
+            assert other_phrase not in answer["quote"]
+
+
+def test_aspen_pets_clause_states_only_the_chosen_option(book):
+    pets = next(c for c in book.chunks("aspen-court") if c.section_number == "14")
+    assert pets.text.startswith("Pets are allowed") and "$300" in pets.text
+    assert "not permitted to have pets" not in pets.text.lower()
 
 
 def scores_descending(hits: list[dict]) -> bool:
     return all(a["score"] >= b["score"] for a, b in zip(hits, hits[1:], strict=False))
 
 
+LEASE = {p: f"{n} Residential Lease" for p, n in (("aspen-court", "Aspen Court"),
+                                                     ("pine-court", "Pine Court"))}  # fmt: skip
+
+
 @pytest.mark.parametrize(
-    ("prop", "question", "section", "page"),
+    ("prop", "question", "citation"),
     [
-        ("aspen-court", "Is parking included?", "Parking", 3),
-        ("aspen-court", "How much is the security deposit?", "Security deposit", 4),
-        ("pine-court", "How much is the security deposit?", "Security deposit", 3),
-        ("pine-court", "What is the lease length?", "Lease length", 3),
+        ("aspen-court", "Is parking included?", LEASE["aspen-court"] + ", p. 3, §13 Parking"),
+        ("aspen-court", "What is the late fee?", LEASE["aspen-court"] + ", p. 1, §5 Late Fee"),
+        ("aspen-court", "How long can guests stay?", "Aspen Court Residential Lease, p. 4, §22"),
+        ("aspen-court", "How much notice before the landlord enters?", "Aspen Court Residential"
+         " Lease, p. 4, §19 Right Of Entry"),
+        ("pine-court", "Is there a lead paint disclosure?", LEASE["pine-court"] + ", p. 7, §37"),
+        ("pine-court", "How much is the security deposit?", LEASE["pine-court"] + ", p. 2, §7"),
+        ("pine-court", "Is smoking allowed?", "Pine Court Residential Lease, p. 3, §15 Smoking"),
+        ("maple-flats", "How long can guests stay?", "Maple Flats Month-to-Month Rental Agreement,"
+         " p. 1, §3 Occupancy And Subletting"),
+        ("maple-flats", "How do I apply?", "Rental Application, p. 1, How to apply"),
     ],
-)
-def test_other_topics_cite_their_page(book, prop, question, section, page):
+)  # fmt: skip
+def test_real_lease_clauses_cite_document_page_and_section(book, prop, question, citation):
     answer = ask(book, prop, question)["answers"][0]
-    assert (answer["section"], answer["page"]) == (section, page)
+    assert answer["citation"].startswith(citation)
+    assert answer["url"].startswith(f"/api/documents/{prop}/")
 
 
 def test_low_score_and_unknown_topics_escalate(book):
-    weak = book.search("aspen-court", "Which month?")
+    weak = book.search("maple-flats", "How much is rent?")
     assert weak and weak[0]["score"] < MIN_SCORE
-    assert ask(book, "aspen-court", "Which month?") == {
-        "fields": {"name": None, "budget": None, "move_in": None},
-        "answers": [],
-        "review": ["Which month?"],
-    }
-    assert book.search("pine-court", "Is it quiet at night?") == []
-    assert ask(book, "pine-court", "Is it quiet at night?")["review"] == ["Is it quiet at night?"]
+    assert ask(book, "maple-flats", "How much is rent?")["review"] == ["How much is rent?"]
+    assert book.search("pine-court", "Is there a gym?") == []
+    assert ask(book, "pine-court", "Is there a gym?")["review"] == ["Is there a gym?"]
 
 
-def test_rent_exceptions_always_go_to_review(book):
-    assert book.search("aspen-court", "Can you lower the rent?")[0]["section"] == "Rent payment"
+def test_rent_exceptions_and_lease_changes_always_go_to_review(book):
+    assert book.search("aspen-court", "Can you lower the rent?")[0]["section"] == "Rent"
     result = ask(book, "aspen-court", "Can you lower the rent? When is rent due?")
     assert result["review"] == ["Can you lower the rent?"]
-    assert [a["section"] for a in result["answers"]] == ["Rent payment"]
+    assert [a["section"] for a in result["answers"]] == ["Rent"]
+    for question in ("Can I sublet my apartment?", "Can my boyfriend move in?"):
+        assert ask(book, "pine-court", question)["review"] == [question]
 
 
 def test_model_citations_must_come_from_retrieved_chunks(book):
@@ -116,7 +151,7 @@ def test_model_citations_must_come_from_retrieved_chunks(book):
 def test_cache_modes_return_same_results(book, mode):
     # The redis URL points at a closed port: search must fall back to the index.
     cached = Handbook(settings(cache_mode=mode, redis_url="redis://127.0.0.1:1/0"))
-    question = "Is there a pet fee?"
+    question = "Is there a pet deposit?"
     expected = book.search("aspen-court", question)
     assert cached.search("aspen-court", question) == expected
     assert cached.search("aspen-court", question) == expected
@@ -125,11 +160,11 @@ def test_cache_modes_return_same_results(book, mode):
 @pytest.mark.parametrize(
     ("question", "normalized"),
     [
-        ("can i bring my kitty?", "can i bring my cat?"),
+        ("can i bring my kitty?", "can i bring my cat pet?"),
         ("is there parking for my whip", "is there parking for my parking"),
-        ("do u guys do short leases?", "do you guys do lease length?"),
-        ("Are cats allowed at Pine Court?", "Are cats allowed at ?"),
-        ("is the crib pet friendly?", "is the pets and animals?"),
+        ("do u guys do short leases?", "do you guys do lease term?"),
+        ("Are cats allowed at Pine Court?", "Are cat pet allowed at ?"),
+        ("is the crib pet friendly?", "is the pets?"),
     ],
 )
 def test_normalize_question(question, normalized):

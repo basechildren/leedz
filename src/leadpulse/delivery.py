@@ -35,7 +35,8 @@ def send(cfg: Settings, recipient: str, subject: str, body: str, identifier: str
 
 
 def cited(answer: dict) -> str:
-    return f"{answer['quote']} ({answer['document']}, p. {answer['page']})"
+    where = answer.get("citation") or f"{answer['document']}, p. {answer['page']}"
+    return f"{answer['quote']} ({where})"
 
 
 def call_lines(call: dict) -> tuple[list[str], list[str], list[str]]:

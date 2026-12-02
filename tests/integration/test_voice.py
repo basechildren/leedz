@@ -90,7 +90,7 @@ def test_call_first_then_recap(tmp_path, dialed):
     with TestClient(create_app(voice_cfg, workflow)) as client:
         assert client.post(f"/voice/answer?id={key}", content="").status_code == 403
         spoken = post(client, voice_cfg, f"/voice/answer?id={key}", {"CallSid": "CA1"}).text
-        assert "page 2" in spoken and "<Gather" in spoken and "property manager" in spoken
+        assert "page 3" in spoken and "<Gather" in spoken and "property manager" in spoken
 
         heard = post(
             client,

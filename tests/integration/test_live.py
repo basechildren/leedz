@@ -148,7 +148,7 @@ def test_live_call_uses_handbook_and_flags(tmp_path, fake_live):
             tool("search_handbook", question="Can you give me a discount on rent?"),
             tool("flag_for_manager", question="Tour on Saturday", reason="scheduling"),
         ],
-        [audio("One indoor cat is permitted, per page 2."), content(turn_complete=True)],
+        [audio("One indoor cat is allowed, per page 3."), content(turn_complete=True)],
         [tool("end_call")],
         [audio("Goodbye!"), content(turn_complete=True)],
     ]
@@ -158,7 +158,7 @@ def test_live_call_uses_handbook_and_flags(tmp_path, fake_live):
     session = fake_live["session"]
     replies = {r.name + str(i): r.response for i, r in enumerate(session.tool_responses)}
     assert replies["search_handbook0"]["found"] is True
-    assert replies["search_handbook0"]["answers"][0]["page"] == 2
+    assert replies["search_handbook0"]["answers"][0]["page"] == 3
     assert replies["search_handbook1"]["found"] is False  # rent exceptions are never answered
     assert transport.audio > 0 and session.audio_in > 0
     assert "Use American English" in fake_live["config"].system_instruction

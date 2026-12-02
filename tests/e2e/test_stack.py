@@ -101,7 +101,7 @@ def test_pubsub_push_to_worker():
     done = wait(row["id"])
     assert done["state"] == "ESCALATED" and done["generation"] == 1 and done["outbox"] == "done"
     assert done["created"] <= done["dispatched"] <= done["claimed"] <= done["completed"]
-    assert done["result"]["answers"][0]["page"] == 2
+    assert done["result"]["answers"][0]["page"] == 3
     assert {d["status"] for d in done["deliveries"].values()} == {"SENT"}
     assert len(mail_to(address)) == 1
     assert f"inquiry={row['id']} generation=1" in logs("worker")
@@ -165,10 +165,10 @@ def test_redis_outage_falls_back_to_the_index():
     try:
         _, services = call("/api/system")
         assert {s["name"]: s["ok"] for s in services}["redis"] is False
-        row, _ = submit("redis-down", message="Is there a pet fee?")
+        row, _ = submit("redis-down", message="Is there a pet deposit?")
         done = wait(row["id"])
         assert done["state"] == "ANSWERED"
-        assert done["result"]["answers"][0]["section"] == "Pet fee"
+        assert done["result"]["answers"][0]["section"] == "Pets"
     finally:
         subprocess.run([*COMPOSE, "start", "redis"], cwd=ROOT, check=True, capture_output=True)
 
@@ -182,8 +182,8 @@ def test_persona_through_the_stack(expected):
     done = wait(row["id"])
     result = done["result"]
     assert result["fields"] == expected["fields"]
-    answered = [(a["question"], a["section"], a["page"]) for a in result["answers"]]
-    assert answered == [(a["question"], a["section"], a["page"]) for a in expected["answered"]]
+    answered = [(a["question"], a["citation"]) for a in result["answers"]]
+    assert answered == [(a["question"], a["citation"]) for a in expected["answered"]]
     assert result["review"] == expected["escalated"]
     assert done["state"] == expected["state"]
     assert done["deliveries"]["prospect"]["recipient"] == expected["reply_to"]

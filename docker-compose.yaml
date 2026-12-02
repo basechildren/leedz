@@ -16,7 +16,7 @@ x-app-env: &app-env
   PUBSUB_EMULATOR_HOST: pubsub:8085
   STORAGE_EMULATOR_HOST: http://gcs:4443
   HANDBOOK_BUCKET: leadpulse-handbooks
-  HANDBOOK_PREFIX: handbooks/local
+  HANDBOOK_PREFIX: packets/local
   TASK_TOPIC: leadpulse-tasks
   LLM_BACKEND: ${LLM_BACKEND:-fake}
   DELIVERY_MODE: smtp
@@ -105,7 +105,7 @@ services:
   gcs:
     image: fsouza/fake-gcs-server:1.52
     command: ["-scheme", "http", "-port", "4443", "-public-host", "gcs:4443", "-data", "/data"]
-    volumes: ["./src/leadpulse/handbooks:/data/leadpulse-handbooks/handbooks/local:ro"]
+    volumes: ["./src/leadpulse/packets:/data/leadpulse-handbooks/packets/local:ro"]
     ports: ["127.0.0.1:4443:4443"]
 
   fake-gmail:

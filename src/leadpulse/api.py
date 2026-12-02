@@ -364,8 +364,31 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             raise HTTPException(404, "Inquiry not found")
         return row
 
+    @app.get("/api/documents/{property_id}")
+    def documents(property_id: Property):
+        manifest = svc().book.manifest(property_id)
+        return [
+            {
+                "slug": d["slug"],
+                "title": d["title"],
+                "pages": d["pages"],
+                "template": d["template"],
+                "url": f"/api/documents/{property_id}/{d['slug']}",
+            }
+            for d in manifest["documents"]
+        ]
+
+    @app.get("/api/documents/{property_id}/{slug}")
+    def document(property_id: Property, slug: str):
+        try:
+            data = svc().book.document(property_id, slug)
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown document") from exc
+        return Response(data, media_type="application/pdf")
+
     @app.get("/api/handbooks/{property_id}")
     def handbook(property_id: Property):
+        """The property's main agreement (kept for older links)."""
         return Response(svc().book.pdf(property_id), media_type="application/pdf")
 
     @app.post("/ops/sweep")

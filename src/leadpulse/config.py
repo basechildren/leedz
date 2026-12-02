@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     google_cloud_project: str = "leedz-local"
     task_topic: str = "leadpulse-tasks"
     handbook_bucket: str = ""
-    handbook_prefix: str = "handbooks/v1"
+    handbook_prefix: str = "packets"
     llm_backend: Literal["fake", "gemini"] = "fake"
     gemini_model: str = ""
     delivery_mode: Literal["capture", "smtp", "gmail"] = "capture"

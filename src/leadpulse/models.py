@@ -1,7 +1,7 @@
 """Domain definitions shared by every component.
 
 The supported properties, the inquiry request model and the fields extracted from an inquiry.
-Policy answers come from each property's handbook (see ``retrieval`` and ``answering``).
+Policy answers come from each property's lease documents (see ``retrieval`` and ``answering``).
 """
 
 import re
@@ -9,8 +9,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-Property = Literal["aspen-court", "pine-court"]
-PROPERTIES = {"aspen-court": "Aspen Court", "pine-court": "Pine Court"}
+Property = Literal["aspen-court", "pine-court", "maple-flats"]
+PROPERTIES = {
+    "aspen-court": "Aspen Court",
+    "pine-court": "Pine Court",
+    "maple-flats": "Maple Flats",
+}
 EXAMPLE = "Can I bring my indoor cat? Would the owner consider a lower rent?"
 PHONE = re.compile(
     r"(?<![\d+])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)"

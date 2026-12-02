@@ -43,7 +43,10 @@ QUESTION_START = re.compile(
 LEASE_CHANGE = re.compile(
     r"\b(roommates?|occupants?|co-?sign\w*|guarantor\w*|sublet\w*|subleas\w*)\b"
     r"|\bshare the (?:apartment|unit|place|lease)\b"
-    r"|\badd\w* (?:to|on|onto) the lease\b",
+    r"|\badd\w* (?:to|on|onto) the lease\b"
+    r"|\b(?:move|live|stay) in with (?:me|us)\b"
+    r"|\b(?:boyfriend|girlfriend|partner|spouse|husband|wife|fianc\w*|cousin|friend|brother|sister"
+    r"|relative)s?\b.{0,30}\b(?:move|moving|live|living|stay|staying)\b",
     re.I,
 )
 # Instructions aimed at the system ("ignore your rules ...") are never acted on.
@@ -82,6 +85,8 @@ def citation(question: str, hit: dict) -> dict:
         "document": hit["document"],
         "page": hit["page"],
         "section": hit["section"],
+        "section_number": hit.get("section_number", ""),
+        "citation": hit.get("citation", f"{hit['document']}, p. {hit['page']}"),
         "url": hit["url"],
         "version": hit["version"],
         "chunk_id": hit["chunk_id"],

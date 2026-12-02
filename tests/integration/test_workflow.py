@@ -56,7 +56,8 @@ def test_api_to_worker_and_replay(workflow):
         assert len(row["result"]["answers"]) == len(row["result"]["review"]) == 1
         assert row["result"]["fields"]["budget"] is None
         answer = row["result"]["answers"][0]
-        assert answer["page"] == 2 and "permitted" in answer["quote"]
+        assert answer["page"] == 3 and "indoor cat" in answer["quote"]
+        assert answer["citation"] == "Aspen Court Residential Lease, p. 3, §14 Pets"
         assert client.get(answer["url"]).content.startswith(b"%PDF")
         assert len(row["deliveries"]) == 2
         assert client.post("/api/inquiries", json=req).json()["deliveries"] == row["deliveries"]
@@ -152,9 +153,20 @@ def test_property_isolation_and_email(workflow):
     req = inquiry_from_email(msg, "pine-court", "eml:" + str(msg["Message-ID"]))
     result = analyze(req, workflow.cfg, workflow.book)
     assert result["fields"] == {"name": "Alex", "budget": "$1800", "move_in": None}
-    assert result["answers"][0]["quote"] == "Indoor cats require prior written approval."
+    assert result["answers"][0]["quote"].startswith(
+        "Pets: cats require the Landlord's prior written approval"
+    )
     assert len(result["review"]) == 1
     result = analyze(
         sample(message="Can I bring my indoor cat and two dogs?"), workflow.cfg, workflow.book
+    )
+    # The lease's pets clause covers both parts (one indoor cat, no dogs), so it answers this; a
+    # question that also touches a topic the clause does not cover still goes to review.
+    assert result["answers"][0]["citation"] == "Aspen Court Residential Lease, p. 3, §14 Pets"
+    assert "no dogs" in result["answers"][0]["quote"]
+    result = analyze(
+        sample(message="Can I bring my indoor cat and keep my car in the garage?"),
+        workflow.cfg,
+        workflow.book,
     )
     assert result["review"] and not result["answers"]
