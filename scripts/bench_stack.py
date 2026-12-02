@@ -38,7 +38,9 @@ def wait_healthy(timeout: float = 180) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            if all(s["ok"] for s in call("/api/system")):
+            report = call("/api/status")
+            services = [s for group in report["groups"] for s in group["services"]]
+            if services and all(s["history"] and s["state"] == "operational" for s in services):
                 return
         except OSError:
             pass

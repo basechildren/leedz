@@ -52,12 +52,9 @@ export type Inquiry = {
 export type Config = {
   properties: Record<string, string>;
   profile: string;
-  delivery: string;
   model: string;
   example: string;
   emulators?: boolean;
-  cache?: string;
-  git_sha?: string;
 };
 export type Sample = {
   file: string;

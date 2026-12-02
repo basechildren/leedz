@@ -8,10 +8,7 @@ import logging
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path
 from typing import get_args
 
@@ -125,7 +122,10 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         return app
 
     if cfg.role == "worker":
-        # Pub/Sub retries non-2xx responses. An active lease must remain retryable.
+        # Pub/Sub acks a 2xx and redelivers anything else with backoff, dead-lettering after
+        # max_delivery_attempts. So a malformed envelope is 400 (it can never succeed and should
+        # end in the dead-letter topic), a claim held by another worker is 503 (try later), and
+        # finished or duplicate work is 204.
         @app.post("/tasks", status_code=204)
         def push(body: dict):
             try:
@@ -148,24 +148,10 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         return {
             "properties": PROPERTIES,
             "profile": cfg.profile,
-            "delivery": cfg.delivery_mode,
             "model": cfg.llm_backend,
             "example": EXAMPLE,
             "emulators": bool(os.environ.get("FIRESTORE_EMULATOR_HOST")),
-            "cache": cfg.cache_mode,
-            "git_sha": cfg.git_sha,
         }
-
-    @app.get("/api/system")
-    def system():
-        """Live health of the services this deployment depends on (configured by SYSTEM_CHECKS)."""
-
-        def one(check: tuple[str, str]) -> dict:
-            ok, ms, detail = service_status.probe(check[1])
-            return {"name": check[0], "ok": ok, "detail": detail, "ms": ms}
-
-        with ThreadPoolExecutor(max(1, len(checks))) as pool:
-            return list(pool.map(one, checks))
 
     @app.get("/api/status")
     def status_page():
@@ -186,17 +172,10 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
                 "persona": s["persona"],
                 "property": s["property"],
                 "reply_to": s["reply_to"],
-                "message": sample_message(s["file"]),
+                "message": read_eml(Path(cfg.samples_dir) / s["file"], s["property"]).message,
             }
             for s in samples()
         ]
-
-    def sample_message(file: str) -> str:
-        raw = (Path(cfg.samples_dir) / file).read_bytes()
-        part = (
-            BytesParser(policy=policy.default).parsebytes(raw).get_body(preferencelist=("plain",))
-        )
-        return part.get_content().strip() if part is not None else ""
 
     @app.post("/api/samples/{name}", status_code=202)
     def submit_sample(name: str, background: BackgroundTasks):

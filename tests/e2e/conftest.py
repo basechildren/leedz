@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from urllib.request import urlopen
@@ -14,9 +15,10 @@ def stack_ready():
     deadline = time.monotonic() + 180
     while True:
         try:
-            with urlopen(api + "/api/system", timeout=5) as response:
-                body = response.read().decode()
-            if '"ok":false' not in body.replace(" ", ""):
+            with urlopen(api + "/api/status", timeout=5) as response:
+                report = json.load(response)
+            services = [s for group in report["groups"] for s in group["services"]]
+            if services and all(s["history"] and s["state"] == "operational" for s in services):
                 return
         except OSError:
             pass

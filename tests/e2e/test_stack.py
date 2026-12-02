@@ -74,18 +74,17 @@ def logs(service: str) -> str:
     return out.stdout
 
 
+def services() -> dict[str, dict]:
+    _, report = call("/api/status")
+    return {s["id"]: s for group in report["groups"] for s in group["services"]}
+
+
 def test_stack_is_healthy():
-    _, services = call("/api/system")
-    assert {s["name"]: s["ok"] for s in services} == {
-        "api": True,
-        "worker": True,
-        "pubsub": True,
-        "firestore": True,
-        "gcs": True,
-        "mailpit": True,
-        "fake-gmail": True,
-        "redis": True,
-    }
+    states = {name: s["state"] for name, s in services().items()}
+    assert states == dict.fromkeys(
+        ["api", "worker", "pubsub", "firestore", "gcs", "mailpit", "fake-gmail", "redis"],
+        "operational",
+    )
     _, config = call("/api/config")
     assert config["emulators"] and config["profile"] == "gcp" and config["model"] == "fake"
 
@@ -171,8 +170,6 @@ def until(predicate, timeout: float = 30):
 def test_redis_outage_falls_back_to_the_index_and_shows_as_an_incident():
     subprocess.run([*COMPOSE, "stop", "redis"], cwd=ROOT, check=True, capture_output=True)
     try:
-        _, services = call("/api/system")
-        assert {s["name"]: s["ok"] for s in services}["redis"] is False
         row, _ = submit("redis-down", message="Is there a pet deposit?")
         done = wait(row["id"])
         assert done["state"] == "ANSWERED"
