@@ -46,9 +46,12 @@ G.711 mu-law, which `live.py` converts with NumPy (Python 3.13 removed `audioop`
 browser phone at <http://127.0.0.1:8030>. Answering connects your mic and speaker to the same
 Gemini Live agent a phone call reaches. Twilio is never contacted. Gemini Live does run on
 Vertex AI, so the voice container needs Application Default Credentials
-(`gcloud auth application-default login`), mounted read-only by docker compose.
+(`gcloud auth application-default login`), mounted read-only by docker compose. Because that
+spends Vertex AI credits, the `voice` service sits behind a compose profile: plain `make up`
+never starts it and leaves `VOICE_MODE=off` on the workers.
 
-1. `docker compose up -d --build`
+1. `make voice-up` (the full local stack plus the `voice` service, workers in simulated mode);
+   `make voice-down` stops it and turns simulated calling off again.
 2. Submit an inquiry with a number in the console (<http://127.0.0.1:8010>), e.g.
    "Hi, my name is Dana. Can I bring my indoor cat? Is parking included? Would the owner consider a
    lower rent? Call me at 303-555-0123."

@@ -180,6 +180,7 @@ All commands go through the Makefile; `make help` prints this list:
 | `make bench-inprocess` | In-process benchmark (TestClient + SQLite); results in `.leadpulse/benchmark/` |
 | `make demo-personas` | Submit the 7 persona emails to the running stack and print answered/escalated counts |
 | `make gmail-drop` | Drop the persona emails into the fake Gmail inbox |
+| `make voice-up` / `make voice-down` | Add the simulated phone and Gemini Live agent at http://127.0.0.1:8030 (**uses Vertex AI credits**; see `docs/voice-agent.md`) |
 | `make lint` | Ruff lint + format check, Pyright, and oxlint for the console |
 | `make format` | Apply Ruff formatting and fixes |
 | `make dev` | Run the API without Docker on port 8010 (SQLite, in-process workers; stop `make up` first) |
