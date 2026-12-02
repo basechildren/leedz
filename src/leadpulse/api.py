@@ -8,11 +8,17 @@ Pub/Sub push endpoint.
 import base64
 import json
 import logging
+import os
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 from typing import get_args
 from urllib.parse import parse_qsl
+from urllib.request import urlopen
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -21,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from leadpulse import __version__, voice
 from leadpulse.answering import analyze
 from leadpulse.config import Settings, get_settings
+from leadpulse.email_intake import inquiry_from_email
 from leadpulse.gmail import Gmail
 from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, Property
 from leadpulse.workflow import Busy, Conflict, Workflow
@@ -172,7 +179,58 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             "delivery": cfg.delivery_mode,
             "model": cfg.llm_backend,
             "example": EXAMPLE,
+            "emulators": bool(os.environ.get("FIRESTORE_EMULATOR_HOST")),
+            "cache": cfg.cache_mode,
+            "git_sha": cfg.git_sha,
         }
+
+    def probe(name: str, url: str) -> dict:
+        started = time.perf_counter()
+        try:
+            if url.startswith("redis://"):
+                from redis import Redis
+
+                Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1).ping()
+            else:
+                with urlopen(url, timeout=2) as response:
+                    response.read(256)
+            ok, detail = True, "ok"
+        except Exception as exc:
+            ok, detail = False, type(exc).__name__
+        ms = round((time.perf_counter() - started) * 1000, 1)
+        return {"name": name, "ok": ok, "detail": detail, "ms": ms}
+
+    @app.get("/api/system")
+    def system():
+        """Health of the services this deployment depends on (configured by SYSTEM_CHECKS)."""
+        checks = [tuple(item.split("=", 1)) for item in cfg.system_checks.split(",") if "=" in item]
+        if cfg.cache_mode == "redis":
+            checks.append(("redis", cfg.redis_url))
+        with ThreadPoolExecutor(max(1, len(checks))) as pool:
+            return list(pool.map(lambda c: probe(*c), checks))
+
+    def samples() -> list[dict]:
+        folder = Path(cfg.samples_dir) if cfg.samples_dir else None
+        if not folder or not (folder / "expected.json").is_file():
+            return []
+        return json.loads((folder / "expected.json").read_text())["personas"]
+
+    @app.get("/api/samples")
+    def list_samples():
+        return [
+            {"file": s["file"], "persona": s["persona"], "property": s["property"]}
+            for s in samples()
+        ]
+
+    @app.post("/api/samples/{name}", status_code=202)
+    def submit_sample(name: str, background: BackgroundTasks):
+        sample = next((s for s in samples() if s["file"] == name), None)
+        if sample is None:
+            raise HTTPException(404, "Unknown sample")
+        raw = (Path(cfg.samples_dir) / sample["file"]).read_bytes()
+        msg = BytesParser(policy=policy.default).parsebytes(raw)
+        req = inquiry_from_email(msg, sample["property"], "eml:" + str(msg["Message-ID"]))
+        return submit(req, background)
 
     @app.post("/api/inquiries", status_code=202)
     def submit(req: Inquiry, background: BackgroundTasks):
@@ -205,7 +263,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
 
     @app.post("/ops/gmail-sync")
     def gmail_sync():
-        if not cfg.gmail_credentials_file:
+        if not (cfg.gmail_credentials_file or cfg.gmail_api_base):
             raise HTTPException(409, "Configure the dedicated Gmail test inbox first")
         return {"accepted": Gmail(cfg).sync(lambda req: svc().try_dispatch(svc().accept(req)))}
 

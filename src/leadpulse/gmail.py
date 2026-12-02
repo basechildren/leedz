@@ -14,6 +14,13 @@ from leadpulse.models import PROPERTIES
 
 class Gmail:
     def __init__(self, cfg: Settings):
+        if cfg.gmail_api_base:
+            # Local stack: the same calls against a fake mailbox (scripts/fake_gmail.py).
+            import requests
+
+            self.http = requests.Session()
+            self.base = cfg.gmail_api_base.rstrip("/") + "/gmail/v1/users/me"
+            return
         from google.auth.transport.requests import AuthorizedSession
         from google.oauth2.credentials import Credentials
 

@@ -16,13 +16,13 @@ from leadpulse import voice
 from leadpulse.answering import analyze
 from leadpulse.config import Settings
 from leadpulse.delivery import messages, send
+from leadpulse.failpoints import armed, crash
 from leadpulse.models import Inquiry
 from leadpulse.retrieval import Handbook
 from leadpulse.storage import FirestoreStore, SQLiteStore, Store
 
 log = logging.getLogger("uvicorn.error")
 TERMINAL = {"ANSWERED", "ESCALATED", "FAILED"}
-LEASE_SECONDS = 120
 MAX_ATTEMPTS = 5
 
 
@@ -76,23 +76,25 @@ class Workflow:
         assert record is not None
         return record
 
-    def dispatch(self, record):
+    def dispatch(self, record, from_sweep: bool = False):
         if record["outbox"] != "pending" or self.cfg.profile != "gcp":
             return
         key = record["id"]
+        if not from_sweep and armed(self.cfg, "publish", record["input"]["source_id"]):
+            raise RuntimeError("failpoint publish")
         topic = self.publisher.topic_path(self.cfg.google_cloud_project, self.cfg.task_topic)
         self.publisher.publish(topic, json.dumps({"id": key, "v": 1}).encode()).result(timeout=8)
 
         def sent(old):
             if old and old["outbox"] == "pending":
-                return {**old, "outbox": "dispatched"}
+                return {**old, "outbox": "dispatched", "dispatched": time.time()}
             return None
 
         self.store.mutate(key, sent)
 
-    def try_dispatch(self, record):
+    def try_dispatch(self, record, from_sweep: bool = False):
         try:
-            self.dispatch(record)
+            self.dispatch(record, from_sweep)
         except Exception as exc:
             log.warning("publish deferred inquiry=%s error=%s", record["id"], type(exc).__name__)
             return False
@@ -102,7 +104,7 @@ class Workflow:
         count = 0
         for row in self.store.pending(100):
             if self.cfg.profile == "gcp":
-                count += int(self.try_dispatch(row))
+                count += int(self.try_dispatch(row, from_sweep=True))
             else:
                 try:
                     self.process(row["id"])
@@ -124,7 +126,7 @@ class Workflow:
                 "state": "PROCESSING",
                 "generation": old["generation"] + 1,
                 "claimed": time.time(),
-                "lease_until": time.time() + LEASE_SECONDS,
+                "lease_until": time.time() + self.cfg.lease_seconds,
             }
 
         record = self.store.mutate(key, claim)
@@ -148,6 +150,10 @@ class Workflow:
         try:
             result = record["result"] or analyze(Inquiry(**record["input"]), self.cfg, self.book)
             save({"result": result})
+            source = record["input"]["source_id"]
+            crash(self.cfg, "crash_always", source)
+            if generation == 1:
+                crash(self.cfg, "crash_mid_processing", source)
             parked = self.call_first(record, save)
             if parked:
                 log.info("inquiry=%s generation=%d state=CALLING", key, generation)
@@ -176,6 +182,8 @@ class Workflow:
                 save({"deliveries": deliveries})
                 try:
                     provider_id = send(self.cfg, recipient, subject, body, key + "-" + role)
+                    if generation == 1 and role == "prospect":
+                        crash(self.cfg, "crash_after_send", source)
                 except Exception as exc:
                     deliveries[role] = {
                         **delivery,

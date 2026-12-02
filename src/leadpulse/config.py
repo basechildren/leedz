@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     voice_base_url: str = ""
     voice_allowed_numbers: str = ""
     git_sha: str = "dev"
+    # Seconds a worker's claim lasts (Cloud Run timeout is 100 s; e2e tests shorten it).
+    lease_seconds: float = Field(default=120, gt=0)
+    # Comma-separated fault-injection points for local failure tests (see failpoints.py).
+    failpoints: str = ""
+    # Local stack only: Gmail API base URL of a fake mailbox (scripts/fake_gmail.py).
+    gmail_api_base: str = ""
+    # Local stack only: folder of persona .eml files offered by the console.
+    samples_dir: str = ""
+    # Local stack only: URLs the console's System panel checks, as "name=url" pairs.
+    system_checks: str = ""
 
 
 @lru_cache
