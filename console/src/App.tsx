@@ -1,80 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import "./App.css";
+import { request } from "./api";
+import { HandbookList } from "./components/HandbookList";
+import { InquiryDetail } from "./components/InquiryDetail";
+import { StatusBadge } from "./components/StatusBadge";
+import { clock, states } from "./format";
+import type { Config, Inquiry, Input } from "./types";
 
-type Input = {
-  property_id: string;
-  message: string;
-  source_id: string;
-  reply_to: string;
-};
-type Answer = {
-  question: string;
-  quote: string;
-  document: string;
-  page: number;
-  url: string;
-};
-type Result = {
-  fields: Record<string, string | null>;
-  answers: Answer[];
-  review: string[];
-};
-type Delivery = {
-  subject: string;
-  body: string;
-  recipient: string;
-  status: string;
-  mode: string;
-};
-type Inquiry = {
-  id: string;
-  input: Input;
-  created: number;
-  completed: number | null;
-  generation: number;
-  state: string;
-  deliveries: Record<string, Delivery>;
-  result: Result | null;
-};
-type Config = {
-  properties: Record<string, string>;
-  profile: string;
-  delivery: string;
-  model: string;
-  example: string;
-};
-const states: Record<string, string> = {
-  RECEIVED: "Received",
-  PROCESSING: "Processing",
-  ANSWERED: "Answered",
-  ESCALATED: "Needs review",
-  FAILED: "Failed",
-};
-const clock = (n: number) =>
-  new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(n * 1000);
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(
-      typeof body.detail === "string"
-        ? body.detail
-        : "Request failed (" + response.status + ").",
-    );
-  }
-  return response.json();
-}
-function Badge({ state }: { state: string }) {
-  return (
-    <span className={"badge " + state.toLowerCase()}>
-      {states[state] || state}
-    </span>
-  );
-}
 function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [rows, setRows] = useState<Inquiry[]>([]);
@@ -219,22 +151,7 @@ function App() {
           </p>
         )}
         {view === "handbooks" ? (
-          <div className="books">
-            {Object.entries(props).map(([id, name]) => (
-              <article key={id}>
-                <span className="docicon">PDF</span>
-                <h2>{name}</h2>
-                <p>Resident handbook · Edition 1</p>
-                <a
-                  href={"/api/handbooks/" + id}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open handbook ↗
-                </a>
-              </article>
-            ))}
-          </div>
+          <HandbookList properties={props} />
         ) : (
           <>
             <div
@@ -289,7 +206,7 @@ function App() {
                         <time>{clock(r.created)}</time>
                       </span>
                       <strong>{r.input.message}</strong>
-                      <Badge state={r.state} />
+                      <StatusBadge state={r.state} />
                     </button>
                   ))}
                   {!visible.length && (
@@ -308,89 +225,12 @@ function App() {
                   )}
                 </div>
               </section>
-              <section className="detail">
-                {current ? (
-                  <>
-                    <div className="sectionhead">
-                      <span className="id">INQ / {current.id.slice(0, 8)}</span>
-                      <Badge state={current.state} />
-                    </div>
-                    <h2>{props[current.input.property_id]}</h2>
-                    <p className="original">{current.input.message}</p>
-                    <div className="meta">
-                      <span>{current.input.reply_to}</span>
-                      <span>{clock(current.created)}</span>
-                    </div>
-                    {current.result && (
-                      <>
-                        <div className="fields">
-                          {Object.entries(current.result.fields).map(
-                            ([k, v]) => (
-                              <div key={k}>
-                                <span>{k.replace("_", " ")}</span>
-                                <b>{v ?? "Unspecified"}</b>
-                              </div>
-                            ),
-                          )}
-                        </div>
-                        {current.result.answers.map((a, i) => (
-                          <div className="evidence" key={i}>
-                            <h3>Supported answer</h3>
-                            <p>{a.quote}</p>
-                            <a href={a.url} target="_blank" rel="noreferrer">
-                              {a.document} · p. {a.page} ↗
-                            </a>
-                          </div>
-                        ))}
-                        {!!current.result.review.length && (
-                          <div className="review">
-                            <h3>Manager review</h3>
-                            <ul>
-                              {current.result.review.map((q, i) => (
-                                <li key={i}>{q}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </>
-                    )}
-                    <h3 className="deliveryheading">Delivery history</h3>
-                    {Object.entries(current.deliveries).map(([role, v]) => (
-                      <details key={role}>
-                        <summary>
-                          <span>{role}</span>
-                          <small>
-                            {v.status.toLowerCase()} · {v.mode}
-                          </small>
-                        </summary>
-                        <p>{v.recipient}</p>
-                        <strong>{v.subject}</strong>
-                        <pre>{v.body}</pre>
-                      </details>
-                    ))}
-                    {!Object.keys(current.deliveries).length && (
-                      <p>Waiting for the worker.</p>
-                    )}
-                    <div className="actions">
-                      <button
-                        disabled={saving}
-                        onClick={() => void submit(current.input, true)}
-                      >
-                        Replay inquiry
-                      </button>
-                      <span>Attempt {current.generation}</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="empty big">
-                    <div className="paper" aria-hidden="true">
-                      ≡
-                    </div>
-                    <h2>Inquiry details</h2>
-                    <p>Answers, citations and manager handoffs appear here.</p>
-                  </div>
-                )}
-              </section>
+              <InquiryDetail
+                current={current}
+                properties={props}
+                saving={saving}
+                onReplay={(input) => void submit(input, true)}
+              />
             </div>
           </>
         )}
