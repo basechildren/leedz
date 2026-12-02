@@ -38,9 +38,11 @@ talks to) are in [docs/architecture.md](docs/architecture.md).
  └────────────────────────┘                      └──────────────────────────────┘
                                                                │
      1. claim: generation += 1, lease_until = now + 120 s (transaction)
-     2. retrieve handbook PDF from Cloud Storage (page 2 policy text, cached per version)
-     3. extract name / budget / move-in (regex, or Gemini on Vertex AI when enabled)
-     4. match each sentence to a supported policy question, everything else → review
+     2. extract name / budget / move-in (regex, or Gemini on Vertex AI when enabled)
+     3. search each question in the property's BM25S index of page-aware handbook chunks
+        (PDF from Cloud Storage; index reused per document version; results cached in Redis)
+     4. answer with the best chunk + document/page citation, or send to review (low score,
+        rent exception, several topics in one question)
      5. record each delivery as IN_PROGRESS, send, then record SENT / CAPTURED / REVIEW
      6. finish as ANSWERED or ESCALATED, only if this worker still owns the claim
                                                                │
@@ -78,10 +80,10 @@ leedz/
 │   ├── api.py            FastAPI app: /api/*, /ops/*, /health (api role); POST /tasks (worker role)
 │   ├── workflow.py       intake + outbox, dispatch/sweep, claim with lease + generation, deliveries
 │   ├── storage.py        FirestoreStore (cloud) and SQLiteStore (local) with atomic mutate()
-│   ├── models.py         properties, Inquiry model, supported policy topics
-│   ├── retrieval.py      handbook PDF loading (Cloud Storage or bundled) and evidence cache
+│   ├── models.py         properties, Inquiry model, extracted fields
+│   ├── retrieval.py      PDF loading, page-aware chunking, BM25S index per property, result cache
 │   ├── extraction.py     name / budget / move-in extraction (regex or Gemini)
-│   ├── answering.py      sentence-level answer-or-review decision with citations
+│   ├── answering.py      answer-or-review decision per sentence, with document/page citations
 │   ├── delivery.py       prospect reply + manager summary; capture / SMTP / Gmail sending
 │   ├── gmail.py          Gmail API client (send, label-based intake)
 │   ├── email_intake.py   email → Inquiry
@@ -180,7 +182,7 @@ sets these variables.
 | `MANAGER_EMAIL` | `manager@example.test` | Recipient of manager summaries |
 | `GMAIL_TEST_RECIPIENT` | *(empty)* | Only address (besides the manager) that `gmail` mode may send to |
 | `GMAIL_CREDENTIALS_FILE` | *(empty)* | Path to an authorized-user OAuth JSON for Gmail mode |
-| `CACHE_MODE` | `memory` | Handbook evidence cache: `memory`, `redis` or `off` |
+| `CACHE_MODE` | `memory` | Retrieval cache: `memory` (index + results in process), `redis` (index in process, results in Redis) or `off` (rebuild every time) |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis connection for `CACHE_MODE=redis` |
 | `WORKER_THREADS` | `1` | In-process worker threads in the local profile (1–8) |
 | `LOCAL_POLL_SECONDS` | `0.25` | Local worker poll interval |
@@ -292,7 +294,7 @@ destroy. The foundation state bucket has `prevent_destroy` set.
 ## Testing
 
 ```bash
-make test     # 7 tests
+make test     # 21 tests
 make lint
 ```
 
@@ -318,13 +320,31 @@ make lint
   name and budget, quotes Pine Court's (not Aspen Court's) cat policy, and a compound question
   ("cat and two dogs") goes to review instead of being answered.
 
+`tests/unit/test_retrieval.py` covers retrieval and answering on the real handbook PDFs:
+
+- **Chunking:** every page produces chunks with unique ids carrying property, document, page and
+  content-hash version; each property's cat policy is one chunk on page 2.
+- **Ranking and isolation:** "Can I bring my indoor cat?" ranks the Cats chunk on page 2 first for
+  each property, every hit belongs to the asked property, and the answer never quotes the other
+  property's policy; parking, deposit and lease questions cite their own page.
+- **Escalation:** a weak match below `MIN_SCORE` and a question with no handbook words go to
+  review; a rent-exception question goes to review even though a "Rent payment" chunk matches.
+- **Model citations:** a Gemini selection citing a chunk that was not retrieved for this
+  question (for example the other property's chunk) is rejected.
+- **Cache modes:** `off`, `memory` and `redis` (with Redis unreachable) return the same results.
+
 `tests/unit/test_health.py` checks the `/health` response shape.
 
 ## Known limitations
 
-- Only two synthetic properties and three policy topics (cats, parking, security deposit) are
-  supported; question matching is whole-sentence regular expressions, so anything else is
-  escalated to the manager.
+- Only two synthetic handbooks (3 and 4 pages) are indexed. Chunking relies on their simple
+  layout (a heading line, then a paragraph ending in a period); arbitrary PDFs would need a more
+  robust parser.
+- Retrieval is lexical (BM25 with a light plural fold), so paraphrases that share no words with
+  the handbook ("Can I have a kitty?") are escalated rather than answered. `MIN_SCORE` (1.0) was
+  tuned on these two handbooks.
+- With the default deterministic backend, a question is answered only if one chunk covers all of
+  its handbook words; this is conservative and escalates some answerable multi-part questions.
 - Extraction is deterministic regex by default. Gemini extraction is wired up through Vertex AI
   but only runs when `gemini_model` is set.
 - Email is captured, not sent, in the cloud unless a Gmail OAuth secret and two dedicated test
@@ -336,5 +356,4 @@ make lint
 - The deployed API is private; there is no end-user authentication beyond Cloud Run IAM.
 - Cloud Run services scale to zero, so the first request after idle has a cold start.
 - There is no CI pipeline; tests and lint are run locally.
-- `bm25s` and the OpenTelemetry packages are declared in `pyproject.toml` but not used yet;
-  retrieval reads the cited line under a fixed handbook heading rather than ranking passages.
+- The OpenTelemetry packages are declared in `pyproject.toml` but not wired up yet.

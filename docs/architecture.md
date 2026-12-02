@@ -23,9 +23,20 @@ are given in `code` so each step can be found quickly.
     - generation already 5 → FAILED
  7. answering.analyze():
       extraction.extract()  name / budget / move-in (regex, or Gemini on Vertex AI)
-      retrieval.Handbook    PDF from Cloud Storage → page-2 policy text per topic (cached)
-      each sentence that fully matches a topic pattern (models.INTENTS) → cited answer,
-      everything else → manager review list
+      for each sentence of the message:
+        rent exception (lower rent, discount, negotiate)        → review (application rule)
+        question → retrieval.Handbook.search(property, question, k=3)
+          - PDF from Cloud Storage, split into page-aware chunks
+            (chunk id, property, document, page, section, text, content-hash version)
+          - BM25S index for this property + document version, built once per process
+          - results cached by property + version + normalised query (memory or Redis)
+        best score < MIN_SCORE (1.0) or no hits                  → review
+        best chunk covers the whole question                     → answer = chunk text,
+          (fake backend: all handbook words of the question         cited by document + page
+           are in that chunk; gemini backend: the model cites
+           chunk ids, validated against the retrieved set)
+        otherwise (extra conditions, several topics)             → review
+        statements of fact only (name, budget, move-in)          → neither
  8. delivery.messages() builds the prospect reply and manager summary. For each one:
       record IN_PROGRESS → delivery.send() → record SENT / CAPTURED / REVIEW
     A delivery found IN_PROGRESS by a later worker is marked REVIEW, never re-sent.
@@ -50,10 +61,10 @@ through Pub/Sub.
 | `storage.py` | `FirestoreStore` (cloud) and `SQLiteStore` (local), both exposing an atomic read-modify-write `mutate()` | Firestore transactions give per-document atomicity with no servers to manage; SQLite `BEGIN IMMEDIATE` gives the same contract locally | `workflow`, `api` |
 | Pub/Sub `leadpulse-tasks` / `leadpulse-dead` | Decouple intake from processing; at-least-once delivery with backoff (10–120 s) and dead-lettering | Managed push delivery with retries; duplicates are made harmless by the claim/generation design | `api` (publish), `leadpulse-worker` (push) |
 | Cloud Scheduler `leadpulse-sweep` | Calls `/ops/sweep` every minute to republish inquiries whose post-commit publish failed | Closes the gap between the Firestore commit and the Pub/Sub publish | `api` |
-| `retrieval.py` + Cloud Storage bucket | Load a property's handbook PDF and extract the quoted line under each policy heading on page 2 | Answers must cite a real document; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path | `answering`, `api` (`/api/handbooks/{id}`), Redis (optional cache) |
-| Redis (local Docker stack) | Optional cache of parsed handbook evidence, keyed by PDF hash (`CACHE_MODE=redis`) | Shows a shared cache that degrades to re-reading the PDF if Redis is down | `retrieval` |
+| `retrieval.py` + Cloud Storage bucket | Load a property's handbook PDF, split it into page-aware chunks, build a BM25S index per property and document version, return top-k chunks with scores | Answers must cite a real document and page; BM25S is fast, dependency-light lexical search that needs no embedding service; one index per property makes cross-property citations impossible; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path and a new index | `answering`, `api` (`/api/handbooks/{id}`), Redis (optional cache) |
+| Redis (local Docker stack) | Optional cache of retrieval results keyed by property, document version and normalised query (`CACHE_MODE=redis`) | Shows a shared cache across workers that degrades to searching the in-process index if Redis is down | `retrieval` |
 | `extraction.py` | Pull name, budget and move-in date from the message | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message | `answering`, Vertex AI |
-| `answering.py` + `models.INTENTS` | Decide, sentence by sentence, what can be answered from the handbook and what goes to the manager | Whole-sentence matching avoids answering a question that carries extra conditions ("cat and two dogs") | `extraction`, `retrieval`, `workflow` |
+| `answering.py` | Decide, sentence by sentence, what can be answered from the retrieved chunks and what goes to the manager; rent exceptions always go to the manager | Score threshold plus a whole-question coverage check avoids answering a question that carries extra conditions ("cat and two dogs"); with Gemini, the model only chooses among this property's retrieved chunks and its citations are validated | `extraction`, `retrieval`, `workflow`, Vertex AI |
 | `delivery.py` + `gmail.py` | Build both emails; send by `capture`, `smtp` (Mailpit locally) or the Gmail API (allowlisted test mailboxes only) | Capture mode makes the cloud demo safe by default; Gmail needs an explicit OAuth secret in Secret Manager | `workflow`, Mailpit, Gmail API, Secret Manager |
 | `email_intake.py` + `gmail.py` sync | Convert an `.eml` or Gmail message into an `Inquiry`, using the Message-ID / Gmail ID as `source_id` | Reuses the idempotent intake path, so re-reading the same email cannot create a second inquiry | `cli`, `api` (`/ops/gmail-sync`) |
 | `cli.py` (`leadpulse`) | Command-line client for the same HTTP API | Scriptable demo and testing, works through `gcloud run services proxy` | `api` |
