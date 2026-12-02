@@ -94,14 +94,17 @@ leedz/
 ├── console/              React + TypeScript operator console (see console/README.md)
 ├── tests/
 │   ├── unit/             /health response
-│   └── integration/      end-to-end workflow and failure-mode tests
+│   ├── integration/      workflow, persona and voice tests (SQLite, in-process)
+│   └── e2e/              tests against the running Docker stack (`make e2e`)
 ├── samples/             inquiry.eml, plus personas/*.eml with expected.json (labelled outcomes)
-├── scripts/              benchmark.py, make_handbooks.py (run through make)
+├── scripts/              benchmarks, demo, handbook generator, local-stack helpers (run through make)
 ├── infra/
 │   ├── foundation/       Terraform: APIs, state bucket, Artifact Registry
-│   └── application/      Terraform: Firestore, Storage, Pub/Sub, IAM, Cloud Run, Scheduler
+│   ├── application/      Terraform: Firestore, Storage, Pub/Sub, IAM, Cloud Run, Scheduler
+│   └── local/            nginx config for the local worker pool
 ├── Dockerfile            multi-stage build: console (Node) + service (Python, uv)
-└── docker-compose.yaml   local stack: api + Mailpit + Redis
+├── docker-compose.yaml   local stack: api, workers, Pub/Sub/Firestore/GCS emulators, scheduler, ...
+└── docker-compose.e2e.yaml  failpoints and short timers for `make e2e`
 ```
 
 The Python package is `leadpulse`; the GitHub repository is still named `leedz`.
@@ -118,7 +121,7 @@ The Python package is `leadpulse`; the GitHub repository is still named `leedz`.
 | Google Cloud SDK (`gcloud`) | 594 | deployment |
 | Terraform | >= 1.6, < 2.0 (Google provider ~> 7.0) | deployment |
 
-## Quick start (local)
+## Quick start (local, no cloud account or credits)
 
 ```bash
 git clone https://github.com/basechildren/leedz.git
@@ -127,40 +130,84 @@ make install
 make up
 ```
 
-`make up` builds the image and starts three containers: the API (with in-process workers, SQLite
-storage, Redis cache and SMTP delivery), Mailpit and Redis.
+`make up` runs the same topology as Cloud Run, entirely in Docker. The extraction backend is the
+deterministic one (`LLM_BACKEND=fake`), and nothing calls Google, Gmail or Twilio.
 
-- Console: http://127.0.0.1:8010
-- Mailpit (captured prospect and manager emails): http://127.0.0.1:8025
-- Health check: `curl http://127.0.0.1:8010/health`
+| Container | Stands in for | Notes |
+|---|---|---|
+| `api` (`ROLE=api`) | Cloud Run `leadpulse-api` | Console, `/api/*`, `/ops/*` on http://127.0.0.1:8010 |
+| `worker` (`ROLE=worker`, scalable) | Cloud Run `leadpulse-worker` | Receives Pub/Sub pushes on `/tasks` |
+| `workers` (nginx) | Cloud Run load balancing | Spreads pushes over `worker` replicas |
+| `pubsub` (official emulator) | Pub/Sub | `leadpulse-tasks` with a push subscription to the workers, `leadpulse-dead` dead-letter topic; created by the one-shot `init` container (`scripts/local_init.py`) |
+| `firestore` (official emulator) | Firestore | The real `FirestoreStore` code path (transactions, outbox, claims) |
+| `gcs` (fake-gcs-server) | Cloud Storage | Serves `src/leadpulse/handbooks/*.pdf` as `gs://leadpulse-handbooks/handbooks/local/`; the app reads handbooks from it exactly as in the cloud |
+| `scheduler` | Cloud Scheduler | POSTs `/ops/sweep` (60 s) and `/ops/gmail-sync` (20 s) |
+| `fake-gmail` | Gmail API | A mailbox in `.leadpulse/mailbox/<property>/`; the real `Gmail.sync` code reads it (`make gmail-drop`) |
+| `redis` | (cache) | Retrieval result cache |
+| `mailpit` | Gmail send | Captures every outgoing email at http://127.0.0.1:8025 |
 
-Submit an inquiry from the console, or from the command line:
+Then, in the console at http://127.0.0.1:8010:
+
+- Click a **persona email** button to submit that sample (clicking it again replays it as a
+  duplicate and returns the same inquiry), or **New inquiry** to type one.
+- Select an inquiry to see its **timeline** (received → dispatched to Pub/Sub → claimed by a
+  worker → completed), attempts, extracted fields, cited answers with handbook page links,
+  manager review items and delivery records.
+- Open **System** to see the health of every container.
+
+From the command line:
 
 ```bash
 uv run leadpulse submit --key demo-1 --wait
 uv run leadpulse import-eml samples/inquiry.eml --property pine-court
-uv run leadpulse list
+make demo-personas     # all 7 persona emails through the API, with a results table
+make gmail-drop        # the same emails through the fake Gmail inbox and scheduled sync
 ```
 
-The example message ends `ESCALATED`: the cat question is answered from the Aspen Court
-handbook, page 2, and the rent question is sent to the manager for review. Both emails appear in
-Mailpit.
+The default message ends `ESCALATED`: the cat question is answered from the Aspen Court
+handbook, page 2, and the rent question goes to the manager. Both emails appear in Mailpit.
 
 All commands go through the Makefile; `make help` prints this list:
 
 | Command | What it does |
 |---|---|
 | `make install` | Install Python (uv) and console (pnpm) dependencies |
-| `make up` / `make down` | Start / stop the Docker stack (state is kept in the `leadpulse-state` volume) |
-| `make logs` | Follow API container logs |
-| `make dev` | Build the console and run the API with uvicorn on port 8010 without Docker (stop `make up` first; uses `.env` or the defaults: SQLite, capture delivery) |
-| `make ui` | Build the console into `console/dist` |
-| `make test` | Run the Python test suite |
+| `make up` / `make down` | Start / stop the local stack (emulator data lives in memory and is discarded on `down`) |
+| `make logs` | Follow the api and worker logs |
+| `make test` | Fast suite: unit and integration tests with SQLite, no Docker needed |
+| `make e2e` | Recreate the stack with failpoints and two workers, then run `tests/e2e` against it |
+| `make bench` | Load test the stack with 1 and 4 workers; writes `docs/evidence/local-load.md` |
+| `make bench-inprocess` | In-process benchmark (TestClient + SQLite); results in `.leadpulse/benchmark/` |
+| `make demo-personas` | Submit the 7 persona emails to the running stack and print answered/escalated counts |
+| `make gmail-drop` | Drop the persona emails into the fake Gmail inbox |
 | `make lint` | Ruff lint + format check, Pyright, and oxlint for the console |
 | `make format` | Apply Ruff formatting and fixes |
-| `make bench` | Burst benchmark (50 inquiries × 1 and 2 worker threads × 3 repeats); results in `.leadpulse/benchmark/` |
+| `make dev` | Run the API without Docker on port 8010 (SQLite, in-process workers; stop `make up` first) |
+| `make ui` | Build the console into `console/dist` |
 | `make handbooks` | Regenerate the synthetic handbook PDFs |
-| `make demo-personas` | Submit the 7 persona emails to the running stack and print answered/escalated counts (run `make up` first; results show in the console and Mailpit) |
+
+Scale the workers with `docker compose up -d --scale worker=4`. Local secrets, if any, go in
+`.env` (gitignored), which every app container reads.
+
+### Failure testing
+
+`FAILPOINTS` (see `src/leadpulse/failpoints.py`) injects faults for inquiries whose `source_id`
+contains `fp:<name>`: `publish` (the publish after the Firestore commit is lost),
+`crash_mid_processing` (the worker process exits after analysis) and `crash_after_send` (it
+exits after handing the email to SMTP, before recording it). `make e2e` enables them, shortens
+the claim lease to 4 s and runs:
+
+| e2e test | What it proves |
+|---|---|
+| Pub/Sub push to worker | API → Firestore → Pub/Sub emulator → nginx → worker; timeline order; one email |
+| 10 concurrent duplicates | One inquiry, one Pub/Sub message, one email; changed payload → 409 |
+| Lost publish | Outbox stays `pending`; the scheduler's sweep republishes it |
+| Worker crash | The claim expires (4 s) and attempt 2 finishes; still one email |
+| Uncertain send | The prospect email is marked `REVIEW`, never re-sent |
+| Dead letter | A malformed task is rejected 5 times and lands in the dead-letter topic |
+| Redis outage | `docker compose stop redis`: System shows it down, inquiries still answer |
+| 7 personas | Same results as `expected.json` through the full stack |
+| Fake Gmail | A dropped `.eml` is picked up by the scheduled `/ops/gmail-sync` |
 
 ## Configuration
 
@@ -332,7 +379,7 @@ destroy. The foundation state bucket has `prevent_destroy` set.
 ## Testing
 
 ```bash
-make test     # 35 tests
+make test     # fast suite (SQLite, no Docker)
 make lint
 ```
 
@@ -414,8 +461,11 @@ rule for both backends: an explicitly stated name wins, otherwise the sign-off n
   mailboxes are configured; Gmail mode refuses to send to any other address.
 - An email whose send outcome is unknown after a crash is marked for manual review rather than
   retried (at-most-once delivery).
-- The local profile replaces Firestore and Pub/Sub with SQLite and polling threads, so Pub/Sub
-  push behaviour is only covered by tests with a mocked publisher.
+- The emulators differ from the cloud in a few ways: no IAM or OIDC on the push (the worker is
+  only reachable inside the Docker network), Pub/Sub delivers pushes in rounds about 2 s apart,
+  and each local worker serves several pushes at once where Cloud Run's worker takes one.
+- Gmail intake polls labels (`/ops/gmail-sync`); Gmail push notifications (`watch` + history
+  sync) are not implemented, so there is no `gmail-events` topic or watch-renewal job.
 - The deployed API is private; there is no end-user authentication beyond Cloud Run IAM.
 - Cloud Run services scale to zero, so the first request after idle has a cold start.
 - There is no CI pipeline; tests and lint are run locally.

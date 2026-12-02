@@ -3,7 +3,7 @@
 This document describes what the code in `src/leadpulse/` and `infra/` actually does. Module names
 are given in `code` so each step can be found quickly.
 
-## Request flow (Google Cloud profile)
+## Request flow (Google Cloud and the local emulator stack)
 
 ```
  1. Client (console, `leadpulse` CLI, or Gmail label sync) ──POST /api/inquiries──▶ leadpulse-api
@@ -50,10 +50,37 @@ are given in `code` so each step can be found quickly.
 10. After 10 failed push attempts Pub/Sub moves the message to `leadpulse-dead`.
 ```
 
-In the **local profile** (`PROFILE=local`, used by `make up`, `make dev` and the tests) the same
-`workflow.py` runs with `storage.SQLiteStore` instead of Firestore, and worker threads inside the
-API process poll for `outbox = "pending"` rows and call `process()` directly instead of going
-through Pub/Sub.
+## Where each piece runs
+
+`make up` runs the cloud code paths (`PROFILE=gcp`) against emulators in Docker: separate `api`
+and `worker` containers, the Pub/Sub emulator pushing to the workers through nginx, the Firestore
+emulator behind the real `FirestoreStore`, fake-gcs-server for handbooks, a scheduler container
+for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit. `PROFILE=local`
+(SQLite plus in-process worker threads) remains for `make dev` and the fast test suite.
+
+| Service | In code | In Terraform | Verified in the cloud (2026-12-02) | Local stack (`make up`) | Tests |
+|---|---|---|---|---|---|
+| Cloud Run API / worker | yes, `api.py` (`ROLE`) | yes | yes: revisions `00001`, traced inquiry, 403 without a token | separate `api` and `worker` containers | `test_workflow.py`, e2e |
+| Cloud Run voice | yes, `voice.py` (`ROLE=voice`) | yes, only with `twilio_secret` | no | not in `make up` (owned by the voice workstream) | `test_voice.py` (fake dialer) |
+| Pub/Sub tasks topic + push | yes, `workflow.dispatch`, `/tasks` | yes | yes | official emulator, push subscription created by `init` | e2e: push, duplicates |
+| Pub/Sub dead letter | policy only | yes (10 attempts) | topic exists, never triggered | emulator honours the policy | e2e: dead letter after 5 |
+| Push authentication (OIDC) | relies on Cloud Run IAM | yes | yes (403 / 204) | not emulated; workers are only reachable inside Docker | — |
+| Pub/Sub `gmail-events` | no | no | no | no | — |
+| Firestore transactions, outbox, claims | yes, `storage.FirestoreStore`, `workflow` | yes | yes | official emulator, same code | e2e (all); SQLite variant in `make test` |
+| Cloud Scheduler sweep | yes, `/ops/sweep` | yes (every minute) | yes (HTTP 200) | `scheduler` container | e2e: lost publish recovered |
+| Gmail watch renewal | no (Gmail is polled) | gmail-sync job only with `gmail_secret` | no | `scheduler` polls `/ops/gmail-sync` | e2e: fake Gmail |
+| Cloud Storage handbooks | yes, `retrieval` reads `HANDBOOK_BUCKET` | yes (uploads PDFs) | yes | fake-gcs-server, same code | e2e (every inquiry) |
+| Cloud Storage indexes | no; BM25 indexes are built in memory per instance | no | n/a | same | unit |
+| Secret Manager | reads mounted files / env | yes (Gmail, Twilio) | no secret created | `.env` | — |
+| Vertex AI Gemini | yes, `extraction`, `answering` | yes (IAM + env with `gemini_model`) | from a laptop only (7 personas), not on Cloud Run | off (`LLM_BACKEND=fake`) | citation-check unit test |
+| Gmail API (send, label sync) | yes, `gmail.py` | secret only | no | `fake-gmail` for intake, Mailpit for sending | e2e: fake Gmail |
+| Gmail watch + history | no | no | no | no | — |
+| Redis | yes, retrieval cache | no (cloud uses the memory cache) | n/a | `redis` container | e2e: outage fallback; unit |
+| Twilio voice | yes, `voice.py` | only with `twilio_secret` | no | no | `test_voice.py` |
+| OpenTelemetry / Cloud Trace | no (packages declared, unused) | no | no | no | — |
+| Cloud Logging | stdout | default | yes | `docker compose logs` | — |
+| Terraform | n/a | foundation + application | applied, validated | n/a | `terraform validate` |
+| GitHub Actions CI | no | n/a | n/a | n/a | — |
 
 ## Components
 
