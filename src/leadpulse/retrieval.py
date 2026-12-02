@@ -1,23 +1,5 @@
-"""Document retrieval: numbered lease sections from each property's packet, searched with BM25S.
-
-Each property has a packet (built by scripts/make_packets.py from real lease templates): a filled,
-flattened lease or rental agreement, the blank rental application, and a ``manifest.json`` that
-lists every retrievable chunk with its document, page, section number and title.
-
-1. ``manifest`` and ``document`` load the packet from Cloud Storage
-   (``HANDBOOK_BUCKET/HANDBOOK_PREFIX/<property>/``) or from ``leadpulse/packets/<property>/``.
-   Each PDF must match the version (content hash) recorded in the manifest.
-2. ``index`` builds one BM25S index per property across all of its documents, kept in process
-   for that packet version (rebuilt every time with ``CACHE_MODE=off``).
-3. ``search`` normalizes the question (``normalization``), scores clauses with BM25 plus a bonus
-   when the question uses the clause's title words, and returns the top-k chunks with scores and
-   a citation such as "Aspen Court Residential Lease, p. 3, §14 Pets". Results are cached in
-   process memory or in Redis by property, packet version and normalized query; if Redis is
-   unreachable the search simply runs again.
-
-Sections with check boxes are stored with only the chosen option (see make_packets.py), so a
-citation never quotes an option the landlord did not choose. Only the selected property's index
-is searched, so a citation can never come from another property's documents.
+"""BM25S search over each property's lease packet (built by scripts/make_packets.py), with
+citations such as "Aspen Court Residential Lease, p. 3, §14 Pets".
 """
 
 import hashlib
@@ -144,9 +126,10 @@ class PropertyIndex:
             if score <= 0:
                 continue
             chunk = self.chunks[int(i)]
-            # Clause-title match: "How much is rent?" belongs to the clause titled "Rent", even on
-            # an agreement where nearly every clause mentions rent. The bonus is the share of the
-            # title's words the question uses (1.0 for "Rent", 0.5 for "Rent Notices").
+            # BM25 alone fails on words that appear in nearly every clause: on the month-to-month
+            # agreement "rent" is everywhere, so "How much is rent?" scored below MIN_SCORE. A
+            # clause whose title the question names gets a bonus: the share of the title's words
+            # used (1.0 for "Rent", 0.5 for "Rent Notices"), so the Rent clause ranks first.
             title = set(tokenize(chunk.section))
             bonus = TITLE_BONUS * len(asked & title) / len(title) if title else 0.0
             ranked.append((float(score) + bonus, chunk))
@@ -202,16 +185,13 @@ class Handbook:
             if doc is None:
                 raise KeyError(slug)
             data = self._read(prop, doc["file"])
+            # Chunks quote a specific build of each PDF; a mismatch would cite pages that moved.
             if document_version(data) != doc["version"]:
                 raise ValueError(
                     f"{prop}/{doc['file']} does not match its manifest; rebuild packets"
                 )
             self._pdfs[key] = data
         return self._pdfs[key]
-
-    def pdf(self, prop: Property) -> bytes:
-        """The property's main agreement (the first document of its packet)."""
-        return self.document(prop, self.manifest(prop)["documents"][0]["slug"])
 
     def index(self, prop: Property) -> PropertyIndex:
         manifest = self.manifest(prop)
@@ -226,6 +206,8 @@ class Handbook:
         return self.index(prop).chunks
 
     def search(self, prop: Property, query: str, k: int = 3) -> list[dict]:
+        # Results are cached per packet version, so rebuilding the packets can never serve a
+        # stale citation. Redis being down only costs a fresh search, never a failed inquiry.
         if self.cfg.cache_mode == "off":
             return self.index(prop).search(query, k)
         version = packet_version(self.manifest(prop))

@@ -1,13 +1,6 @@
-"""Extract the prospect's name, budget and move-in date from an inquiry.
+"""Extract the prospect's name, budget and move-in date, with regexes or Gemini.
 
-Two backends: ``fake`` (deterministic regular expressions, the default) and ``gemini`` (Vertex AI
-structured output). Gemini results are only kept when they appear verbatim in the message.
-
-Name rule (both backends): a name the prospect states explicitly ("My name is ...", "Name: ...")
-wins. Otherwise the name in the email's sign-off is used: the last line, if it is one to three
-words of letters only and is not itself a closing ("Thanks") or a device signature ("Sent from my
-iPhone"). Names in greetings or about other people are never used. When a parent writes for a
-child, the explicit "Name:" of the prospect therefore wins over the parent's sign-off.
+Name rule (both backends): a stated name ("My name is", "Name:") wins, else the sign-off name.
 """
 
 import re

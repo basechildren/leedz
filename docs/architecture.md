@@ -77,7 +77,7 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | Gmail watch + history | no | no | no | no | — |
 | Redis | yes, retrieval cache | no (cloud uses the memory cache) | n/a | `redis` container | e2e: outage fallback; unit |
 | Twilio voice | yes, `voice.py` | only with `twilio_secret` | no | no | `test_voice.py` |
-| OpenTelemetry / Cloud Trace | no (packages declared, unused) | no | no | no | — |
+| OpenTelemetry / Cloud Trace | no | no | no | no | — |
 | Cloud Logging | stdout | default | yes | `docker compose logs` | — |
 | Terraform | n/a | foundation + application | applied, validated | n/a | `terraform validate` |
 | GitHub Actions CI | no | n/a | n/a | n/a | — |

@@ -1,11 +1,5 @@
-"""A fake Gmail API mailbox for the local stack, so the Gmail intake code runs without an account.
-
-Usage: runs as the `fake-gmail` service in docker-compose.yaml; drop mail with
-`make gmail-drop` (or copy an .eml into .leadpulse/mailbox/<property-id>/).
-
-It serves the subset of the Gmail API that leadpulse.gmail.Gmail.sync calls: list labels, list
-messages by label, fetch a raw message, and remove a label. Each folder under the mailbox is one
-label named LeadPulse/<property-id>; removing the label moves the file to processed/.
+"""Fake Gmail API mailbox for the local stack: each folder in .leadpulse/mailbox is a label.
+Runs as the fake-gmail compose service; fill it with make gmail-drop.
 """
 
 import base64

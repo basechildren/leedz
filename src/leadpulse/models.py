@@ -1,8 +1,4 @@
-"""Domain definitions shared by every component.
-
-The supported properties, the inquiry request model and the fields extracted from an inquiry.
-Policy answers come from each property's lease documents (see ``retrieval`` and ``answering``).
-"""
+"""Supported properties, the inquiry request model and the extracted fields."""
 
 import re
 from typing import Literal

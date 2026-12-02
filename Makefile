@@ -1,6 +1,6 @@
 # LeadPulse: every common task starts here. Run `make help` for the list.
 .DEFAULT_GOAL := help
-.PHONY: help install ui dev up down logs test lint format bench bench-inprocess packets demo-personas e2e gmail-drop voice-up voice-down
+.PHONY: help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop voice-up voice-down
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -37,9 +37,6 @@ format: ## Auto-format and auto-fix Python code
 
 bench: ## Load test the compose stack with 1 and 4 workers; writes docs/evidence/local-load.md
 	uv run python scripts/bench_stack.py --workers 1 4
-
-bench-inprocess: ## In-process benchmark (TestClient + SQLite); results in .leadpulse/benchmark/
-	uv run python scripts/benchmark.py
 
 packets: ## Rebuild the property packets from documents/templates and documents/properties
 	uv run python scripts/make_packets.py

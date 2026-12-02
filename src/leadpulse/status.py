@@ -1,12 +1,4 @@
-"""Service status: periodic health checks, a rolling history per service, and derived incidents.
-
-The API (``ROLE=api``) runs one background thread that probes every dependency listed in
-``SYSTEM_CHECKS`` (plus Redis when it is the cache) every ``STATUS_INTERVAL_SECONDS``. Each
-service keeps its last ``HISTORY`` checks in memory, which ``GET /api/status`` turns into a status
-page: an overall banner, per-service state, latency, uptime over the window and a tick history,
-and a list of recent incidents derived from state changes. History is not persisted; it starts
-when the API process starts.
-"""
+"""Background health checks with an in-memory history per service, uptime and derived incidents."""
 
 import threading
 import time

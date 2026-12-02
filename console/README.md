@@ -6,16 +6,22 @@ are bundled into the Docker image and served by the API.
 
 ```
 src/
-  main.tsx                     entry point, loads styles.css
-  App.tsx                      page shell: header, polling, filters, new-inquiry dialog
-  api.ts                       fetch wrapper for the JSON API
-  types.ts                     API response types
-  format.ts                    status labels and time formatting
-  styles.css                   the one stylesheet (base elements, then components)
+  main.tsx                    entry point, loads styles.css
+  App.tsx                     top bar, views (Inbox, Documents, Status), polling, submit/replay
+  api.ts                      fetch wrapper for the JSON API
+  usePoll.ts                  run a request now and every N ms
+  types.ts                    API response types
+  format.ts                   labels and time formatting
+  styles.css                  the one stylesheet (tokens, then components)
   components/
-    InquiryDetail.tsx          answers, citations, review list, delivery history, replay
-    HandbookList.tsx           links to the property handbook PDFs
-    StatusBadge.tsx            coloured workflow state label
+    InquiryList.tsx           left list: sender, property, state, time
+    InquiryDetail.tsx         message, Answered, Needs manager, Pipeline, Deliveries, Details
+    Timeline.tsx              received → dispatched → claimed → completed
+    NewInquiryDialog.tsx      modal form with persona quick-fills
+    StatusPage.tsx            banner, grouped services with history bars, incidents
+    StatusPill.tsx            the small status pill in the top bar
+    DocumentList.tsx          each property's lease packet
+    StatusBadge.tsx           inquiry state label
 ```
 
 From the repository root, `make ui` installs and builds. Inside `console/`:

@@ -1,10 +1,4 @@
-"""End-to-end tests against the running local stack (`make e2e`).
-
-They drive the real topology: API → Firestore emulator → Pub/Sub emulator → nginx → worker
-replicas, with fake-gcs-server handbooks, Redis, Mailpit and the scheduler container. Failpoints
-are armed per inquiry with ``fp:<name>`` in the source id (see src/leadpulse/failpoints.py).
-Skipped unless E2E=1, so `make test` stays fast and self-contained.
-"""
+"""End-to-end tests against the running emulator stack; skipped unless E2E=1 (make e2e)."""
 
 import json
 import os

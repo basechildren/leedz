@@ -1,5 +1,4 @@
-"""Phone-first outreach: the call is placed once, webhooks are signed, and the call's leftovers
-reach the manager."""
+"""Phone-first outreach: one call per inquiry, signed webhooks, leftovers reach the manager."""
 
 from urllib.parse import urlencode
 

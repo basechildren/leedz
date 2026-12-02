@@ -1,8 +1,5 @@
-"""Submit every persona email in samples/personas to a running LeadPulse API and print outcomes.
-
-Usage: make demo-personas   (or: uv run python scripts/demo_personas.py --url http://127.0.0.1:8010)
-Start the local stack first with `make up`; results appear in the console and in Mailpit.
-Each email is parsed exactly like `leadpulse import-eml` and posted to /api/inquiries.
+"""Submit the persona emails in samples/personas to a running API and print the outcomes.
+Usage: make demo-personas (after make up)
 """
 
 import argparse

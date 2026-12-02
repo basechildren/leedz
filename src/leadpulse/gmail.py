@@ -1,7 +1,5 @@
-"""Gmail API client for the dedicated test inbox.
-
-Used for sending (``DELIVERY_MODE=gmail``) and for intake: ``sync`` accepts messages labelled
-``LeadPulse/<property-id>`` and removes the label only after the inquiry is durably stored.
+"""Gmail API client for the test inbox: sends mail, and imports messages labelled
+LeadPulse/<property>.
 """
 
 import base64

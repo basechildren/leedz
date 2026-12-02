@@ -1,8 +1,4 @@
-"""Create the Pub/Sub topics and subscriptions in the local emulator, mirroring Terraform.
-
-Usage: runs automatically as the `init` service in docker-compose.yaml (PUBSUB_EMULATOR_HOST set).
-Idempotent: existing topics and subscriptions are left alone.
-"""
+"""Create the Pub/Sub topics and subscriptions in the emulator, mirroring Terraform (idempotent)."""
 
 import os
 

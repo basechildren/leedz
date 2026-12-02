@@ -186,7 +186,6 @@ All commands go through the Makefile; `make help` prints this list:
 | `make test` | Fast suite: unit and integration tests with SQLite, no Docker needed |
 | `make e2e` | Recreate the stack with failpoints and two workers, then run `tests/e2e` against it |
 | `make bench` | Load test the stack with 1 and 4 workers; writes `docs/evidence/local-load.md` |
-| `make bench-inprocess` | In-process benchmark (TestClient + SQLite); results in `.leadpulse/benchmark/` |
 | `make demo-personas` | Submit the 10 persona emails to the running stack and print answered/escalated counts |
 | `make gmail-drop` | Drop the persona emails into the fake Gmail inbox |
 | `make voice-up` / `make voice-down` | Add the simulated phone and Gemini Live agent at http://127.0.0.1:8030 (**uses Vertex AI credits**; see `docs/voice-agent.md`) |
@@ -490,4 +489,5 @@ rule for both backends: an explicitly stated name wins, otherwise the sign-off n
 - The deployed API is private; there is no end-user authentication beyond Cloud Run IAM.
 - Cloud Run services scale to zero, so the first request after idle has a cold start.
 - There is no CI pipeline; tests and lint are run locally.
-- The OpenTelemetry packages are declared in `pyproject.toml` but not wired up yet.
+- There is no distributed tracing (OpenTelemetry / Cloud Trace); logs go to stdout and Cloud
+  Logging.

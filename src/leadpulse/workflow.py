@@ -1,9 +1,5 @@
-"""The inquiry workflow: idempotent intake with an outbox, dispatch, and fenced processing.
-
-``accept`` stores the inquiry and ``outbox=pending`` in one transaction. ``dispatch``/``sweep``
-publish pending work to Pub/Sub (gcp) or process it directly (local). ``process`` claims an
-inquiry with an expiring lease and a generation number; every later write checks that the claim is
-still held, so a late or duplicate worker cannot overwrite newer work or send mail twice.
+"""Inquiry workflow: idempotent intake with an outbox, dispatch to the queue, and processing
+fenced by an expiring claim.
 """
 
 import hashlib
@@ -55,6 +51,9 @@ class Workflow:
 
     def accept_new(self, req: Inquiry) -> tuple[dict, bool]:
         """Store the inquiry idempotently; also says whether this call created it."""
+        # The document id is derived from the caller's source id (email Message-ID, Gmail id,
+        # Idempotency-Key), so a retried submission lands on the same document. Same key with a
+        # different body is a client bug, not a retry, and gets a Conflict (HTTP 409).
         key = hashlib.sha256(req.source_id.encode()).hexdigest()[:32]
         payload = req.model_dump()
         created: list[bool] = []
@@ -84,6 +83,10 @@ class Workflow:
         return record, bool(created)
 
     def dispatch(self, record, from_sweep: bool = False):
+        # Publishing happens after the intake transaction committed, so a crash in between
+        # leaves outbox=pending rather than a lost task; the scheduled sweep republishes it.
+        # A publish that succeeded but was not marked dispatched just yields a duplicate
+        # message, which the worker's claim check absorbs.
         if record["outbox"] != "pending" or self.cfg.profile != "gcp":
             return
         key = record["id"]
@@ -108,6 +111,8 @@ class Workflow:
         return True
 
     def sweep(self):
+        # Cloud Scheduler calls this every minute. In the cloud it only republishes outbox
+        # entries still pending (lost publishes); locally it processes them directly.
         count = 0
         for row in self.store.pending(100):
             if self.cfg.profile == "gcp":
@@ -121,6 +126,10 @@ class Workflow:
         return count
 
     def process(self, key: str):
+        # A claim is a lease plus a generation number, taken in one transaction. Pub/Sub may
+        # deliver the same task twice or to two workers at once: the second sees a live lease and
+        # gets Busy (HTTP 503, redelivered later); a finished inquiry is a no-op (HTTP 204). If a
+        # worker dies, its lease expires and the next delivery claims generation n+1.
         def claim(old):
             if old is None or old["state"] in TERMINAL or old["state"] == "CALLING":
                 return None
@@ -141,6 +150,8 @@ class Workflow:
             return record
         generation = record["generation"]
 
+        # Every write after the claim re-checks it: a worker whose lease expired (or was
+        # overtaken by a newer generation) must not overwrite the newer worker's results.
         def save(changes):
             def update(old):
                 if (
@@ -164,6 +175,10 @@ class Workflow:
             if parked:
                 log.info("inquiry=%s generation=%d state=CALLING", key, generation)
                 return parked
+            # Email is at-most-once. Each delivery is marked IN_PROGRESS before the send and
+            # updated after it. Finding IN_PROGRESS on a later attempt means a worker died
+            # mid-send, and we cannot know whether the email left, so it goes to REVIEW rather
+            # than being sent a second time.
             deliveries = record["deliveries"].copy()
             for role, (recipient, subject, body) in messages(record, result, self.cfg).items():
                 prior = deliveries.get(role, {})
@@ -230,12 +245,10 @@ class Workflow:
             raise
 
     def call_first(self, record, save):
-        """Phone the prospect before any email. Returns the parked record if a call started.
-
-        Like email, a call is placed at most once: ``PLACING`` is recorded before dialing, and a
-        worker that finds ``PLACING`` (an earlier worker crashed mid-dial) does not redial; the
-        inquiry falls back to email instead.
-        """
+        """Phone the prospect before any email; returns the parked record if a call started."""
+        # Like email, a call is placed at most once: PLACING is saved (under the claim) before
+        # dialing. A worker that finds PLACING knows an earlier one died mid-dial, so it never
+        # redials; the inquiry falls back to email.
         phone = record["input"].get("phone")
         call = record.get("call")
         if call is None and voice.allowed(self.cfg, phone):

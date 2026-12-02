@@ -1,9 +1,4 @@
-"""Stand-in for Cloud Scheduler in the local stack: POST the API's /ops hooks on a fixed interval.
-
-Usage: runs as the `scheduler` service in docker-compose.yaml.
-Cloud runs /ops/sweep every minute and /ops/gmail-sync every 5 minutes; locally the intervals
-come from SWEEP_SECONDS (default 60) and GMAIL_SYNC_SECONDS (default 20) so demos move faster.
-"""
+"""Local stand-in for Cloud Scheduler: POST /ops/sweep and /ops/gmail-sync on an interval."""
 
 import os
 import time

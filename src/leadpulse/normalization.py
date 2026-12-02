@@ -1,22 +1,10 @@
-"""Query normalization for the deterministic backend: map slang and paraphrases to lease wording.
-
-BM25 only matches words, so "can i bring my kitty" would miss a lease's "Pets" section.
-``normalize_question`` rewrites a question before it is tokenized and searched (and before the
-coverage check in ``answering``). Only questions are rewritten; the document index is unchanged.
-
-The map is deliberately small and explicit. Every entry maps an informal or alternative wording to
-the term the lease documents use. Generic housing nouns ("crib", "place", "unit", "apartment") are
-dropped because every lease clause is about the apartment, so they carry no topic; property
-names are dropped because the property is already chosen. Animal words also add "pet", because
-some agreements only say "no pets of any kind".
-
-The Gemini backend normalizes questions itself (it reads the question and picks among the
-retrieved chunks), but the same normalized query is used for retrieval in both backends.
-"""
+"""Map slang and paraphrases in a question to the wording the leases use, before BM25 search."""
 
 import re
 
-# (pattern, replacement). Patterns are matched case-insensitively on whole words, in order.
+# (pattern, replacement), applied in order to whole words, ignoring case. Housing nouns and the
+# property's own name are dropped: every clause is about the apartment, so they only add noise
+# to the coverage check. Animal words also add "pet", because some agreements only say "no pets".
 SYNONYMS: list[tuple[str, str]] = [
     # Lease length and term
     (

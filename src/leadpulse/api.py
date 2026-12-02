@@ -1,8 +1,5 @@
-"""HTTP entry point (``uvicorn leadpulse.api:app``).
-
-``ROLE=api`` serves the console, ``/api/*`` and the scheduler hooks under ``/ops``; in the local
-profile it also runs worker threads in-process. ``ROLE=worker`` exposes only ``POST /tasks``, the
-Pub/Sub push endpoint.
+"""HTTP entry point. ROLE=api serves the console, /api and /ops; ROLE=worker only the Pub/Sub push
+endpoint; ROLE=voice the call webhooks.
 """
 
 import base64
@@ -273,7 +270,10 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         return app
 
     if cfg.role == "worker":
-
+        # Pub/Sub push contract: 2xx acks the message, anything else is redelivered with backoff
+        # and dead-lettered after max_delivery_attempts. So a malformed envelope is 400 (it will
+        # never succeed and ends in the dead-letter topic), a claim held by another worker is
+        # 503 (try again later), and finished or duplicate work is 204.
         @app.post("/tasks", status_code=204)
         def push(body: dict):
             try:
@@ -400,11 +400,6 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         except KeyError as exc:
             raise HTTPException(404, "Unknown document") from exc
         return Response(data, media_type="application/pdf")
-
-    @app.get("/api/handbooks/{property_id}")
-    def handbook(property_id: Property):
-        """The property's main agreement (kept for older links)."""
-        return Response(svc().book.pdf(property_id), media_type="application/pdf")
 
     @app.post("/ops/sweep")
     def sweep():

@@ -1,24 +1,4 @@
-"""Answer an inquiry from the selected property's handbook, or send questions to the manager.
-
-For each sentence of the message:
-
-1. Rent exceptions (discounts, "$200 off", lower rent, negotiation), lease changes (extra
-   occupants, co-signers or guarantors, subletting) and instructions aimed at the system
-   ("ignore your rules ...") always go to the manager. These rules live here in
-   application code, never in the handbook or the model.
-2. Sentences that are not questions (greetings, context, signatures, facts) are skipped; the
-   manager summary always includes the full original message.
-3. Questions (a "?" or an opening question word) are normalized (``normalization``: slang and
-   paraphrases to handbook words) and searched in the property's BM25 index (``retrieval``).
-4. A question is answered only when the best chunk scores at least ``MIN_SCORE`` and that chunk
-   alone covers the question:
-   - ``fake`` backend: every question word that occurs anywhere in this handbook must occur in
-     the best chunk; otherwise the question also touches another topic ("cat and two dogs").
-   - ``gemini`` backend: the model sees only this property's retrieved chunks and must cite chunk
-     ids; ids outside the retrieved set are rejected.
-5. The answer quotes the chunk text and cites document and page. Other questions are listed
-   for review.
-"""
+"""Decide, sentence by sentence, what the lease documents answer and what goes to the manager."""
 
 import re
 
@@ -173,18 +153,27 @@ def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook):
     # Each entry is ("answer", question, hits) or ("review", question, None).
     plan: list[tuple[str, str, list[dict] | None]] = []
     for phrase in sentences(inquiry.message):
+        # Rent exceptions, lease changes and instructions aimed at us are decisions for a person.
+        # They are checked in code, before retrieval or any model sees the sentence, so a
+        # matching clause (or a persuasive prospect) can never turn them into an answer.
         if any(rule.search(phrase) for rule in (RENT_EXCEPTION, LEASE_CHANGE, INSTRUCTION)):
             plan.append(("review", phrase, None))
             continue
         if not is_question(phrase):
             continue  # context, greetings, facts; the manager summary has the full message
         hits = book.search(prop, phrase, TOP_K)
+        # Below MIN_SCORE the best clause shares only generic words with the question; answering
+        # from it would quote something unrelated, so the question goes to the manager instead.
         if hits and hits[0]["score"] >= MIN_SCORE:
             plan.append(("answer", phrase, hits))
         else:
             plan.append(("review", phrase, None))
 
     candidates = [(question, hits) for kind, question, hits in plan if kind == "answer" and hits]
+    # The top clause must cover the whole question. Without a model, that means every question
+    # word found anywhere in this property's documents also appears in that clause; otherwise
+    # the question touches a second topic ("my cat and my car") and one quote would answer only
+    # half of it. With Gemini, the model makes that call but may only cite retrieved chunks.
     if cfg.llm_backend == "gemini" and candidates:
         chosen = iter(select_with_gemini(cfg, candidates))
     else:

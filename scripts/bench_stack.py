@@ -1,9 +1,5 @@
-"""Load test the local compose stack with different worker replica counts.
-
-Usage: make bench   (or: uv run python scripts/bench_stack.py --workers 1 4 --count 100)
-For each replica count it runs `docker compose up -d --scale worker=N`, sends a burst of unique
-inquiries to the API, waits until every one is terminal, and records throughput and latency
-(accepted → completed, from the inquiry records). Results go to docs/evidence/local-load.md.
+"""Load-test the compose stack with 1 and 4 workers; writes docs/evidence/local-load.md.
+Usage: make bench
 """
 
 import argparse

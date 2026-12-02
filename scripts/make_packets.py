@@ -1,17 +1,5 @@
-"""Build each property's document packet from the real lease templates.
-
-Usage: make packets   (or: uv run python scripts/make_packets.py)
-
-For every documents/properties/<id>.json it fills the template's form fields with the synthetic
-values in that file, flattens the form (page count and layout stay those of the template), and
-writes src/leadpulse/packets/<id>/<slug>.pdf plus a manifest.json describing the retrievable
-chunks.
-
-Chunks are built here, not at query time, because a flattened form is ambiguous to read back:
-both options of every "(check one)" clause are still printed, and the check mark itself does not
-extract as text. So each chunk takes its wording from the blank template's page text, split by
-numbered section, and every section that contains form fields is restated from the form values,
-keeping only the option that was chosen. Retrieval therefore cannot cite an unchosen option.
+"""Build each property's lease packet (filled, flattened PDFs and a chunk manifest) from
+documents/templates and documents/properties. Usage: make packets
 """
 
 import hashlib
@@ -381,6 +369,10 @@ SPLITTERS = {
 
 
 def resolve(doc: dict, chunks: list[dict]) -> list[dict]:
+    # A flattened form still prints both options of every "(check one)" clause, and the check
+    # mark does not extract as text, so the PDF alone cannot tell which option was chosen. Any
+    # clause holding form fields is therefore restated from the form values, keeping only the
+    # chosen option; retrieval can never cite an option the landlord did not pick.
     resolvers = RESOLVERS.get(doc["family"], lambda _doc: {})(doc)
     used: set[str] = set()
     out = []
@@ -431,12 +423,11 @@ def field_type(annot) -> str:
 
 
 def stamp_checkboxes(writer: PdfWriter, page, fields: dict[str, str]) -> None:
-    """Draw each chosen check box's "on" appearance into the page, and nothing for the others.
-
-    These templates group two or three check boxes under one field name, one per option; each box
-    has its own "on" state (e.g. "/Pet(s) Allowed" or "/NO Pets Allowed"). Only the box whose state
-    equals the chosen value is drawn.
-    """
+    """Draw only the chosen check box of each option group, then the form can be flattened."""
+    # pypdf's own flattening drew every option of a "(check one)" group as ticked. These
+    # templates give each option its own box under one field name, each with its own "on"
+    # state ("/Pet(s) Allowed", "/NO Pets Allowed"), so only the box whose state equals the
+    # chosen value is stamped into the page.
     resources = page["/Resources"].get_object()
     if "/XObject" not in resources:
         resources[NameObject("/XObject")] = DictionaryObject()

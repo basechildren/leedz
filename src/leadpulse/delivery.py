@@ -1,8 +1,4 @@
-"""Outbound email: build the prospect reply and manager summary, then send them.
-
-``DELIVERY_MODE`` selects ``capture`` (record only), ``smtp`` (e.g. Mailpit locally) or ``gmail``.
-Gmail mode refuses any recipient other than the two configured test mailboxes.
-"""
+"""Build the prospect reply and the manager summary, and send them (capture, SMTP or Gmail)."""
 
 import base64
 import json

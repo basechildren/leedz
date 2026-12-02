@@ -1,19 +1,5 @@
-"""Gemini Live phone agent: native audio in and out, with the handbook as its only source.
-
-The model hears the caller and speaks directly (no separate speech-to-text or text-to-speech).
-It may state policy only from what its tools return:
-
-- ``search_handbook(question)`` runs the same ``analyze`` rules as email: BM25 retrieval, the
-  coverage check (or Gemini citation check) and the rent-exception rule. It returns a handbook
-  quote with document and page, or says the question has been flagged for the manager.
-- ``flag_for_manager(question, reason)`` records anything else a person must handle.
-- ``end_call()`` hangs up once the model has said goodbye.
-
-Every tool result and both sides of the transcript are stored on the inquiry's ``call``, so the
-recap email and the manager summary are built exactly as for the earlier speech flow.
-
-Audio transports (browser simulator, Twilio Media Streams) adapt their codecs to the model's
-formats: 16 kHz 16-bit mono PCM in, 24 kHz 16-bit mono PCM out.
+"""Gemini Live phone agent. It may state policy only from search_handbook results, which apply the
+same rules as email (analyze); everything else is flagged for the manager.
 """
 
 import asyncio

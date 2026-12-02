@@ -1,22 +1,5 @@
-"""Phone-first outreach: call the prospect, answer from the handbook, flag the rest for review.
-
-Twilio places the call and does speech recognition and text-to-speech; this module only builds
-TwiML (Twilio's XML call script) and handles its webhooks. The conversation uses the same
-``analyze`` path as email, so a spoken answer is held to the same rules: a handbook quote with a
-page citation, or a note that the manager will follow up. Rent exceptions never get an answer.
-
-Flow (``ROLE=voice`` serves the webhooks, which must be reachable by Twilio):
-
-1. The worker analyzes the inquiry, then ``place_call`` dials the prospect and parks the inquiry
-   in ``CALLING`` (see ``workflow``).
-2. ``/voice/answer``: greet, read each cited answer, name what goes to the manager, then ask for
-   more questions with a speech ``<Gather>``.
-3. ``/voice/turn``: each follow-up question is analyzed and answered or flagged. Up to
-   ``MAX_TURNS`` turns, then goodbye.
-4. ``/voice/status``: when the call ends, the inquiry goes back to the outbox so the worker sends
-   the recap email and the manager summary, which includes the transcript and flagged questions.
-
-Every webhook request must carry a valid ``X-Twilio-Signature``.
+"""Phone-first outreach over Twilio: TwiML call scripts and signed webhooks, answering with the same
+rules as email (analyze).
 """
 
 import base64

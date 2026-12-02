@@ -1,7 +1,5 @@
-"""Copy the persona emails into the local fake Gmail inbox, one folder (label) per property.
-
-Usage: make gmail-drop   (needs `make up`; the scheduler's /ops/gmail-sync picks them up)
-Each run uses fresh message ids, so the same personas can be dropped again for a demo.
+"""Copy the persona emails into the fake Gmail inbox, one folder per property.
+Usage: make gmail-drop
 """
 
 import json

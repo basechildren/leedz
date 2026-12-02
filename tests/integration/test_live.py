@@ -1,6 +1,4 @@
-"""Gemini Live agent: tools follow the email rules, the call is recorded, codecs round-trip.
-
-The Live session is replaced by a scripted fake so these tests use no credits."""
+"""Gemini Live agent with a scripted fake session (no credits): tools, recording, codecs."""
 
 import asyncio
 import json

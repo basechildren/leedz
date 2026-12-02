@@ -1,17 +1,5 @@
-"""Fault injection for local failure tests. Disabled unless ``FAILPOINTS`` names a point.
-
-A point fires only for an inquiry whose ``source_id`` contains ``fp:<name>``, so a demo stack can
-keep failpoints enabled while ordinary inquiries run normally. The e2e suite (tests/e2e) uses:
-
-``publish``
-    The publish after the intake commit fails, as if the API crashed between the Firestore commit
-    and the Pub/Sub publish. The outbox stays ``pending`` until the sweep republishes it.
-``crash_mid_processing``
-    The worker process exits after saving the analysis on its first attempt, leaving its claim
-    to expire before another worker takes over.
-``crash_after_send``
-    The worker exits right after the prospect email was handed to SMTP but before the send was
-    recorded, so the next attempt cannot know whether it went out (it is marked REVIEW).
+"""Fault injection for the e2e tests. A point listed in FAILPOINTS fires only for inquiries whose
+source id contains fp:<name>, so ordinary inquiries on the same stack are unaffected.
 """
 
 import logging
@@ -20,6 +8,9 @@ import os
 from leadpulse.config import Settings
 
 log = logging.getLogger("uvicorn.error")
+# publish: the publish after the intake commit fails, as if the API died between the two.
+# crash_mid_processing: the worker exits after saving the analysis, leaving its claim to expire.
+# crash_after_send: the worker exits after SMTP accepted the email but before recording it.
 POINTS = {"publish", "crash_mid_processing", "crash_after_send"}
 
 
