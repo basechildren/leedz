@@ -1,6 +1,7 @@
 import type { Inquiry, Input } from "../types";
 import { clock } from "../format";
 import { StatusBadge } from "./StatusBadge";
+import { Timeline } from "./Timeline";
 
 export function InquiryDetail({
   current,
@@ -27,6 +28,7 @@ export function InquiryDetail({
             <span>{current.input.reply_to}</span>
             <span>{clock(current.created)}</span>
           </div>
+          <Timeline inquiry={current} />
           {current.result && (
             <>
               <div className="fields">
@@ -41,7 +43,12 @@ export function InquiryDetail({
               </div>
               {current.result.answers.map((a, i) => (
                 <div className="evidence" key={i}>
-                  <h3>Supported answer</h3>
+                  <h3>
+                    Supported answer
+                    {a.section ? <small> · {a.section}</small> : null}
+                    {a.score !== undefined ? <small> · BM25 {a.score.toFixed(2)}</small> : null}
+                  </h3>
+                  <p className="asked">“{a.question}”</p>
                   <p>{a.quote}</p>
                   <a href={a.url} target="_blank" rel="noreferrer">
                     {a.document} · p. {a.page} ↗
@@ -67,6 +74,7 @@ export function InquiryDetail({
                 <span>{role}</span>
                 <small>
                   {v.status.toLowerCase()} · {v.mode}
+                  {v.reason ? " · " + v.reason : ""}
                 </small>
               </summary>
               <p>{v.recipient}</p>

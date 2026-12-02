@@ -12,6 +12,9 @@ export type Answer = {
   document: string;
   page: number;
   url: string;
+  section?: string;
+  score?: number;
+  chunk_id?: string;
 };
 export type Result = {
   fields: Record<string, string | null>;
@@ -24,13 +27,20 @@ export type Delivery = {
   recipient: string;
   status: string;
   mode: string;
+  provider_id?: string;
+  reason?: string;
 };
 export type Inquiry = {
   id: string;
   input: Input;
   created: number;
+  dispatched?: number;
+  claimed?: number;
   completed: number | null;
   generation: number;
+  outbox: string;
+  lease_until: number;
+  last_error?: string;
   state: string;
   deliveries: Record<string, Delivery>;
   result: Result | null;
@@ -41,4 +51,9 @@ export type Config = {
   delivery: string;
   model: string;
   example: string;
+  emulators?: boolean;
+  cache?: string;
+  git_sha?: string;
 };
+export type Sample = { file: string; persona: string; property: string };
+export type ServiceHealth = { name: string; ok: boolean; detail: string; ms: number };

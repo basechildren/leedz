@@ -482,3 +482,119 @@ dialog .primary {
     gap: 0.5rem;
   }
 }
+
+/* ---- Local stack additions: timeline, persona samples, system panel ---- */
+.timeline {
+  margin: 1rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid #d9e2df;
+  border-radius: 10px;
+  background: #fbfcfc;
+}
+.timeline ol {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.timeline li {
+  display: grid;
+  gap: 0.15rem;
+  padding-top: 0.6rem;
+  border-top: 3px solid #d9e2df;
+  color: #6a7c80;
+}
+.timeline li.done {
+  border-top-color: #1f7a6d;
+  color: #182f36;
+}
+.timeline li small {
+  font-size: 0.75rem;
+  color: #6a7c80;
+}
+.timeline-meta {
+  margin: 0.7rem 0 0;
+  font-size: 0.85rem;
+  color: #4b5f63;
+}
+.evidence h3 small {
+  font-weight: 500;
+  color: #6a7c80;
+}
+.evidence .asked {
+  font-style: italic;
+  color: #4b5f63;
+}
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0 0 1rem;
+}
+.samples span {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #4b5f63;
+  margin-right: 0.3rem;
+}
+.samples button {
+  font-size: 0.8rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+}
+.system .services {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.8rem;
+}
+.system article {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.6rem;
+  align-items: center;
+  padding: 0.9rem 1rem;
+  border: 1px solid #d9e2df;
+  border-radius: 10px;
+  background: white;
+}
+.system article p {
+  grid-column: 2;
+  margin: 0;
+  font-size: 0.85rem;
+  color: #4b5f63;
+}
+.system .dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #1f7a6d;
+}
+.system article.down .dot {
+  background: #b3412c;
+}
+.system article.down {
+  border-color: #e6b8ae;
+}
+.runtime {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+.runtime dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  color: #6a7c80;
+}
+.runtime dd {
+  margin: 0.2rem 0 0;
+  font-weight: 600;
+}
+@media (max-width: 700px) {
+  .timeline ol {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

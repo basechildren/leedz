@@ -3,6 +3,8 @@ import type { FormEvent } from "react";
 import { request } from "./api";
 import { HandbookList } from "./components/HandbookList";
 import { InquiryDetail } from "./components/InquiryDetail";
+import { SamplePicker } from "./components/SamplePicker";
+import { SystemPanel } from "./components/SystemPanel";
 import { StatusBadge } from "./components/StatusBadge";
 import { clock, states } from "./format";
 import type { Config, Inquiry, Input } from "./types";
@@ -11,7 +13,7 @@ function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [rows, setRows] = useState<Inquiry[]>([]);
   const [selected, setSelected] = useState("");
-  const [view, setView] = useState<"queue" | "handbooks">("queue");
+  const [view, setView] = useState<"queue" | "handbooks" | "system">("queue");
   const [filter, setFilter] = useState("all");
   const [error, setError] = useState(""),
     [notice, setNotice] = useState("");
@@ -115,10 +117,18 @@ function App() {
           >
             Handbooks
           </button>
+          <button
+            className={view === "system" ? "active" : ""}
+            onClick={() => setView("system")}
+          >
+            System
+          </button>
         </nav>
         <span className="env">
-          {config?.profile === "gcp"
-            ? "Google Cloud"
+          {config?.emulators
+            ? "Local emulators"
+            : config?.profile === "gcp"
+              ? "Google Cloud"
             : config
               ? "Local workspace"
               : "Connecting…"}
@@ -127,11 +137,19 @@ function App() {
       <main>
         <div className="mast">
           <div>
-            <h1>{view === "queue" ? "Inquiry desk" : "Property handbooks"}</h1>
+            <h1>
+              {view === "queue"
+                ? "Inquiry desk"
+                : view === "system"
+                  ? "System"
+                  : "Property handbooks"}
+            </h1>
             <p>
               {view === "queue"
                 ? "Review rental inquiries, cited answers and delivery outcomes."
-                : "Open the source documents used to answer policy questions."}
+                : view === "system"
+                  ? "Health of each service this deployment depends on."
+                  : "Open the source documents used to answer policy questions."}
             </p>
           </div>
           {view === "queue" && (
@@ -150,10 +168,26 @@ function App() {
             {notice}
           </p>
         )}
-        {view === "handbooks" ? (
+        {view === "system" ? (
+          <SystemPanel config={config} />
+        ) : view === "handbooks" ? (
           <HandbookList properties={props} />
         ) : (
           <>
+            <SamplePicker
+              onError={setError}
+              onSubmitted={(row, sample) => {
+                setSelected(row.id);
+                setFilter("all");
+                setNotice(
+                  (row.generation ? "Replay · same inquiry " : "Persona submitted · ") +
+                    sample.file +
+                    " · " +
+                    row.id.slice(0, 8),
+                );
+                void refresh();
+              }}
+            />
             <div
               className="stats"
               aria-label="Summary of the latest 50 inquiries"
