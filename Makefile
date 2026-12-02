@@ -1,9 +1,9 @@
 # LeadPulse: every common task starts here. Run `make help` for the list.
 .DEFAULT_GOAL := help
-.PHONY: help install ui dev up down logs test lint format bench handbooks
+.PHONY: help install ui dev up down logs test lint format bench handbooks demo-personas
 
 help: ## List available commands
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
 
 install: ## Install Python (uv) and console (pnpm) dependencies
 	uv sync
@@ -39,3 +39,6 @@ bench: ## Burst benchmark; results in .leadpulse/benchmark/
 
 handbooks: ## Regenerate the synthetic handbook PDFs
 	uv run python scripts/make_handbooks.py
+
+demo-personas: ## Submit the persona sample emails to the running stack (make up first)
+	uv run python scripts/demo_personas.py
