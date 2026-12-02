@@ -21,7 +21,7 @@ x-app-env: &app-env
   LLM_BACKEND: ${LLM_BACKEND:-fake}
   DELIVERY_MODE: smtp
   SMTP_HOST: mailpit
-  CACHE_MODE: redis
+  CACHE_MODE: ${CACHE_MODE:-redis}
   REDIS_URL: redis://redis:6379/0
   GMAIL_API_BASE: http://fake-gmail:8090
   SAMPLES_DIR: /samples/personas
