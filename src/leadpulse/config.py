@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    role: Literal["api", "worker"] = "api"
+    role: Literal["api", "worker", "voice"] = "api"
     profile: Literal["local", "gcp"] = "local"
     sqlite_path: Path = Path(".leadpulse/inquiries.sqlite")
     google_cloud_project: str = "leedz-local"
@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     worker_threads: int = Field(default=1, ge=1, le=8)
     local_poll_seconds: float = Field(default=0.25, gt=0)
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from_number: str = ""
+    voice_base_url: str = ""
+    voice_allowed_numbers: str = ""
     git_sha: str = "dev"
 
 

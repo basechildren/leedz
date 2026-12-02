@@ -12,6 +12,7 @@ import logging
 import time
 from functools import cached_property
 
+from leadpulse import voice
 from leadpulse.answering import analyze
 from leadpulse.config import Settings
 from leadpulse.delivery import messages, send
@@ -112,7 +113,7 @@ class Workflow:
 
     def process(self, key: str):
         def claim(old):
-            if old is None or old["state"] in TERMINAL:
+            if old is None or old["state"] in TERMINAL or old["state"] == "CALLING":
                 return None
             if old["lease_until"] > time.time():
                 raise Busy("An active worker owns this inquiry")
@@ -127,7 +128,7 @@ class Workflow:
             }
 
         record = self.store.mutate(key, claim)
-        if not record or record["state"] in TERMINAL:
+        if not record or record["state"] in TERMINAL or record["state"] == "CALLING":
             return record
         generation = record["generation"]
 
@@ -147,6 +148,10 @@ class Workflow:
         try:
             result = record["result"] or analyze(Inquiry(**record["input"]), self.cfg, self.book)
             save({"result": result})
+            parked = self.call_first(record, save)
+            if parked:
+                log.info("inquiry=%s generation=%d state=CALLING", key, generation)
+                return parked
             deliveries = record["deliveries"].copy()
             for role, (recipient, subject, body) in messages(record, result, self.cfg).items():
                 prior = deliveries.get(role, {})
@@ -184,7 +189,12 @@ class Workflow:
                         "provider_id": provider_id,
                     }
                 save({"deliveries": deliveries})
-            review = result["review"] or any(v["status"] == "REVIEW" for v in deliveries.values())
+            call_review = any(t["review"] for t in (record.get("call") or {}).get("turns", []))
+            review = (
+                result["review"]
+                or call_review
+                or any(v["status"] == "REVIEW" for v in deliveries.values())
+            )
             final = save(
                 {
                     "state": "ESCALATED" if review else "ANSWERED",
@@ -204,3 +214,57 @@ class Workflow:
             )
             save({"lease_until": 0, "last_error": type(exc).__name__})
             raise
+
+    def call_first(self, record, save):
+        """Phone the prospect before any email. Returns the parked record if a call started.
+
+        Like email, a call is placed at most once: ``PLACING`` is recorded before dialing, and a
+        worker that finds ``PLACING`` (an earlier worker crashed mid-dial) does not redial; the
+        inquiry falls back to email instead.
+        """
+        phone = record["input"].get("phone")
+        call = record.get("call")
+        if call is None and voice.allowed(self.cfg, phone):
+            call = {"status": "PLACING", "phone": phone, "turns": []}
+            save({"call": call})
+            try:
+                sid = voice.place_call(self.cfg, record["id"], phone)
+            except Exception as exc:
+                log.warning("call failed inquiry=%s error=%s", record["id"], type(exc).__name__)
+                record["call"] = {**call, "status": "FAILED", "reason": type(exc).__name__}
+                save({"call": record["call"]})
+                return None
+            return save(
+                {
+                    "call": {**call, "status": "DIALING", "sid": sid, "started": time.time()},
+                    "state": "CALLING",
+                    "lease_until": 0,
+                    "outbox": "done",
+                }
+            )
+        if call and call["status"] == "PLACING":
+            record["call"] = {
+                **call,
+                "status": "UNKNOWN",
+                "reason": "Previous dial outcome unknown",
+            }
+            save({"call": record["call"]})
+        return None
+
+    def call_ended(self, key: str, status: str, duration: str = ""):
+        """Twilio status callback: send the inquiry back through the outbox for its emails."""
+
+        def end(old):
+            if not old or not old.get("call"):
+                return None
+            call = {**old["call"], "status": status.upper(), "ended": time.time()}
+            if duration:
+                call["duration"] = duration
+            if old["state"] != "CALLING":
+                return {**old, "call": call}
+            return {**old, "call": call, "state": "RECEIVED", "outbox": "pending"}
+
+        record = self.store.mutate(key, end)
+        if record and record["outbox"] == "pending":
+            self.try_dispatch(record)
+        return record

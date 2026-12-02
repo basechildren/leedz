@@ -11,12 +11,15 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import get_args
+from urllib.parse import parse_qsl
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from leadpulse import __version__
+from leadpulse import __version__, voice
+from leadpulse.answering import analyze
 from leadpulse.config import Settings, get_settings
 from leadpulse.gmail import Gmail
 from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, Property
@@ -55,7 +58,17 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
                     log.exception("local worker cycle failed")
                 stop.wait(cfg.local_poll_seconds)
 
+        def warm():
+            # Load both handbook indexes before Twilio's first webhook needs one.
+            for prop in get_args(Property):
+                try:
+                    svc().book.index(prop)
+                except Exception:
+                    log.exception("handbook warm-up failed property=%s", prop)
+
         threads = []
+        if cfg.role == "voice":
+            threading.Thread(target=warm, daemon=True).start()
         if cfg.profile == "local" and cfg.role == "api":
             for _ in range(cfg.worker_threads):
                 t = threading.Thread(target=loop, daemon=True)
@@ -71,6 +84,66 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.get("/health")
     def health_check():
         return {"status": "ok", "version": __version__, "git_sha": cfg.git_sha}
+
+    if cfg.role == "voice":
+        xml = "application/xml"
+
+        async def twilio(request: Request) -> dict[str, str]:
+            params = dict(parse_qsl((await request.body()).decode(), keep_blank_values=True))
+            path = request.url.path + ("?" + request.url.query if request.url.query else "")
+            if not voice.verify(cfg, path, params, request.headers.get("X-Twilio-Signature", "")):
+                raise HTTPException(403, "Invalid Twilio signature")
+            return params
+
+        def calling(key: str):
+            row = svc().store.get(key)
+            return row if row and row.get("call") and row.get("result") else None
+
+        @app.post("/voice/answer")
+        async def answer(request: Request, id: str):
+            await twilio(request)
+            row = calling(id)
+            if row is None:
+                return Response(voice.unknown_call(), media_type=xml)
+
+            def picked_up(old):
+                return {**old, "call": {**old["call"], "answered": True}} if old else None
+
+            svc().store.mutate(id, picked_up)
+            return Response(voice.answer_call(cfg, row), media_type=xml)
+
+        @app.post("/voice/turn")
+        async def turn(request: Request, id: str):
+            params = await twilio(request)
+            row = calling(id)
+            if row is None:
+                return Response(voice.unknown_call(), media_type=xml)
+            speech = params.get("SpeechResult", "").strip()
+            if voice.is_done(speech):
+                return Response(voice.turn_response(cfg, id, None, 0), media_type=xml)
+            asked = Inquiry(
+                property_id=row["input"]["property_id"],
+                source_id="call:" + id,
+                message=speech,
+            )
+            analysis = analyze(asked, cfg, svc().book)
+
+            def heard(old):
+                return {**old, "call": voice.record_turn(old["call"], speech, analysis)}
+
+            updated = svc().store.mutate(id, heard) or row
+            turns = len(updated["call"]["turns"])
+            return Response(voice.turn_response(cfg, id, analysis, turns), media_type=xml)
+
+        @app.post("/voice/status", status_code=204)
+        async def status(request: Request, id: str):
+            params = await twilio(request)
+            state = params.get("CallStatus", "")
+            if state in voice.FINAL_STATUSES:
+                svc().call_ended(id, state, params.get("CallDuration", ""))
+            return Response(status_code=204)
+
+        return app
 
     if cfg.role == "worker":
 
