@@ -51,14 +51,21 @@ class Workflow:
         return pubsub_v1.PublisherClient()
 
     def accept(self, req: Inquiry):
+        return self.accept_new(req)[0]
+
+    def accept_new(self, req: Inquiry) -> tuple[dict, bool]:
+        """Store the inquiry idempotently; also says whether this call created it."""
         key = hashlib.sha256(req.source_id.encode()).hexdigest()[:32]
         payload = req.model_dump()
+        created: list[bool] = []
 
         def create(old):
+            created.clear()  # a retried transaction starts over
             if old:
                 if old["input"] != payload:
                     raise Conflict("This source ID already belongs to a different submission")
                 return None
+            created.append(True)
             return {
                 "id": key,
                 "input": payload,
@@ -74,7 +81,7 @@ class Workflow:
 
         record = self.store.mutate(key, create)
         assert record is not None
-        return record
+        return record, bool(created)
 
     def dispatch(self, record, from_sweep: bool = False):
         if record["outbox"] != "pending" or self.cfg.profile != "gcp":
@@ -151,7 +158,6 @@ class Workflow:
             result = record["result"] or analyze(Inquiry(**record["input"]), self.cfg, self.book)
             save({"result": result})
             source = record["input"]["source_id"]
-            crash(self.cfg, "crash_always", source)
             if generation == 1:
                 crash(self.cfg, "crash_mid_processing", source)
             parked = self.call_first(record, save)

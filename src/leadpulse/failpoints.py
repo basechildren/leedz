@@ -12,8 +12,6 @@ keep failpoints enabled while ordinary inquiries run normally. The e2e suite (te
 ``crash_after_send``
     The worker exits right after the prospect email was handed to SMTP but before the send was
     recorded, so the next attempt cannot know whether it went out (it is marked REVIEW).
-``crash_always``
-    The worker exits on every attempt, until the inquiry is marked FAILED after MAX_ATTEMPTS.
 """
 
 import logging
@@ -22,7 +20,7 @@ import os
 from leadpulse.config import Settings
 
 log = logging.getLogger("uvicorn.error")
-POINTS = {"publish", "crash_mid_processing", "crash_after_send", "crash_always"}
+POINTS = {"publish", "crash_mid_processing", "crash_after_send"}
 
 
 def armed(cfg: Settings, name: str, source_id: str) -> bool:

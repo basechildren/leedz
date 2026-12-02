@@ -235,10 +235,12 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.post("/api/inquiries", status_code=202)
     def submit(req: Inquiry, background: BackgroundTasks):
         try:
-            row = svc().accept(req)
+            row, created = svc().accept_new(req)
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
-        if cfg.profile == "gcp":
+        # Only the request that created the inquiry publishes it; a duplicate whose original
+        # publish was lost is picked up by the sweep instead of adding more Pub/Sub messages.
+        if cfg.profile == "gcp" and created:
             background.add_task(svc().try_dispatch, row)
         return row
 
