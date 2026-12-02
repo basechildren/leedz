@@ -1,0 +1,357 @@
+{
+ "property": "pine-court",
+ "name": "Pine Court",
+ "city": "Sacramento, CA",
+ "documents": [
+  {
+   "slug": "lease",
+   "title": "Pine Court Residential Lease",
+   "file": "lease.pdf",
+   "template": "California-Standard-Residential-Lease-Agreement.pdf",
+   "pages": 9,
+   "version": "619ece1f0a77",
+   "chunks": [
+    {
+     "section": "1",
+     "title": "The Parties",
+     "page": 1,
+     "text": "This California Residential Lease Agreement is made on 01/15/2027 between Pine Court Apartments LP, 455 Sample Street, Sacramento, CA 95814 (the Landlord), and Prospective Tenant (the Tenant).",
+     "from_form": true
+    },
+    {
+     "section": "2",
+     "title": "Property",
+     "page": 1,
+     "text": "The Landlord leases the property located at Pine Court, Apartment 12, 455 Sample Street, Sacramento, CA 95814.",
+     "from_form": true
+    },
+    {
+     "section": "3",
+     "title": "Lease Term",
+     "page": 1,
+     "text": "This is a fixed lease from 02/01/2027 to 10/31/2027. At the end of the Lease Term the Tenant can continue to lease the Premises on a month-to-month basis under the same terms.",
+     "from_form": true
+    },
+    {
+     "section": "4",
+     "title": "Rent",
+     "page": 1,
+     "text": "Rent is $2,100 per month, due on the 1st day of each month, paid by bank transfer to the account named in the move-in letter.",
+     "from_form": true
+    },
+    {
+     "section": "5",
+     "title": "Late Fee",
+     "page": 1,
+     "text": "Rent is late if not paid within 3 day(s) after the due date; a late fee of $75 is then charged.",
+     "from_form": true
+    },
+    {
+     "section": "6",
+     "title": "Proration Period",
+     "page": 2,
+     "text": "The Tenant shall not take possession of the Premises before the start of the Lease Term.",
+     "from_form": true
+    },
+    {
+     "section": "7",
+     "title": "Security Deposit",
+     "page": 2,
+     "text": "The Landlord requires a security deposit of $700, due when this Agreement is signed. It is returned within 21 days after the end of the Lease Term, less itemized deductions, and is not credited towards rent without the Landlord's written consent.",
+     "from_form": true
+    },
+    {
+     "section": "8",
+     "title": "Returned Checks (non-sufficient Funds)",
+     "page": 2,
+     "text": "Returned (bounced) check fee: a rent check returned for insufficient funds costs $35 per incident.",
+     "from_form": true
+    },
+    {
+     "section": "9",
+     "title": "Occupants",
+     "page": 2,
+     "text": "The Premises is occupied strictly as a residential dwelling; there are no occupants in addition to the Tenant named in this Agreement.",
+     "from_form": true
+    },
+    {
+     "section": "10",
+     "title": "Move-in Inspection",
+     "page": 2,
+     "text": "The Landlord and Tenant agree to inspect the Premises at move-in and record any damage or needed repairs on a move-in checklist.",
+     "from_form": true
+    },
+    {
+     "section": "11",
+     "title": "Furnishings",
+     "page": 3,
+     "text": "The Premises is not furnished.",
+     "from_form": true
+    },
+    {
+     "section": "12",
+     "title": "Utilities",
+     "page": 3,
+     "text": "Utilities included in the rent (paid by the Landlord): water and trash. All other utilities are paid by the Tenant.",
+     "from_form": true
+    },
+    {
+     "section": "13",
+     "title": "Parking",
+     "page": 3,
+     "text": "The Tenant is allotted 1 parking space(s) at a cost of $45, paid monthly; parking is not included in the Rent.",
+     "from_form": true
+    },
+    {
+     "section": "14",
+     "title": "Pets",
+     "page": 3,
+     "text": "Pets are allowed: the Tenant may have 1 pet(s) on the Premises, only cats, and only with the Landlord's prior written approval; no dogs. The Landlord charges a refundable pet deposit of $300 to cover damage caused by the pet(s).",
+     "from_form": true
+    },
+    {
+     "section": "15",
+     "title": "Smoking Policy",
+     "page": 3,
+     "text": "Smoking is not allowed: it is prohibited on the Premises and all Common Areas.",
+     "from_form": true
+    },
+    {
+     "section": "16",
+     "title": "Sale Of Property",
+     "page": 3,
+     "text": "If the Premises is sold during the Lease Term, the Tenant is told the new owner's contact details, and the new owner does not have the right to terminate this Agreement.",
+     "from_form": true
+    },
+    {
+     "section": "17",
+     "title": "Notices",
+     "page": 4,
+     "text": "Notices go to the Landlord at 455 Sample Street, Sacramento, CA 95814 and to the Tenant at Pine Court, Apartment 12, 455 Sample Street, Sacramento, CA 95814.",
+     "from_form": true
+    },
+    {
+     "section": "18",
+     "title": "Access",
+     "page": 4,
+     "text": "Upon the beginning of the proration period or the start of the Lease Term, whichever is earlier, the Landlord agrees to give the Tenant access in the form of keys, fobs, cards, or any type of keyless security entry as needed to enter the common areas and the Premises. Duplicate copies of the access provided may only be authorized under the consent of the Landlord and, if any replacements are needed, the Landlord may provide them for a fee. At the end of this Agreement, all access provided to the Tenant shall be returned to the Landlord or a fee will be charged to the Tenant or the fee will be subtracted from the Security Deposit."
+    },
+    {
+     "section": "19",
+     "title": "Right Of Entry",
+     "page": 4,
+     "text": "The Landlord shall have the right to enter the Premises during normal working hours by providing at least twenty-four (24) hours’ notice to inspect and make necessary repairs/alterations/improvements for any reasonable purpose. The Landlord may exhibit the Premises to prospective purchasers, mortgagees, or lessees upon reasonable notice."
+    },
+    {
+     "section": "20",
+     "title": "Attorneys' Fees",
+     "page": 4,
+     "text": "Should it become necessary for the Landlord to employ an attorney to enforce any of the conditions or covenants hereof, including the collection of rentals or gaining possession of the Premises, the Tenant agrees to pay all expenses so incurred, including a reasonable attorneys' fee."
+    },
+    {
+     "section": "21",
+     "title": "Noise",
+     "page": 4,
+     "text": "The Tenant agrees not to cause or allow any noise or activity on the Premises which might disturb the peace and quiet of another Tenant and/or neighbor. Said noise and/or activity shall be a breach of this Agreement."
+    },
+    {
+     "section": "22",
+     "title": "Guests",
+     "page": 4,
+     "text": "There shall be no other persons living on the Premises other than the Tenant and any Occupant(s). Guests of the Tenant can stay on the Premises for periods not lasting for more than forty-eight (48) hours, unless otherwise approved by the Landlord in writing."
+    },
+    {
+     "section": "23",
+     "title": "Equal Housing",
+     "page": 4,
+     "text": "If the Tenant possesses any mental or physical impairment, the Landlord shall provide reasonable modifications to the Premises unless the modifications would be too difficult or expensive for the Landlord to provide. Any impairment(s) of the Tenant are encouraged to be provided and presented to the Landlord in writing as to provide the Landlord with ample time to seek the most appropriate route for providing said modifications to the Premises."
+    },
+    {
+     "section": "24",
+     "title": "Waiver",
+     "page": 4,
+     "text": "No delay or failure of the Landlord to enforce any part of this Agreement shall be deemed as a waiver thereof, nor shall any acceptance of any partial payment of Rent or any other amount due be deemed a waiver of the Landlord’s right to the entire amount due."
+    },
+    {
+     "section": "25",
+     "title": "Maintenance, Repair, & Alterations",
+     "page": 5,
+     "text": "The Tenant will, at the Tenant’s sole expense, keep and maintain the Premises in a good, clean and sanitary condition and repair during the Lease Term and any renewal thereof. The Tenant shall be responsible to make\u0003all repairs to the Premises, fixtures, appliances and equipment therein that may have been damaged by the Tenant’s misuse, waste or neglect, or that of the Tenant’s family, agents or visitors. The Tenant agrees that no painting or alterations will be performed on or about the Premises without the prior written consent of the Landlord. The Tenant shall promptly notify the Landlord of any damage, defect or destruction of the Premises or in the event of the failure of any of the appliances or equipment. The Landlord will use its best efforts to repair or replace any such damaged or defective areas, appliances or equipment."
+    },
+    {
+     "section": "26",
+     "title": "Premises Deemed Uninhabitable",
+     "page": 5,
+     "text": "If the Premises is deemed uninhabitable due to damage beyond reasonable repair, the Tenant will be able to terminate this Agreement by written notice to the Landlord. If said damage was due to the negligence of the Tenant, the Tenant shall be liable to the Landlord for all repairs and for the loss of income due to restoring the Premises back to a livable condition in addition to any other losses that can be proved by the Landlord."
+    },
+    {
+     "section": "27",
+     "title": "Default",
+     "page": 5,
+     "text": "If the Tenant fails to comply with any of the financial or material provisions of this Agreement, or of any present rules and regulations or any that may be hereafter prescribed by the Landlord, or materially fails to comply with any duties imposed on the Tenant by State laws, within the time period after delivery of written notice by the Landlord specifying the\u0003non- compliance and indicating the intention of the Landlord to terminate the Agreement by reason thereof, the Landlord may terminate this Agreement. If the Tenant fails to pay the Rent by the Due Date and the default continues for the time-period specified in the written notice thereafter, the Landlord may exercise any and all rights and remedies available to the Landlord at law or in equity and may immediately terminate this Agreement. The Tenant will be in default if: a. The Tenant does not pay the Rent or any other amounts as they are owed; b. The Tenant, their guests, or the Occupant(s) violate this Agreement, or fire, safety, health, and/or criminal laws, regardless of whether arrest or conviction occurs; c. The Tenant abandons the Premises; d. The Tenant gives incorrect or false information in the rental application; e. The Tenant, or any Occupant(s), are arrested, convicted, or given deferred adjudication for a criminal offense involving actual or potential physical harm to a person, or involving possession, manufacture, or delivery of a controlled substance, marijuana, or drug paraphernalia under California statute; f. Any illegal drugs or paraphernalia are found in the Premises or on the person of the Tenant, guests, or Occupant(s) while on the Premises; and/or g. As otherwise allowed by law."
+    },
+    {
+     "section": "28",
+     "title": "Abandonment",
+     "page": 6,
+     "text": "Abandonment shall have occurred if, without notifying the Landlord, the Tenant is absent from the Premises for the California-mandated minimum time-period, or seven (7) days, whichever length of time is less. In the event of Abandonment, the Landlord will have the right to immediately terminate the Agreement and remove the Tenant’s personal possessions."
+    },
+    {
+     "section": "29",
+     "title": "Possession",
+     "page": 6,
+     "text": "The Tenant has examined the condition of the Premises, and by taking possession acknowledges that they have accepted the Premises in good order and in its current condition except as herein otherwise stated. Failure of the Landlord to deliver possession of the Premises at the start of the Lease Term to the Tenant shall terminate this Agreement at the option of the Tenant. Furthermore, under such failure to deliver possession by the Landlord, and if the Tenant cancels this Agreement, the Security Deposit (if any) shall be returned to the Tenant along with any other pre-paid rent, fees, including if the Tenant paid a fee during the application process before the execution of this Agreement."
+    },
+    {
+     "section": "30",
+     "title": "Assignment And Subletting",
+     "page": 6,
+     "text": "The Tenant shall not assign this Agreement or sublet any portion of the Premises without prior written consent of the Landlord, which shall not be unreasonably withheld."
+    },
+    {
+     "section": "31",
+     "title": "Joint And Several",
+     "page": 6,
+     "text": "If the Tenant is comprised of more than one person, each person shall be jointly and severally liable under this Agreement."
+    },
+    {
+     "section": "32",
+     "title": "Hazardous Materials",
+     "page": 6,
+     "text": "The Tenant agrees to not possess any type of personal property that could be considered a fire hazard such as a substance having flammable or explosive characteristics on the Premises. Items that are prohibited to be brought into the Premises, other than for everyday cooking or the need of an appliance, includes but is not limited to gas (compressed), gasoline, fuel, propane, kerosene, motor oil, fireworks, or any other related content in the form of a liquid, solid, or gas."
+    },
+    {
+     "section": "33",
+     "title": "Severability",
+     "page": 6,
+     "text": "If any provision of this Agreement or the application thereof shall, for any reason and to any extent, be invalid or unenforceable, neither the remainder of this Agreement nor the application of the provision to other persons, entities or circumstances shall be affected thereby, but instead shall be enforced to the maximum extent permitted by la w."
+    },
+    {
+     "section": "34",
+     "title": "Retaliation",
+     "page": 6,
+     "text": "The Landlord is prohibited from making any type of retaliatory acts against the Tenant including, but not limited to, restricting access to the Premises, decreasing or cancelling services or utilities, failing to repair appliances or fixtures, or any other type of act that could be considered unjustified."
+    },
+    {
+     "section": "35",
+     "title": "Indemnification",
+     "page": 6,
+     "text": "The Landlord shall not be liable for any damage or injury to the Tenant, or any other person, or to any property, occurring on the Premises, or any part thereof, or in common areas thereof, and the Tenant agrees to hold the Landlord harmless from any Page 7 of 9 claims or damages unless caused solely by the Landlord’s negligence. It is recommended that renter’s insurance be purchased at the Tenant’s expense.",
+     "pages": [
+      6,
+      7
+     ]
+    },
+    {
+     "section": "36",
+     "title": "Governing Law",
+     "page": 7,
+     "text": "This Agreement shall be governed by the laws of the state of California."
+    },
+    {
+     "section": "37",
+     "title": "Lead-based Paint",
+     "page": 7,
+     "text": "The Premises was built before 1978. A Disclosure of Information on Lead-Based Paint and/or Lead-Based Paint Hazards is attached and must be signed by the Parties.",
+     "from_form": true
+    },
+    {
+     "section": "38",
+     "title": "Megans Law",
+     "page": 7,
+     "text": "Pursuant to Section 290.46 of the Penal Code, information about specified registered sex offenders is made available to the public via an Internet Web site maintained by the Department of Justice at www.meganslaw.ca.gov. Depending on an offender’s criminal history, this information will include either the address at which the offender resides or the community of residence and ZIP Code in which the offender resides."
+    },
+    {
+     "section": "39",
+     "title": "Additional Provisions",
+     "page": 7,
+     "text": "Pets: cats require the Landlord's prior written approval; dogs are not allowed. A refundable pet deposit of $300 applies to an approved cat.",
+     "from_form": true
+    },
+    {
+     "section": "39",
+     "title": "Additional Provisions",
+     "page": 7,
+     "text": "Parking: a parking permit costs $45 per month.",
+     "from_form": true
+    },
+    {
+     "section": "39",
+     "title": "Additional Provisions",
+     "page": 7,
+     "text": "Smoking: smoking is not allowed anywhere on the property. Lead paint: Pine Court was built in 1972, before 1978, so the lead-based paint disclosure and the EPA pamphlet are given to every tenant before signing.",
+     "from_form": true
+    },
+    {
+     "section": "39",
+     "title": "Additional Provisions",
+     "page": 7,
+     "text": "Utilities: the Landlord pays water and trash; the Tenant sets up electricity and gas in their own name.",
+     "from_form": true
+    },
+    {
+     "section": "40",
+     "title": "Entire Agreement",
+     "page": 8,
+     "text": "This Agreement contains all the terms agreed to by the Parties and may be modified or amended only by written agreement signed by the Landlord and Tenant. This Agreement replaces all previous discussions, understandings, and oral agreements. The Parties agree to the terms and conditions and shall be bound until the end of the Lease Term. IN WITNESS THEREOF, the Parties have caused this Agreement to be executed on the day and year first above written. REQUIRED DISCLOSURES",
+     "pages": [
+      8,
+      9
+     ]
+    },
+    {
+     "section": "A1",
+     "title": "Demolition",
+     "page": 9,
+     "text": "As per CIV Code § 1940.6, the Landlord must give written notice prior to the signature of the rental agreement if they have applied for a permit to demolish the premises."
+    },
+    {
+     "section": "A2",
+     "title": "Ordnance Locations",
+     "page": 9,
+     "text": "In order to satisfy CIV Code § 1940.17(b), if there are any former state or federal ordnance locations in the neighborhood, the Tenant must be notified."
+    },
+    {
+     "section": "A3",
+     "title": "Pest Control",
+     "page": 9,
+     "text": "If the Landlord has been periodically hiring a pest control company, then Tenants should be given a notice from that company in order to comply with CIV Code § 1940.8c."
+    },
+    {
+     "section": "A4",
+     "title": "Shared Utilities",
+     "page": 9,
+     "text": "The Landlord must inform the Tenant if there is a shared gas or electricity meter and explain how costs will be shared between tenants as per CIV Code § 1940.9."
+    },
+    {
+     "section": "A5",
+     "title": "Methamphetamine Contimination",
+     "page": 9,
+     "text": "In accordance with CIV Code § 25400.28(b), written notice must be provided to pros pective tenants if the rental property has been contaminated with methamphetamine and if the property is subject to remediation. Additionally, a copy of the remediation order must be given to the Tenant, and the Tenant must state in writing they that have received a copy of this order."
+    },
+    {
+     "section": "A6",
+     "title": "Just Cause",
+     "page": 9,
+     "text": "The Landlord is required to provide the following notification or lease provision to the Tenant unless the real property meets the requirements of Sections 1947.12 (d)(5) and 1946.2 (e)(8) of the Civil Code: California law limits the amount your rent can be increased. See Section 1947.12 of the Civil Code for more information. California law also provides that after all of the tenants have continuously and lawfully occupied the property for 12 months or more or at least one of the tenants has continuously and lawfully occupied the property for 24 months or more, a landlord must provide a statement of cause in any notice to terminate a tenancy. See Section 1946.2 of the Civil Code for more information."
+    }
+   ]
+  },
+  {
+   "slug": "rental-application",
+   "title": "Rental Application",
+   "file": "rental-application.pdf",
+   "template": "California-Rental-Application.pdf",
+   "pages": 1,
+   "version": "d7d19c8d86d2",
+   "chunks": [
+    {
+     "section": "",
+     "title": "How to apply (rental application)",
+     "page": 1,
+     "text": "How to apply: fill in and sign the one-page Rental Application and return it to the landlord. It asks for: Primary Applicant, Secondary Applicant, Income Information, Residential History, References, Questions, eviction, Bankruptcy, plus the name, age and relationship of everyone who will live in the property. Anyone over age 18 must complete their own application."
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,63 @@
+{
+  "id": "maple-flats",
+  "name": "Maple Flats",
+  "city": "Oakland, CA",
+  "documents": [
+    {
+      "slug": "rental-agreement",
+      "title": "Maple Flats Month-to-Month Rental Agreement",
+      "template": "Simple-California-Month-to-Month-Rental-Agreement.pdf",
+      "family": "month-to-month",
+      "fields": {
+        "Date": "03/01/2027",
+        "OWNER or AGENT": "Maple Flats Property Management",
+        "RENTERS": "Prospective Tenant",
+        "Address of Rental": "Maple Flats, Apt 4, 880 Sample Street, Oakland, CA 94612",
+        "paid per month": "2,250",
+        "number": "1st",
+        "Gas": "/Off",
+        "Garbage": "/Yes",
+        "Electric": "/Off",
+        "Water": "/Yes",
+        "Dishwasher": "/Yes",
+        "Range": "/Yes",
+        "Refrigerator": "/Yes",
+        "Washer": "/Off",
+        "Furnishings": "/Off",
+        "Dryer": "/Off",
+        "Cable TV": "/Off",
+        "Internet": "/Yes",
+        "Other (Specify)": "/Off",
+        "Parking": "/Off",
+        "Address": "Maple Flats office, 880 Sample Street",
+        "Address cont": "Oakland, CA 94612",
+        "Charge agreed upon": "40",
+        "Number of occupants": "2",
+        "Number of days": "7",
+        "Animals": "None. No pets of any kind.",
+        "Vehicles": "None on site; street parking only",
+        "Other": "Bicycles, in the bike room",
+        "designated areas 1": "No on-site parking.",
+        "designated areas 2": "Use permitted street parking.",
+        "Amount of security deposit": "2,250",
+        "refundable pet deposit": "Not applicable: no pets are allowed",
+        "Maintenance responsibility 1": "Light bulbs and smoke-detector batteries",
+        "ADDITIONAL AGREEMENTS 1": "Pets: no pets of any kind are allowed at Maple Flats.",
+        "ADDITIONAL AGREEMENTS 2": "Parking: there is no on-site parking; renters use street parking.",
+        "Additional agreements": "Smoking and vaping are not allowed anywhere in the building.",
+        "Agreements Continued": "Utilities: the Owner pays water, garbage and internet; renters pay gas and electricity.",
+        "Agreements continued": "Lead paint: Maple Flats was built in 1925, before 1978, so renters receive the lead-based paint disclosure.",
+        "More agreements": "Rent changes and discounts are only made by written notice from the Owner.",
+        "Owner print": "Maple Flats Property Management",
+        "Renter 1 print": "Prospective Tenant"
+      }
+    },
+    {
+      "slug": "rental-application",
+      "title": "Rental Application",
+      "template": "California-Rental-Application.pdf",
+      "family": "application",
+      "fields": {}
+    }
+  ]
+}

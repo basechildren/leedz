@@ -1,0 +1,225 @@
+{
+ "property": "maple-flats",
+ "name": "Maple Flats",
+ "city": "Oakland, CA",
+ "documents": [
+  {
+   "slug": "rental-agreement",
+   "title": "Maple Flats Month-to-Month Rental Agreement",
+   "file": "rental-agreement.pdf",
+   "template": "Simple-California-Month-to-Month-Rental-Agreement.pdf",
+   "pages": 4,
+   "version": "a4b6171c73f2",
+   "chunks": [
+    {
+     "section": "0",
+     "title": "Parties",
+     "page": 1,
+     "text": "This Month-to-Month Rental Agreement begins 03/01/2027. The Owner/Agent is Maple Flats Property Management; the Renter(s): Prospective Tenant. Address of the rental: Maple Flats, Apt 4, 880 Sample Street, Oakland, CA 94612. It is a month-to-month tenancy with no fixed lease term, and it cannot be changed into a lease; either side ends it with thirty (30) days' written notice.",
+     "from_form": true
+    },
+    {
+     "section": "1",
+     "title": "Rent",
+     "page": 1,
+     "text": "Rent is $2,250 per month, due in advance on the 1st day of each month. Utilities and items included in the rent: garbage, water, dishwasher, range, refrigerator, internet. Not included (paid by the Renter): gas, electric, washer, furnishings, dryer, cable tv, parking. Rent is paid at Maple Flats office, 880 Sample Street, Oakland, CA 94612.",
+     "from_form": true
+    },
+    {
+     "section": "2",
+     "title": "Failure To Pay Rent",
+     "page": 1,
+     "text": "If rent is not paid within five (5) days after the due date, the Renter pays a late fee (late charge) of $40 for late rent and/or each dishonored bank check, unless waived by written agreement. The Owner may serve a three (3) day notice to pay rent or vacate (California Code of Civil Procedure Section 1161).",
+     "from_form": true
+    },
+    {
+     "section": "3",
+     "title": "Occupancy And Subletting",
+     "page": 1,
+     "text": "Occupancy is limited to 2 occupants who sign this Agreement. The Renter(s) will not sublet, assign, share or rent space, or have guests stay more than 7 days a month without the Owner's prior written consent. Each signer is responsible for all provisions if another signer defaults.",
+     "from_form": true
+    },
+    {
+     "section": "4",
+     "title": "Permitted Items",
+     "page": 1,
+     "text": "Permitted items. Animals: None. No pets of any kind. Vehicles: None on site; street parking only. Other: Bicycles, in the bike room. Parking: No on-site parking. Use permitted street parking.",
+     "from_form": true
+    },
+    {
+     "section": "5",
+     "title": "Deposits",
+     "page": 1,
+     "text": "The refundable security deposit is $2,250 (not more than two months' rent unfurnished). The Owner may use it only for damage the Renter caused, cleaning beyond normal wear and tear, and unpaid rent or utilities (California Civil Code 1950.5).",
+     "from_form": true
+    },
+    {
+     "section": "5",
+     "title": "Interest",
+     "page": 2,
+     "text": "Pet deposit: Not applicable: no pets are allowed. No deposit may be charged for a service or emotional support animal. Within 21 days after move-out the Owner returns the deposit less lawful deductions, with an itemized statement.",
+     "from_form": true
+    },
+    {
+     "section": "6A",
+     "title": "Cost",
+     "page": 2,
+     "text": "The cost of repairing or replacing items damaged beyond wear and tear will be paid by the Owner/Agent unless the Renter willfully or through lack of due care caused or permitted the damage."
+    },
+    {
+     "section": "6B",
+     "title": "Owner’s/agent’s Duties",
+     "page": 2,
+     "text": "The Owner will k e e p t h e r e n t a l p r o p e r t y tenantable, safe, and sanitary in compliance with all state and local housing, building, and health requirements applicable to the rental property; will have all required inspections and certifications, if any, made; will maintain the mechanical equipment and utilities in good operating condition; and will maintain the following in good repair: 1. Effective waterproofing and weather protection of room and exterior walls including windows and doors; 2. Plumbing fixtures and gas facilities; 3. A water supply capable of producing hot and cold running water, furnished to appropriate fixtures and connected to a sewage disposal system approved under applicable law; 4. Adequate heating facilities; 5. Electrical lighting; 6. Clean and sanitary building, grounds and appurtenances, free from all accumulations of debris, filth, rubbish, garbage, and infestation by rats, rodents, and vermin at the commencement of the rental agreement; 7. An adequate number of appropriate receptacles for garbage and rubbish; 8. Floors, stairways and railings; 9. Smoke detectors and carbon-monoxide detectors. The Owner/Agent further agrees to maintain peace and quiet in those areas of the building(s) not subject to the Renter’s control."
+    },
+    {
+     "section": "6C",
+     "title": "Renter’s Duties",
+     "page": 2,
+     "text": "Renter(s) agree to: 1. Keep the premises as clean and sanitary as the condition of the premises permits; 2. Regularly dispose of all rubbish, garbage, and other waste in a clean and sanitary manner; 3. Properly use and operate all electrical, gas, and plumbing fixtures and keep them as clean and sanitary as their condition permits; 4. Not, nor permit anyone on the premises within her or his control to, willfully or wantonly destroy, deface, damage, impair, alter, or remove any part of the structure, facilities, or equipment; 5. Leave the rental in the same condition as when possession was given to her or him, reasonable wear, excepted; and 6. Not to cause or allow unnecessary noise especially during the quiet times under the city or county noise and/or \"party\" ordinance(s) (10:00 p.m. to 8:00 a.m.)."
+    },
+    {
+     "section": "6D",
+     "title": "Additional Duties",
+     "page": 2,
+     "text": "The Renter(s) are responsible for maintaining: Light bulbs and smoke-detector batteries.",
+     "from_form": true
+    },
+    {
+     "section": "6E",
+     "title": "Destruction Of The Rental",
+     "page": 2,
+     "text": "If, beyond the control of either party, the rental becomes partially or totally destroyed during the term of this Agreement, either party may thereupon terminate this agreement upon reasonable notice."
+    },
+    {
+     "section": "6F",
+     "title": "Privacy",
+     "page": 2,
+     "text": "As required by law, the landlord or principal tenant may enter only for the following reasons: (a) in case of an emergency; (b) to make necessary or agreed upon repairs, decorations, or improvements, supply necessary or agreed-upon services, or exhibit the dwelling unit to prospective or actual purchasers, mortgagees, tenants, workers, or contractors; (c) when the tenant has abandoned or surrendered the premises; or (d) pursuant to court order. The landlord must give the tenant written twenty-four (24) hours notice of intent to enter and may enter only during normal business hours, excepting by necessity, cases (a) and (c) above.",
+     "pages": [
+      2,
+      3
+     ]
+    },
+    {
+     "section": "6G",
+     "title": "Retaliation Restrictions",
+     "page": 3,
+     "text": "The Renter has the right to request repairs from the Landlord without fear of retaliation and, in appropriate circumstances, to withhold rent. In compliance with the law, the Owner/Agent may not threaten to or actually reduce or terminate any services to the Renter, raise the rent, or evict the Renter if the Owner/Agent’s purpose is retaliation against the Renter for seeking the following remedies: 1. Repair and Deduct: T he Renter will give a dated written notice (du - plicated) to the Owner/Agent to repair or correct defects which are the Owner/Agent’s responsibil- ity as listed in subparagraph (B) above. After a reasonable time, if the Renter has fulfilled their duties under the law, then they may repair uncor- rected defects or have them repaired and deduct the cost of repair from the next month’s rent. Repairs must be made in a competent manner at reasonable cost. This remedy cannot be used more than twice in a 12 month period and cannot exceed one month’s rent for each, as provided by California Civil Code Section 1942. 2. Reporting Code Violations : The Renter may report housing, building, or health and safety code violations to the City or County Building Inspection Department, the County Environmental Health Department, and/or other governmental authorities. 3. Tenant Organizing: T he Tenant has the right to organize other ten - ants, or participate in an organization advocating tenants’ rights."
+    },
+    {
+     "section": "7",
+     "title": "Notices",
+     "page": 3,
+     "text": "Notices and requests will be made IN WRITING and given to the Owner/Agent at the Owner/Agent’s ad- dress, or place designated by Owner/Agent, and to the Renter at the rental property."
+    },
+    {
+     "section": "7",
+     "title": "Rent Notices",
+     "page": 3,
+     "text": "The Renter will be given written notice of rent changes or changes in the terms of the tenancy not less than thirty (30) days in advance of the day the rent is due. Some notices require sixty (60) days advance notice."
+    },
+    {
+     "section": "7",
+     "title": "Vacate Notices",
+     "page": 3,
+     "text": "Both Renter and Owner/Agent will give thirty (30) days written notice in the event that the rental is to be vacated. In the event that the tenant has occupied the rental for more than one year, Owner/Agent will give the Renter no less than sixty (60) days written notice to terminate the tenancy. This notice period may be lengthened or shortened by written agreement. (Less than 7 days notice to vacate is prohibited by California Civil Code Section 1946.)"
+    },
+    {
+     "section": "7",
+     "title": "Other Changes",
+     "page": 3,
+     "text": "The Owner/Agent will give written notice within ten (10) days of any change in managers, agents for receipt of rent, and owner (or agents authorized to act for the owner). Such notices will include the names, addresses, and phone numbers of such persons."
+    },
+    {
+     "section": "7",
+     "title": "Responsibility",
+     "page": 3,
+     "text": "Owner/Agent’s fire and extended coverage insurance covers the building only. It is recommeded that Renter carry a standard renter’s insurance policy to cover renter's personal property."
+    },
+    {
+     "section": "8",
+     "title": "Disputes And Remedies",
+     "page": 3,
+     "text": "If a dispute occurs relating to the rental of this property, either the Owner/Agent or the Renter may seek mediation before filing Small Claims or other civil action. The prevailing party may recover his or her reasonable costs and attorney’s fees incurred in a legal action to enforce or interpret the provisions of this agreement or to recover possession of the rental property."
+    },
+    {
+     "section": "9",
+     "title": "Condition Of Rental Property Checklist",
+     "page": 3,
+     "text": "The Condition of Rental Property Checklist is used to a void dissagreements over the condition of the rent al. It is designed to protect equally the Owner/Agent and th e Renter from being held responsible for damages they did not cause, and to minimize disputes over the return of deposits (See Checklist for instructions). The Condition of Property Checklist is available online at communityrentals.ucsc.edu/pdf/rental-condition- checklist.pdf . The Owner/Agent specifically agrees to complete the following repairs or improvements by the following dates: Repair or Improvement Date"
+    },
+    {
+     "section": "",
+     "title": "Additional Agreements",
+     "page": 4,
+     "text": "Pets: no pets of any kind are allowed at Maple Flats.",
+     "from_form": true
+    },
+    {
+     "section": "",
+     "title": "Additional Agreements",
+     "page": 4,
+     "text": "Parking: there is no on-site parking; renters use street parking.",
+     "from_form": true
+    },
+    {
+     "section": "",
+     "title": "Additional Agreements",
+     "page": 4,
+     "text": "Smoking and vaping are not allowed anywhere in the building.",
+     "from_form": true
+    },
+    {
+     "section": "",
+     "title": "Additional Agreements",
+     "page": 4,
+     "text": "Utilities: the Owner pays water, garbage and internet; renters pay gas and electricity.",
+     "from_form": true
+    },
+    {
+     "section": "",
+     "title": "Additional Agreements",
+     "page": 4,
+     "text": "Lead paint: Maple Flats was built in 1925, before 1978, so renters receive the lead-based paint disclosure.",
+     "from_form": true
+    },
+    {
+     "section": "",
+     "title": "Additional Agreements",
+     "page": 4,
+     "text": "Rent changes and discounts are only made by written notice from the Owner.",
+     "from_form": true
+    },
+    {
+     "section": "",
+     "title": "Megan's Law",
+     "page": 4,
+     "text": "Notice: Pursuant To Section 290.46 of the Penal Code, information about specified registered sex offenders is made available to the public via an Internet Web site maintained by the Department of Justice at www.meganslaw. ca.gov. Depending on an offender’s criminal history, this information will include either the address at which the offender resides or the community of residence and ZIP Code in which they reside."
+    },
+    {
+     "section": "",
+     "title": "Lead-Based Paint Disclosure",
+     "page": 4,
+     "text": "Tenant(s) acknowledge(s) receipt of \"Disclosure of Information on Lead-Based Paint or Lead- Based Paint Hazards\" from landlord/agent. (Required for homes built before 1978.) Available online at www.dca.ca.gov/publications/landlordbook/lead_disclosure.pdf Tenant(s) acknowledge(s) receipt of the pamphlet (Required for homes built before 1978.) Landlords may call 1-800-424-LEAD or go to www2.epa.gov/sites/production/files/2013-09/documents/lead_in_your_home_brochure_land_b_w_508.pdf to obtain a copy of the pamphlet. CAUTION: THIS IS A LEGALLY BINDING AGREEMENT; MAKE SURE YOU UNDERSTAND ALL OF ITS PROVISIONS BEFORE SIGNING. If you do not, talk it over with the other signers of this Agreement and/or seek advice from CRLA listed below. The signing of this agreement acknowledges the Owner's receipt of $________________ from the Renter for: $ last month's rent $ security deposit Owner/Agent will give Renter a copy of this Agreement as required by law. ______ day of _____________________ and w ill be effective the ______ day of __________________________ ________________________________________ Owner (print) ________________________________________ Owner’s Signature ________________________________________ Owner’s Agent (print) ________________________________________ Owner's Agent Signature ________________________________________ Renter (print) ________________________________________ Renter's Signature . Protect Your Family from Lead in Your Home $ first month's rent This Agreement is entered into this _________________________________________ Renter (print) _________________________________________ Renter’s Signature _________________________________________ Renter (print) _________________________________________ Renter's Signature _________________________________________ Renter (print) _________________________________________ Renter's Signature RentalLeaseAgreements.com"
+    }
+   ]
+  },
+  {
+   "slug": "rental-application",
+   "title": "Rental Application",
+   "file": "rental-application.pdf",
+   "template": "California-Rental-Application.pdf",
+   "pages": 1,
+   "version": "d7d19c8d86d2",
+   "chunks": [
+    {
+     "section": "",
+     "title": "How to apply (rental application)",
+     "page": 1,
+     "text": "How to apply: fill in and sign the one-page Rental Application and return it to the landlord. It asks for: Primary Applicant, Secondary Applicant, Income Information, Residential History, References, Questions, eviction, Bankruptcy, plus the name, age and relationship of everyone who will live in the property. Anyone over age 18 must complete their own application."
+    }
+   ]
+  }
+ ]
+}
