@@ -98,3 +98,39 @@ def test_repeated_call_status_callback_publishes_once(workflow, monkeypatch):
     assert published == [row["id"]]
     assert again is not None and late is not None
     assert again["call"]["status"] == late["call"]["status"] == "COMPLETED"
+
+
+def test_gmail_resync_never_duplicates(workflow, tmp_path, monkeypatch):
+    import importlib.util
+    import shutil
+    from pathlib import Path
+
+    from leadpulse.gmail import Gmail
+
+    root = Path(__file__).resolve().parents[2]
+    mailbox = tmp_path / "mailbox"
+    (mailbox / "pine-court").mkdir(parents=True)
+    shutil.copy(root / "samples/personas/06-terse-phone.eml", mailbox / "pine-court/m1.eml")
+    monkeypatch.setenv("MAILBOX_DIR", str(mailbox))
+    spec = importlib.util.spec_from_file_location("fake_gmail", root / "scripts/fake_gmail.py")
+    assert spec and spec.loader
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+
+    cfg = workflow.cfg.model_copy(update={"gmail_api_base": "http://testserver"})
+    gmail = Gmail(cfg)
+    client = TestClient(fake.app)
+
+    class Session:  # the Gmail client's calls, served in-process by the fake mailbox
+        def request(self, method, url, timeout=None, **kwargs):
+            return client.request(method, url, **kwargs)
+
+    monkeypatch.setattr(gmail, "http", Session())
+    accepted: list[str] = []
+    assert gmail.sync(lambda req: accepted.append(workflow.accept(req)["id"])) == 1
+    assert gmail.sync(lambda req: accepted.append(workflow.accept(req)["id"])) == 0  # label gone
+
+    # A crash between storing the inquiry and removing the label replays the same message id:
+    shutil.copy(mailbox / "processed/m1.eml", mailbox / "pine-court/m1.eml")
+    assert gmail.sync(lambda req: accepted.append(workflow.accept(req)["id"])) == 1
+    assert len(accepted) == 2 and len(set(accepted)) == 1  # one inquiry, accepted twice
