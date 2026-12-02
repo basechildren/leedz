@@ -120,3 +120,25 @@ def test_cache_modes_return_same_results(book, mode):
     expected = book.search("aspen-court", question)
     assert cached.search("aspen-court", question) == expected
     assert cached.search("aspen-court", question) == expected
+
+
+@pytest.mark.parametrize(
+    ("question", "normalized"),
+    [
+        ("can i bring my kitty?", "can i bring my cat?"),
+        ("is there parking for my whip", "is there parking for my parking"),
+        ("do u guys do short leases?", "do you guys do lease length?"),
+        ("Are cats allowed at Pine Court?", "Are cats allowed at ?"),
+        ("is the crib pet friendly?", "is the pets and animals?"),
+    ],
+)
+def test_normalize_question(question, normalized):
+    from leadpulse.normalization import normalize_question
+
+    assert normalize_question(question) == normalized
+
+
+def test_normalization_does_not_bypass_rent_rule(book):
+    result = ask(book, "aspen-court", "Can my kitty get a discount on rent?")
+    assert result["answers"] == []
+    assert result["review"] == ["Can my kitty get a discount on rent?"]

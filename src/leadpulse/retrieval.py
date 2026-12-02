@@ -6,7 +6,8 @@
    keeps its id, property, document name, page number and the document version (content hash).
 3. ``index`` builds one BM25S index per property and document version. It is kept in process, so
    a worker parses and indexes each handbook once (unless ``CACHE_MODE=off``).
-4. ``search`` returns the top-k chunks with scores for one question. Results are cached in process
+4. ``search`` normalizes the question (``normalization``) and returns the top-k chunks with
+   scores. Results are cached in process
    memory or in Redis, keyed by property, document version and normalised query; if Redis is
    unreachable the search simply runs again.
 
@@ -26,6 +27,7 @@ from pypdf import PdfReader
 
 from leadpulse.config import Settings
 from leadpulse.models import PROPERTIES, Property
+from leadpulse.normalization import normalize_question
 
 STOPWORDS = frozenset(
     "a about an and are at be by can could do does for from have how i if in is it me my of "
@@ -115,7 +117,7 @@ class PropertyIndex:
         return cls(document_version(data), chunks, bm25, vocabulary)
 
     def search(self, query: str, k: int) -> list[dict]:
-        tokens = [t for t in tokenize(query) if t in self.vocabulary]
+        tokens = [t for t in tokenize(normalize_question(query)) if t in self.vocabulary]
         if not tokens:
             return []
         k = min(k, len(self.chunks))
@@ -176,7 +178,7 @@ class Handbook:
         if self.cfg.cache_mode == "off":
             return self.index(prop).search(query, k)
         version = document_version(self.pdf(prop))
-        normalised = " ".join(tokenize(query))
+        normalised = " ".join(tokenize(normalize_question(query)))
         digest = hashlib.sha256(normalised.encode()).hexdigest()[:16]
         key = f"leadpulse:v2:{prop}:{version}:{digest}:k{k}"
         if self.cfg.cache_mode == "memory":

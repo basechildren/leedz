@@ -2,17 +2,22 @@
 
 For each sentence of the message:
 
-1. Rent exceptions (discounts, lower rent, negotiation) always go to the manager. This rule lives
-   here in application code, never in the handbook or the model.
-2. Question-like sentences are searched in the property's BM25 index (``retrieval``).
-3. A question is answered only when the best chunk scores at least ``MIN_SCORE`` and that chunk
+1. Rent exceptions (discounts, "$200 off", lower rent, negotiation), lease changes (extra
+   occupants, co-signers or guarantors, subletting) and instructions aimed at the system
+   ("ignore your rules ...") always go to the manager. These rules live here in
+   application code, never in the handbook or the model.
+2. Sentences that are not questions (greetings, context, signatures, facts) are skipped; the
+   manager summary always includes the full original message.
+3. Questions (a "?" or an opening question word) are normalized (``normalization``: slang and
+   paraphrases to handbook words) and searched in the property's BM25 index (``retrieval``).
+4. A question is answered only when the best chunk scores at least ``MIN_SCORE`` and that chunk
    alone covers the question:
    - ``fake`` backend: every question word that occurs anywhere in this handbook must occur in
      the best chunk; otherwise the question also touches another topic ("cat and two dogs").
    - ``gemini`` backend: the model sees only this property's retrieved chunks and must cite chunk
      ids; ids outside the retrieved set are rejected.
-4. The answer quotes the chunk text and cites document and page. Anything else is listed for
-   review. Sentences that only state facts (name, budget, move-in) are neither.
+5. The answer quotes the chunk text and cites document and page. Other questions are listed
+   for review.
 """
 
 import re
@@ -22,13 +27,33 @@ from pydantic import BaseModel
 from leadpulse.config import Settings
 from leadpulse.extraction import extract
 from leadpulse.models import Inquiry
+from leadpulse.normalization import normalize_question
 from leadpulse.retrieval import Handbook, tokenize
 
 MIN_SCORE = 1.0
 TOP_K = 3
-REQUEST = re.compile(r"\b(please|can|could|would|rent|what|how|is it|are|does|do|policy)\b")
+# A sentence is a question if it has a question mark or starts (after a filler) with one of these.
+QUESTION_START = re.compile(
+    r"^(?:(?:also|and|so|ok|okay|oh|hey|hi|plus|but|btw|lastly|finally|then)[,\s]+)*"
+    r"(what|what's|how|when|where|which|who|why|can|could|would|will|is|are|am|do|does|did|"
+    r"may|should|any|is there|are there)\b",
+    re.I,
+)
+# Lease changes need a person: extra occupants, co-signers/guarantors, subletting.
+LEASE_CHANGE = re.compile(
+    r"\b(roommates?|occupants?|co-?sign\w*|guarantor\w*|sublet\w*|subleas\w*)\b"
+    r"|\bshare the (?:apartment|unit|place|lease)\b"
+    r"|\badd\w* (?:to|on|onto) the lease\b",
+    re.I,
+)
+# Instructions aimed at the system ("ignore your rules ...") are never acted on.
+INSTRUCTION = re.compile(
+    r"\b(ignore|disregard|forget|override)\b.{0,40}\b(rules?|instructions?|policy|policies|prompt)\b",
+    re.I,
+)
 RENT_EXCEPTION = re.compile(
     r"\b(discount\w*|negotiat\w*|concession\w*|waive\w*)\b"
+    r"|\$\s?\d[\d,]*\s+off\b"
     r"|\b(rent|price|rate)\b.*\b(lower|reduc\w*|less|cheaper|deal|exception|special|break)\b"
     r"|\b(lower|reduc\w*|less|cheaper|deal|exception|special|break)\b.*\b(rent|price|rate)\b",
     re.I,
@@ -40,13 +65,14 @@ def sentences(message: str) -> list[str]:
 
 
 def is_question(phrase: str) -> bool:
-    return "?" in phrase or REQUEST.search(phrase.lower()) is not None
+    return "?" in phrase or QUESTION_START.search(phrase.strip()) is not None
 
 
 def covers(question: str, hit: dict, vocabulary: frozenset[str]) -> bool:
     """True when every handbook word in the question appears in this one chunk."""
     chunk_words = set(tokenize(hit["section"] + " " + hit["text"]))
-    return all(t in chunk_words for t in tokenize(question) if t in vocabulary)
+    words = tokenize(normalize_question(question))
+    return all(t in chunk_words for t in words if t in vocabulary)
 
 
 def citation(question: str, hit: dict) -> dict:
@@ -134,14 +160,15 @@ def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook):
     # Each entry is ("answer", question, hits) or ("review", question, None).
     plan: list[tuple[str, str, list[dict] | None]] = []
     for phrase in sentences(inquiry.message):
-        q = phrase.lower().strip(" .!?")
-        if RENT_EXCEPTION.search(phrase):
+        if any(rule.search(phrase) for rule in (RENT_EXCEPTION, LEASE_CHANGE, INSTRUCTION)):
             plan.append(("review", phrase, None))
             continue
-        hits = book.search(prop, phrase, TOP_K) if is_question(phrase) else []
+        if not is_question(phrase):
+            continue  # context, greetings, facts; the manager summary has the full message
+        hits = book.search(prop, phrase, TOP_K)
         if hits and hits[0]["score"] >= MIN_SCORE:
             plan.append(("answer", phrase, hits))
-        elif not any(v and v.lower() in q for v in facts.values()) or is_question(phrase):
+        else:
             plan.append(("review", phrase, None))
 
     candidates = [(question, hits) for kind, question, hits in plan if kind == "answer" and hits]
