@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # The pet choice each property's packet records, and wording only the unchosen options use.
 PET_CHOICE = {
     "aspen-court": ("one (1) indoor cat", "Aspen Court Residential Lease, p. 3, §14 Pets"),
-    "pine-court": ("prior written approval", "Pine Court Residential Lease, p. 7, §39"),
+    "pine-court": ("prior written approval", "Pine Court Residential Lease, p. 3, §14 Pets"),
     "maple-flats": ("no pets of any kind", "Maple Flats Month-to-Month Rental Agreement, p. 4"),
 }
 UNCHOSEN = ["NOT permitted to have pets", "Permitted ONLY in the following area", "☐"]
@@ -119,9 +119,9 @@ def test_real_lease_clauses_cite_document_page_and_section(book, prop, question,
 
 
 def test_low_score_and_unknown_topics_escalate(book):
-    weak = book.search("maple-flats", "How much is rent?")
+    weak = book.search("maple-flats", "Is it quiet?")
     assert weak and weak[0]["score"] < MIN_SCORE
-    assert ask(book, "maple-flats", "How much is rent?")["review"] == ["How much is rent?"]
+    assert ask(book, "maple-flats", "Is it quiet?")["review"] == ["Is it quiet?"]
     assert book.search("pine-court", "Is there a gym?") == []
     assert ask(book, "pine-court", "Is there a gym?")["review"] == ["Is there a gym?"]
 
@@ -194,3 +194,22 @@ def test_name_rule_explicit_then_sign_off(message, name):
     from leadpulse.extraction import extract
 
     assert extract(message, settings())["name"] == name
+
+
+RENT = {
+    "aspen-court": ("$1,850", "Aspen Court Residential Lease, p. 1, §4 Rent"),
+    "pine-court": ("$2,100", "Pine Court Residential Lease, p. 1, §4 Rent"),
+    "maple-flats": ("$2,250", "Maple Flats Month-to-Month Rental Agreement, p. 1, §1 Rent"),
+}
+
+
+@pytest.mark.parametrize("prop", list(PROPERTIES))
+def test_plain_rent_questions_are_answered_and_exceptions_are_not(book, prop):
+    amount, citation = RENT[prop]
+    for question in ("How much is rent?", "When is rent due?", "What is the monthly rent?"):
+        answer = ask(book, prop, question)["answers"][0]
+        assert answer["citation"] == citation and amount in answer["quote"]
+        assert "1st day" in answer["quote"]
+    for question in ("Can I get $100 off rent?", "Would you lower the rent for me?"):
+        result = ask(book, prop, question)
+        assert result["answers"] == [] and result["review"] == [question]

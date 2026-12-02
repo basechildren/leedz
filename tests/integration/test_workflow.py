@@ -153,9 +153,8 @@ def test_property_isolation_and_email(workflow):
     req = inquiry_from_email(msg, "pine-court", "eml:" + str(msg["Message-ID"]))
     result = analyze(req, workflow.cfg, workflow.book)
     assert result["fields"] == {"name": "Alex", "budget": "$1800", "move_in": None}
-    assert result["answers"][0]["quote"].startswith(
-        "Pets: cats require the Landlord's prior written approval"
-    )
+    assert result["answers"][0]["citation"] == "Pine Court Residential Lease, p. 3, §14 Pets"
+    assert "prior written approval" in result["answers"][0]["quote"]
     assert len(result["review"]) == 1
     result = analyze(
         sample(message="Can I bring my indoor cat and two dogs?"), workflow.cfg, workflow.book

@@ -461,9 +461,9 @@ rule for both backends: an explicitly stated name wins, otherwise the sign-off n
   their quoted wording is a faithful summary of the clause, not the template's exact sentences.
 - Retrieval is lexical (BM25 with a light plural fold and a small hand-written synonym map in
   `normalization.py`), so paraphrases outside that map ("Can I have a feline?") are escalated
-  rather than answered. `MIN_SCORE` stays at 1.0 after re-checking it on the lease packets; a few
-  generic questions on the month-to-month agreement ("How much is rent?") fall below it, because
-  "rent" appears in almost every clause, and go to the manager.
+  rather than answered. `MIN_SCORE` stays at 1.0. Questions that use a clause's title words get a title bonus
+  (share of the title's words used, up to +1.0), so "How much is rent?" ranks the Rent clause
+  first even on the month-to-month agreement, where nearly every clause mentions rent.
 - With the default deterministic backend, a question is answered only if one chunk covers all of
   its words that appear anywhere in the property's documents; this is conservative and escalates some answerable multi-part questions.
 - Only question sentences (a "?" or an opening question word) are considered. A request phrased

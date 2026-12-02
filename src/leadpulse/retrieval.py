@@ -9,10 +9,11 @@ lists every retrievable chunk with its document, page, section number and title.
    Each PDF must match the version (content hash) recorded in the manifest.
 2. ``index`` builds one BM25S index per property across all of its documents, kept in process
    for that packet version (rebuilt every time with ``CACHE_MODE=off``).
-3. ``search`` normalizes the question (``normalization``) and returns the top-k chunks with
-   scores and a citation such as "Aspen Court Residential Lease, p. 3, §14 Pets". Results are
-   cached in process memory or in Redis by property, packet version and normalized query; if
-   Redis is unreachable the search simply runs again.
+3. ``search`` normalizes the question (``normalization``), scores clauses with BM25 plus a bonus
+   when the question uses the clause's title words, and returns the top-k chunks with scores and
+   a citation such as "Aspen Court Residential Lease, p. 3, §14 Pets". Results are cached in
+   process memory or in Redis by property, packet version and normalized query; if Redis is
+   unreachable the search simply runs again.
 
 Sections with check boxes are stored with only the chosen option (see make_packets.py), so a
 citation never quotes an option the landlord did not choose. Only the selected property's index
@@ -39,6 +40,7 @@ STOPWORDS = frozenset(
     "would you your".split()
 )
 PACKETS = Path(__file__).parent / "packets"
+TITLE_BONUS = 1.0
 RESULT_TTL_SECONDS = 3600
 MEMORY_RESULT_LIMIT = 1024
 
@@ -134,22 +136,30 @@ class PropertyIndex:
         tokens = [t for t in tokenize(normalize_question(query)) if t in self.vocabulary]
         if not tokens:
             return []
-        k = min(k, len(self.chunks))
-        ids, scores = self.bm25.retrieve([tokens], k=k, show_progress=False)
-        hits = []
+        wide = min(max(k * 4, 12), len(self.chunks))
+        ids, scores = self.bm25.retrieve([tokens], k=wide, show_progress=False)
+        asked = set(tokens)
+        ranked = []
         for i, score in zip(ids[0], scores[0], strict=True):
             if score <= 0:
                 continue
             chunk = self.chunks[int(i)]
-            hits.append(
-                {
-                    **asdict(chunk),
-                    "url": chunk.url,
-                    "citation": chunk.citation,
-                    "score": round(float(score), 4),
-                }
-            )
-        return hits
+            # Clause-title match: "How much is rent?" belongs to the clause titled "Rent", even on
+            # an agreement where nearly every clause mentions rent. The bonus is the share of the
+            # title's words the question uses (1.0 for "Rent", 0.5 for "Rent Notices").
+            title = set(tokenize(chunk.section))
+            bonus = TITLE_BONUS * len(asked & title) / len(title) if title else 0.0
+            ranked.append((float(score) + bonus, chunk))
+        ranked.sort(key=lambda pair: -pair[0])
+        return [
+            {
+                **asdict(chunk),
+                "url": chunk.url,
+                "citation": chunk.citation,
+                "score": round(score, 4),
+            }
+            for score, chunk in ranked[:k]
+        ]
 
 
 class Handbook:
@@ -221,7 +231,7 @@ class Handbook:
         version = packet_version(self.manifest(prop))
         normalised = " ".join(tokenize(normalize_question(query)))
         digest = hashlib.sha256(normalised.encode()).hexdigest()[:16]
-        key = f"leadpulse:v3:{prop}:{version}:{digest}:k{k}"
+        key = f"leadpulse:v4:{prop}:{version}:{digest}:k{k}"
         if self.cfg.cache_mode == "memory":
             if key not in self._results:
                 if len(self._results) >= MEMORY_RESULT_LIMIT:

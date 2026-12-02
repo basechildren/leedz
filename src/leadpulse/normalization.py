@@ -36,6 +36,8 @@ SYNONYMS: list[tuple[str, str]] = [
     (r"wi-?fi", "internet"),
     (r"paint(?:ing)? (?:the |my )?walls?|repaint\w*|decorate|decorating", "painting alterations"),
     (r"bounced? checks?|nsf", "returned check"),
+    # The landlord coming in: leases call it "right of entry"
+    (r"enters?|entering|come in|comes in|let (?:him|her|themselves) in", "entry enter"),
     # Applying
     (r"apply|applying|application process|sign up", "application"),
     # Property names: the property is already selected, so its name is not a topic

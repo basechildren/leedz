@@ -210,7 +210,7 @@ def standard_lease(doc: dict) -> dict[str, Callable[[], str]]:
             )
         ),
         "4": lambda: (
-            f"Rent is {money(f['Monthly Rent ($)'])} per month, due on the {f['Rent Due Day']} day"
+            f"Monthly rent is {money(f['Monthly Rent ($)'])}, due on the {f['Rent Due Day']} day"
             f" of each month, paid {f['Rent Payment Instructions']}."
         ),
         "5": lambda: (
@@ -328,7 +328,7 @@ def month_to_month(doc: dict) -> dict[str, Callable[[], str]]:
             " written notice."
         ),
         "1": lambda: (
-            f"Rent is {money(f['paid per month'])} per month, due in advance on the {f['number']}"
+            f"Monthly rent is {money(f['paid per month'])}, due in advance on the {f['number']}"
             f" day of each month. Utilities and items included in the rent: {', '.join(included)}."
             " Not included (paid by the Renter): "
             f"{', '.join(i.lower() for i in items if i.lower() not in included)}. Rent is paid at"
