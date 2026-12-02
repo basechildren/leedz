@@ -1,8 +1,7 @@
 """Domain definitions shared by every component.
 
-The supported properties, the inquiry request model, the fields extracted from an inquiry, and the
-policy topics that can be answered from a handbook (each topic is a handbook section heading plus
-the question patterns that it answers).
+The supported properties, the inquiry request model and the fields extracted from an inquiry.
+Policy answers come from each property's handbook (see ``retrieval`` and ``answering``).
 """
 
 import re
@@ -14,23 +13,6 @@ Property = Literal["aspen-court", "pine-court"]
 PROPERTIES = {"aspen-court": "Aspen Court", "pine-court": "Pine Court"}
 EXAMPLE = "Can I bring my indoor cat? Would the owner consider a lower rent?"
 EMAIL = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
-# Whole-question matching keeps additional conditions and multi-part requests in review.
-INTENTS = {
-    "Cats": (
-        r"(can i (?:bring|have|keep) (?:my |an? |one )?(?:indoor )?cat"
-        r"|are (?:indoor )?cats (?:allowed|permitted)"
-        r"|(?:what is |what's )?(?:the |your )?cat policy)"
-    ),
-    "Parking": (
-        r"(is parking (?:included|available)"
-        r"|(?:how much (?:does parking cost|is parking))"
-        r"|(?:what is |what's )?(?:the |your )?parking policy)"
-    ),
-    "Security deposit": (
-        r"(how much is (?:the |a )?(?:security )?deposit"
-        r"|(?:what is |what's )(?:the |your )?(?:security )?deposit)"
-    ),
-}
 
 
 class Inquiry(BaseModel):
