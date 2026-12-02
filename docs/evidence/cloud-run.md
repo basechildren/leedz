@@ -8,7 +8,7 @@ here; requests were authenticated with `gcloud auth print-identity-token`.
 
 | Item | Value |
 |---|---|
-| Commit | `5413bce` (reported by `/health` as `git_sha`) |
+| Commit | `765e67b` (the image was built before the history rewrite of 2026-12-02 from the same tree, then named `5413bce`, which `/health` still reports as `git_sha`) |
 | Image | `us-central1-docker.pkg.dev/leadpulse-cu/leadpulse/app@sha256:9d36b24ca136f905b8df4a3b7030eecf0db820bc7bda1ca7cc9ae45a9e95e8c9` (built with `docker build --platform linux/amd64`) |
 | Foundation | `terraform apply` in `infra/foundation`: 13 resources (11 APIs, state bucket `leadpulse-cu-tfstate-825143605547`, Artifact Registry repo `leadpulse`) |
 | Application | `terraform apply` in `infra/application`: 26 resources |
