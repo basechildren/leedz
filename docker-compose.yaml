@@ -1,21 +1,135 @@
+# Local stack that mirrors the Cloud Run topology without using any cloud services or credits.
+#
+#   api ──publish──▶ pubsub (emulator) ──push──▶ workers (nginx) ──▶ worker × N
+#    │                                                                 │
+#    └──────────────── firestore (emulator, real FirestoreStore) ◀─────┘
+#   handbooks: gcs (fake-gcs-server)   cache: redis   mail: mailpit   inbox: fake-gmail
+#   scheduler: POSTs /ops/sweep and /ops/gmail-sync like Cloud Scheduler
+#
+# `make up` starts it; console http://127.0.0.1:8010, Mailpit http://127.0.0.1:8025.
+# `docker compose up -d --scale worker=4` runs four workers behind the `workers` proxy.
+
+x-app-env: &app-env
+  PROFILE: gcp # the cloud code paths (Firestore + Pub/Sub), pointed at emulators below
+  GOOGLE_CLOUD_PROJECT: leadpulse-local
+  FIRESTORE_EMULATOR_HOST: firestore:8080
+  PUBSUB_EMULATOR_HOST: pubsub:8085
+  STORAGE_EMULATOR_HOST: http://gcs:4443
+  HANDBOOK_BUCKET: leadpulse-handbooks
+  HANDBOOK_PREFIX: handbooks/local
+  TASK_TOPIC: leadpulse-tasks
+  LLM_BACKEND: ${LLM_BACKEND:-fake}
+  DELIVERY_MODE: smtp
+  SMTP_HOST: mailpit
+  CACHE_MODE: redis
+  REDIS_URL: redis://redis:6379/0
+  GMAIL_API_BASE: http://fake-gmail:8090
+  SAMPLES_DIR: /samples/personas
+  GIT_SHA: ${GIT_SHA:-local}
+
+x-app: &app
+  build: .
+  image: leadpulse-app:local
+  env_file: [{ path: .env, required: false }]
+  restart: unless-stopped
+
 services:
   api:
-    build: .
+    <<: *app
     environment:
-      PROFILE: local
+      <<: *app-env
       ROLE: api
-      SQLITE_PATH: /app/.leadpulse/inquiries.sqlite
-      DELIVERY_MODE: smtp
-      SMTP_HOST: mailpit
-      REDIS_URL: redis://redis:6379/0
-      CACHE_MODE: redis
+      SYSTEM_CHECKS: >-
+        api=http://127.0.0.1:8080/health,worker=http://workers:8080/health,pubsub=http://pubsub:8085,firestore=http://firestore:8080,gcs=http://gcs:4443/storage/v1/b,mailpit=http://mailpit:8025/livez,fake-gmail=http://fake-gmail:8090/health
     ports: ["127.0.0.1:8010:8080"]
-    volumes: [leadpulse-state:/app/.leadpulse]
-    depends_on: [mailpit, redis]
+    volumes: ["./samples:/samples:ro"]
+    depends_on:
+      init: { condition: service_completed_successfully }
+      gcs: { condition: service_started }
+      mailpit: { condition: service_started }
+      redis: { condition: service_started }
+
+  worker:
+    <<: *app
+    environment:
+      <<: *app-env
+      ROLE: worker
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  workers:
+    image: nginx:1.29-alpine
+    volumes: ["./infra/local/nginx-workers.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [worker]
+    restart: unless-stopped
+
+  init:
+    image: leadpulse-app:local
+    command: ["python", "/scripts/local_init.py"]
+    environment:
+      GOOGLE_CLOUD_PROJECT: leadpulse-local
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+      PUSH_ENDPOINT: http://workers:8080/tasks
+      ACK_DEADLINE_SECONDS: ${ACK_DEADLINE_SECONDS:-110}
+      MAX_DELIVERY_ATTEMPTS: ${MAX_DELIVERY_ATTEMPTS:-10}
+    volumes: ["./scripts:/scripts:ro"]
+    depends_on:
+      pubsub: { condition: service_healthy }
+      firestore: { condition: service_healthy }
+    restart: "no"
+
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.0-emulators
+    command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085", "--project=leadpulse-local"]
+    ports: ["127.0.0.1:8085:8085"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8085"]
+      interval: 2s
+      retries: 60
+
+  firestore:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.0-emulators
+    command: ["gcloud", "emulators", "firestore", "start", "--host-port=0.0.0.0:8080", "--project=leadpulse-local"]
+    ports: ["127.0.0.1:8086:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080"]
+      interval: 2s
+      retries: 60
+
+  gcs:
+    image: fsouza/fake-gcs-server:1.52
+    command: ["-scheme", "http", "-port", "4443", "-public-host", "gcs:4443", "-data", "/data"]
+    volumes: ["./src/leadpulse/handbooks:/data/leadpulse-handbooks/handbooks/local:ro"]
+    ports: ["127.0.0.1:4443:4443"]
+
+  fake-gmail:
+    image: leadpulse-app:local
+    command: ["uvicorn", "fake_gmail:app", "--app-dir", "/scripts", "--host", "0.0.0.0", "--port", "8090"]
+    environment: { MAILBOX_DIR: /mailbox }
+    volumes: ["./scripts:/scripts:ro", "./.leadpulse/mailbox:/mailbox"]
+    ports: ["127.0.0.1:8090:8090"]
+    depends_on: [init]
+    restart: unless-stopped
+
+  scheduler:
+    image: leadpulse-app:local
+    command: ["python", "/scripts/local_scheduler.py"]
+    environment:
+      API_URL: http://api:8080
+      SWEEP_SECONDS: ${SWEEP_SECONDS:-60}
+      GMAIL_SYNC_SECONDS: ${GMAIL_SYNC_SECONDS:-20}
+    volumes: ["./scripts:/scripts:ro"]
+    depends_on: [api]
+    restart: unless-stopped
+
   mailpit:
     image: axllent/mailpit:v1.27
     ports: ["127.0.0.1:8025:8025"]
+
   redis:
     image: redis:8-alpine
-volumes:
-  leadpulse-state:
+
+  # Room for the local voice simulator, owned by the voice workstream:
+  # voice:
+  #   <<: *app
+  #   environment: { <<: *app-env, ROLE: voice }
