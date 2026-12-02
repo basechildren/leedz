@@ -84,6 +84,7 @@ leedz/
 │   ├── retrieval.py      PDF loading, page-aware chunking, BM25S index per property, result cache
 │   ├── extraction.py     name / budget / move-in extraction (regex or Gemini)
 │   ├── answering.py      answer-or-review decision per sentence, with document/page citations
+│   ├── normalization.py  slang/paraphrase map applied to questions before search (kitty → cat)
 │   ├── delivery.py       prospect reply + manager summary; capture / SMTP / Gmail sending
 │   ├── gmail.py          Gmail API client (send, label-based intake)
 │   ├── email_intake.py   email → Inquiry
@@ -94,7 +95,7 @@ leedz/
 ├── tests/
 │   ├── unit/             /health response
 │   └── integration/      end-to-end workflow and failure-mode tests
-├── samples/inquiry.eml   sample inquiry email for `leadpulse import-eml`
+├── samples/             inquiry.eml, plus personas/*.eml with expected.json (labelled outcomes)
 ├── scripts/              benchmark.py, make_handbooks.py (run through make)
 ├── infra/
 │   ├── foundation/       Terraform: APIs, state bucket, Artifact Registry
@@ -159,6 +160,7 @@ All commands go through the Makefile; `make help` prints this list:
 | `make format` | Apply Ruff formatting and fixes |
 | `make bench` | Burst benchmark (50 inquiries × 1 and 2 worker threads × 3 repeats); results in `.leadpulse/benchmark/` |
 | `make handbooks` | Regenerate the synthetic handbook PDFs |
+| `make demo-personas` | Submit the 7 persona emails to the running stack and print answered/escalated counts (run `make up` first; results show in the console and Mailpit) |
 
 ## Configuration
 
@@ -330,7 +332,7 @@ destroy. The foundation state bucket has `prevent_destroy` set.
 ## Testing
 
 ```bash
-make test     # 21 tests
+make test     # 35 tests
 make lint
 ```
 
@@ -356,6 +358,22 @@ make lint
   name and budget, quotes Pine Court's (not Aspen Court's) cat policy, and a compound question
   ("cat and two dogs") goes to review instead of being answered.
 
+`tests/integration/test_personas.py` runs each email in `samples/personas/` through the workflow
+and compares it with `samples/personas/expected.json` (extracted fields, which questions are
+answered from which section and page, which are escalated, final state, reply address):
+
+| Persona | Property | Answered | Escalated | State |
+|---|---|---|---|---|
+| Retired grandfather, formal, "Sent from my iPad" (Buick parking, small dog) | Pine Court | 2 | 0 | ANSWERED |
+| Relocating engineer, formal non-native English (deposit, utilities, cousin on lease) | Pine Court | 2 | 1 | ESCALATED |
+| Angry prospect demanding $200 off, with an "ignore your rules" instruction | Aspen Court | 1 | 2 | ESCALATED |
+| Student slang ("crib", "kitty", "short leases", "my whip") | Aspen Court | 4 | 0 | ANSWERED |
+| Parent writing for her son; Reply-To is the son (cats, lease length, co-signing) | Pine Court | 2 | 1 | ESCALATED |
+| One-line phone message ("how much is parking") | Pine Court | 1 | 0 | ANSWERED |
+| No name, budget or move-in (dogs, gym/pool) | Aspen Court | 1 | 1 | ESCALATED |
+
+The injection line and the $200 demand are escalated, and "$200 off" never appears in the reply.
+
 `tests/unit/test_retrieval.py` covers retrieval and answering on the real handbook PDFs:
 
 - **Chunking:** every page produces chunks with unique ids carrying property, document, page and
@@ -368,6 +386,7 @@ make lint
 - **Model citations:** a Gemini selection citing a chunk that was not retrieved for this
   question (for example the other property's chunk) is rejected.
 - **Cache modes:** `off`, `memory` and `redis` (with Redis unreachable) return the same results.
+- **Normalization:** slang maps to handbook words, and does not bypass the rent rule.
 
 `tests/unit/test_health.py` checks the `/health` response shape.
 
@@ -376,11 +395,15 @@ make lint
 - Only two synthetic handbooks (3 and 4 pages) are indexed. Chunking relies on their simple
   layout (a heading line, then a paragraph ending in a period); arbitrary PDFs would need a more
   robust parser.
-- Retrieval is lexical (BM25 with a light plural fold), so paraphrases that share no words with
-  the handbook ("Can I have a kitty?") are escalated rather than answered. `MIN_SCORE` (1.0) was
+- Retrieval is lexical (BM25 with a light plural fold and a small hand-written synonym map in
+  `normalization.py`), so paraphrases outside that map ("Can I have a feline?") are escalated
+  rather than answered. `MIN_SCORE` (1.0) was
   tuned on these two handbooks.
 - With the default deterministic backend, a question is answered only if one chunk covers all of
   its handbook words; this is conservative and escalates some answerable multi-part questions.
+- Only question sentences (a "?" or an opening question word) are considered. A request phrased
+  as a statement ("I want to add my cousin") is not listed for review on its own; the manager
+  summary always contains the full original message.
 - Extraction is deterministic regex by default. Gemini extraction is wired up through Vertex AI
   but only runs when `gemini_model` is set.
 - Email is captured, not sent, in the cloud unless a Gmail OAuth secret and two dedicated test
