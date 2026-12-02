@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
     voice_base_url: str = ""
+    voice_mode: Literal["twilio", "simulated", "off"] = "twilio"
+    voice_engine: Literal["live", "gather"] = "live"
+    voice_model: str = "gemini-live-2.5-flash-native-audio"
+    voice_location: str = "us-central1"
+    voice_project: str = ""  # Vertex AI project for Gemini Live; defaults to GOOGLE_CLOUD_PROJECT
+    voice_name: str = ""
+    voice_ring_seconds: float = Field(default=60, gt=0)
     voice_allowed_numbers: str = ""
     git_sha: str = "dev"
 

@@ -9,9 +9,28 @@ services:
       SMTP_HOST: mailpit
       REDIS_URL: redis://redis:6379/0
       CACHE_MODE: redis
+      VOICE_MODE: simulated # whichever container runs the worker places simulated calls
     ports: ["127.0.0.1:8010:8080"]
     volumes: [leadpulse-state:/app/.leadpulse]
     depends_on: [mailpit, redis]
+  # Simulated phone + Gemini Live agent: open http://127.0.0.1:8030 and answer calls there.
+  # Needs Application Default Credentials (gcloud auth application-default login) for Vertex AI.
+  voice:
+    build: .
+    environment:
+      PROFILE: local
+      ROLE: voice
+      VOICE_MODE: simulated
+      SQLITE_PATH: /app/.leadpulse/inquiries.sqlite
+      REDIS_URL: redis://redis:6379/0
+      CACHE_MODE: redis
+      VOICE_PROJECT: leadpulse-cu
+      GOOGLE_APPLICATION_CREDENTIALS: /home/app/adc.json
+    ports: ["127.0.0.1:8030:8080"]
+    volumes:
+      - leadpulse-state:/app/.leadpulse
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/home/app/adc.json:ro
+    depends_on: [api, redis]
   mailpit:
     image: axllent/mailpit:v1.27
     ports: ["127.0.0.1:8025:8025"]
