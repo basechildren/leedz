@@ -17,6 +17,8 @@ def send(cfg: Settings, recipient: str, subject: str, body: str, identifier: str
     msg["Subject"] = subject
     msg["To"] = recipient
     msg["From"] = "leadpulse@example.test"
+    # identifier is "<inquiry id>-<prospect|manager>", so a resend of the same email carries the
+    # same Message-ID and a mail server or the recipient can recognise it as a duplicate.
     msg["Message-ID"] = "<" + identifier + "@leadpulse.example.test>"
     msg.set_content(body)
     if cfg.delivery_mode == "smtp":

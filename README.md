@@ -172,6 +172,16 @@ make demo-personas     # all 10 persona emails through the API, with a results t
 make gmail-drop        # the same emails through the fake Gmail inbox and scheduled sync
 ```
 
+`POST /api/inquiries` is idempotent. Send an `Idempotency-Key` header (or a `source_id` in the
+body; email intake uses the Message-ID): retrying with the same key returns the same inquiry and
+sends nothing again, and reusing the key for a different message returns 409.
+
+```bash
+curl -X POST http://127.0.0.1:8010/api/inquiries -H "Idempotency-Key: demo-42" \
+  -H "Content-Type: application/json" \
+  -d '{"property_id":"maple-flats","message":"How much is rent?"}'
+```
+
 The default message ends `ESCALATED`: the cat question is answered from the Aspen Court
 lease ("Aspen Court Residential Lease, p. 3, §14 Pets"), and the rent question goes to the
 manager. Both emails appear in Mailpit.

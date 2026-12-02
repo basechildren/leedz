@@ -55,6 +55,12 @@ class Inquiry(BaseModel):
         return self
 
 
+class InquiryRequest(Inquiry):
+    """POST /api/inquiries body: the source id may come from the Idempotency-Key header instead."""
+
+    source_id: str = Field(default="", max_length=200)
+
+
 def find_phone(text: str) -> str | None:
     """Return the first US phone number in ``text`` in E.164 form, e.g. ``+13035550123``."""
     match = PHONE.search(text)

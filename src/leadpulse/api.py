@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import get_args
 from urllib.parse import parse_qsl
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, WebSocket
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request, WebSocket
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
@@ -28,7 +28,7 @@ from leadpulse.answering import analyze
 from leadpulse.config import Settings, get_settings
 from leadpulse.email_intake import inquiry_from_email
 from leadpulse.gmail import Gmail
-from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, Property
+from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, InquiryRequest, Property
 from leadpulse.workflow import Busy, Conflict, Workflow
 
 log = logging.getLogger("uvicorn.error")
@@ -354,10 +354,26 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         raw = (Path(cfg.samples_dir) / sample["file"]).read_bytes()
         msg = BytesParser(policy=policy.default).parsebytes(raw)
         req = inquiry_from_email(msg, sample["property"], "eml:" + str(msg["Message-ID"]))
-        return submit(req, background)
+        return accept(req, background)
 
     @app.post("/api/inquiries", status_code=202)
-    def submit(req: Inquiry, background: BackgroundTasks):
+    def submit(
+        req: InquiryRequest,
+        background: BackgroundTasks,
+        idempotency_key: str | None = Header(default=None, max_length=200),
+    ):
+        # The idempotency key is either the standard Idempotency-Key header or the body's
+        # source_id (email Message-ID, Gmail id). Retrying with the same key returns the same
+        # inquiry; reusing it for a different body is rejected with 409.
+        key = (idempotency_key or "").strip()
+        if key and req.source_id and key != req.source_id:
+            raise HTTPException(400, "Idempotency-Key and source_id disagree")
+        key = key or req.source_id
+        if not key:
+            raise HTTPException(400, "Send an Idempotency-Key header or a source_id")
+        return accept(Inquiry(**{**req.model_dump(), "source_id": key}), background)
+
+    def accept(req: Inquiry, background: BackgroundTasks):
         try:
             row, created = svc().accept_new(req)
         except Conflict as exc:

@@ -281,9 +281,15 @@ class Workflow:
     def call_ended(self, key: str, status: str, duration: str = ""):
         """Twilio status callback: send the inquiry back through the outbox for its emails."""
 
+        # Twilio retries status callbacks, and the simulator's ring timeout can race a hang-up.
+        # Only the first final status moves the inquiry back to the outbox and publishes it.
+        ended_now: list[bool] = []
+
         def end(old):
-            if not old or not old.get("call"):
+            ended_now.clear()
+            if not old or not old.get("call") or old["call"].get("ended"):
                 return None
+            ended_now.append(True)
             call = {**old["call"], "status": status.upper(), "ended": time.time()}
             if duration:
                 call["duration"] = duration
@@ -292,6 +298,6 @@ class Workflow:
             return {**old, "call": call, "state": "RECEIVED", "outbox": "pending"}
 
         record = self.store.mutate(key, end)
-        if record and record["outbox"] == "pending":
+        if ended_now and record and record["outbox"] == "pending":
             self.try_dispatch(record)
         return record
