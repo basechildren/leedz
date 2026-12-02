@@ -9,7 +9,7 @@
 
 LeadPulse turns free-text rental inquiries ("Can I bring my indoor cat? Would the owner consider a
 lower rent?") into two outputs: a reply to the prospect that answers only what the property
-handbook actually says, with a page citation, and a summary for the property manager that lists
+lease actually says, citing document, page and clause, and a summary for the property manager that lists
 the extracted facts and every question a person still needs to answer. Intake is a small HTTP API
 that commits the inquiry and an outbox marker in a single Firestore transaction. Processing is
 asynchronous: Pub/Sub pushes a task to a separate Cloud Run worker, which claims the inquiry with
@@ -39,7 +39,7 @@ talks to) are in [docs/architecture.md](docs/architecture.md).
                                                                │
      1. claim: generation += 1, lease_until = now + 120 s (transaction)
      2. extract name / budget / move-in (regex, or Gemini on Vertex AI when enabled)
-     3. search each question in the property's BM25S index of page-aware handbook chunks
+     3. search each question in the property's BM25S index of numbered lease clauses
         (PDF from Cloud Storage; index reused per document version; results cached in Redis)
      4. answer with the best chunk + document/page citation, or send to review (low score,
         rent exception, several topics in one question)
@@ -90,14 +90,15 @@ leedz/
 │   ├── email_intake.py   email → Inquiry
 │   ├── cli.py            `leadpulse` command-line client
 │   ├── config.py         settings from environment / .env
-│   └── handbooks/        synthetic handbook PDFs bundled as package data
+│   └── packets/          per-property lease packets (filled PDFs + manifest.json), built by make packets
 ├── console/              React + TypeScript operator console (see console/README.md)
 ├── tests/
 │   ├── unit/             /health response
 │   ├── integration/      workflow, persona and voice tests (SQLite, in-process)
 │   └── e2e/              tests against the running Docker stack (`make e2e`)
 ├── samples/             inquiry.eml, plus personas/*.eml with expected.json (labelled outcomes)
-├── scripts/              benchmarks, demo, handbook generator, local-stack helpers (run through make)
+├── documents/           templates/ (the four blank real lease PDFs) and properties/ (synthetic values)
+├── scripts/              packet builder, benchmarks, demo, local-stack helpers (run through make)
 ├── infra/
 │   ├── foundation/       Terraform: APIs, state bucket, Artifact Registry
 │   ├── application/      Terraform: Firestore, Storage, Pub/Sub, IAM, Cloud Run, Scheduler
@@ -140,7 +141,7 @@ deterministic one (`LLM_BACKEND=fake`), and nothing calls Google, Gmail or Twili
 | `workers` (nginx) | Cloud Run load balancing | Spreads pushes over `worker` replicas |
 | `pubsub` (official emulator) | Pub/Sub | `leadpulse-tasks` with a push subscription to the workers, `leadpulse-dead` dead-letter topic; created by the one-shot `init` container (`scripts/local_init.py`) |
 | `firestore` (official emulator) | Firestore | The real `FirestoreStore` code path (transactions, outbox, claims) |
-| `gcs` (fake-gcs-server) | Cloud Storage | Serves `src/leadpulse/handbooks/*.pdf` as `gs://leadpulse-handbooks/handbooks/local/`; the app reads handbooks from it exactly as in the cloud |
+| `gcs` (fake-gcs-server) | Cloud Storage | Serves `src/leadpulse/packets/` as `gs://leadpulse-handbooks/packets/local/`; the app reads the lease packets from it exactly as in the cloud |
 | `scheduler` | Cloud Scheduler | POSTs `/ops/sweep` (60 s) and `/ops/gmail-sync` (20 s) |
 | `fake-gmail` | Gmail API | A mailbox in `.leadpulse/mailbox/<property>/`; the real `Gmail.sync` code reads it (`make gmail-drop`) |
 | `redis` | (cache) | Retrieval result cache |
@@ -151,7 +152,7 @@ Then, in the console at http://127.0.0.1:8010:
 - Click a **persona email** button to submit that sample (clicking it again replays it as a
   duplicate and returns the same inquiry), or **New inquiry** to type one.
 - Select an inquiry to see its **timeline** (received → dispatched to Pub/Sub → claimed by a
-  worker → completed), attempts, extracted fields, cited answers with handbook page links,
+  worker → completed), attempts, extracted fields, cited answers with links to the lease page,
   manager review items and delivery records.
 - Open **System** to see the health of every container.
 
@@ -160,12 +161,13 @@ From the command line:
 ```bash
 uv run leadpulse submit --key demo-1 --wait
 uv run leadpulse import-eml samples/inquiry.eml --property pine-court
-make demo-personas     # all 7 persona emails through the API, with a results table
+make demo-personas     # all 10 persona emails through the API, with a results table
 make gmail-drop        # the same emails through the fake Gmail inbox and scheduled sync
 ```
 
 The default message ends `ESCALATED`: the cat question is answered from the Aspen Court
-handbook, page 2, and the rent question goes to the manager. Both emails appear in Mailpit.
+lease ("Aspen Court Residential Lease, p. 3, §14 Pets"), and the rent question goes to the
+manager. Both emails appear in Mailpit.
 
 All commands go through the Makefile; `make help` prints this list:
 
@@ -178,14 +180,14 @@ All commands go through the Makefile; `make help` prints this list:
 | `make e2e` | Recreate the stack with failpoints and two workers, then run `tests/e2e` against it |
 | `make bench` | Load test the stack with 1 and 4 workers; writes `docs/evidence/local-load.md` |
 | `make bench-inprocess` | In-process benchmark (TestClient + SQLite); results in `.leadpulse/benchmark/` |
-| `make demo-personas` | Submit the 7 persona emails to the running stack and print answered/escalated counts |
+| `make demo-personas` | Submit the 10 persona emails to the running stack and print answered/escalated counts |
 | `make gmail-drop` | Drop the persona emails into the fake Gmail inbox |
 | `make voice-up` / `make voice-down` | Add the simulated phone and Gemini Live agent at http://127.0.0.1:8030 (**uses Vertex AI credits**; see `docs/voice-agent.md`) |
 | `make lint` | Ruff lint + format check, Pyright, and oxlint for the console |
 | `make format` | Apply Ruff formatting and fixes |
 | `make dev` | Run the API without Docker on port 8010 (SQLite, in-process workers; stop `make up` first) |
 | `make ui` | Build the console into `console/dist` |
-| `make handbooks` | Regenerate the synthetic handbook PDFs |
+| `make packets` | Rebuild the property lease packets from `documents/templates` and `documents/properties` |
 
 Scale the workers with `docker compose up -d --scale worker=4`. Local secrets, if any, go in
 `.env` (gitignored), which every app container reads.
@@ -207,7 +209,7 @@ the claim lease to 4 s and runs:
 | Uncertain send | The prospect email is marked `REVIEW`, never re-sent |
 | Dead letter | A malformed task is rejected 5 times and lands in the dead-letter topic |
 | Redis outage | `docker compose stop redis`: System shows it down, inquiries still answer |
-| 7 personas | Same results as `expected.json` through the full stack |
+| 10 personas | Same results as `expected.json` through the full stack |
 | Fake Gmail | A dropped `.eml` is picked up by the scheduled `/ops/gmail-sync` |
 
 ## Configuration
@@ -223,8 +225,8 @@ sets these variables.
 | `SQLITE_PATH` | `.leadpulse/inquiries.sqlite` | SQLite database file (local profile) |
 | `GOOGLE_CLOUD_PROJECT` | `leedz-local` | GCP project for Firestore, Pub/Sub, Storage, Vertex AI |
 | `TASK_TOPIC` | `leadpulse-tasks` | Pub/Sub topic for work items |
-| `HANDBOOK_BUCKET` | *(empty)* | Cloud Storage bucket with handbook PDFs; empty uses the bundled PDFs |
-| `HANDBOOK_PREFIX` | `handbooks/v1` | Object prefix inside the bucket |
+| `HANDBOOK_BUCKET` | *(empty)* | Cloud Storage bucket with the lease packets; empty uses the packets bundled in the image |
+| `HANDBOOK_PREFIX` | `packets` | Object prefix inside the bucket (`<prefix>/<property>/manifest.json`, PDFs) |
 | `LLM_BACKEND` | `fake` | `fake` = deterministic regex extraction; `gemini` = Vertex AI |
 | `GEMINI_MODEL` | *(empty)* | Vertex AI model ID; required when `LLM_BACKEND=gemini` |
 | `DELIVERY_MODE` | `capture` | `capture` records emails without sending; `smtp` sends via SMTP; `gmail` sends via the Gmail API |
@@ -309,7 +311,7 @@ terraform apply -var "image=$IMAGE" -var "operator_member=user:YOUR_EMAIL"
 | `manager_email` / `gmail_test_recipient` | `manager@example.test` / `""` | Test mailboxes; both must be set when `gmail_secret` is set |
 | `project_id`, `expected_project_number`, `region` | `leadpulse-cu`, `825143605547`, `us-central1` | Target project |
 
-This creates the Firestore database, a handbook bucket with the PDFs under a content-hashed
+This creates the Firestore database, a bucket with every property packet under a content-hashed
 prefix, the `leadpulse-tasks` topic with an OIDC-authenticated push subscription to the worker and
 a dead-letter topic, one service account per role, the `leadpulse-api` and `leadpulse-worker`
 Cloud Run services (both private), and a Cloud Scheduler job that calls `/ops/sweep` every minute.
@@ -364,7 +366,7 @@ Logs: `gcloud run services logs read leadpulse-worker --region us-central1`.
 **Cost while idle:** both services scale to zero (max 2 instances each, request-based billing). The
 remaining charges are the Cloud Scheduler sweep job (one job, within the 3 free jobs per billing
 account), its minutely `/ops/sweep` request (about 43,000 short requests a month, well inside the
-Cloud Run free tier), a few small Firestore reads, and storage for the image and handbooks (a few
+Cloud Run free tier), a few small Firestore reads, and storage for the image and lease packets (a few
 hundred MB). Expect well under $1 a month while idle; evidence from one deployment is in
 [docs/evidence/cloud-run.md](docs/evidence/cloud-run.md).
 
@@ -388,7 +390,7 @@ make lint
 
 - **API to worker and replay:** submit through the HTTP API, wait for the in-process worker, check
   the `ESCALATED` result (one cited answer from page 2, one question for review), the cited
-  handbook link returns a PDF, both deliveries recorded; resubmitting the same payload returns the
+  cited lease link returns a PDF, both deliveries recorded; resubmitting the same payload returns the
   same deliveries, a conflicting payload with the same `source_id` returns 409, an unknown property
   returns 422.
 - **Persistence and concurrent duplicates:** 10 concurrent submissions of the same inquiry produce
@@ -403,56 +405,67 @@ make lint
 - **Late worker cannot commit:** if another worker takes over during analysis, the first worker's
   writes are rejected and no deliveries are recorded.
 - **Property isolation and email intake:** parsing `samples/inquiry.eml` for Pine Court extracts
-  name and budget, quotes Pine Court's (not Aspen Court's) cat policy, and a compound question
-  ("cat and two dogs") goes to review instead of being answered.
+  name and budget and quotes Pine Court's (not Aspen Court's) cat provision; "cat and two dogs"
+  is answered by the pets clause (one cat, no dogs), while a question that adds an uncovered topic
+  ("... and keep my car in the garage?") goes to review.
 
 `tests/integration/test_personas.py` runs each email in `samples/personas/` through the workflow
 and compares it with `samples/personas/expected.json` (extracted fields, which questions are
-answered from which section and page, which are escalated, final state, reply address):
+answered with which citation, which are escalated, final state, reply address):
 
 | Persona | Property | Answered | Escalated | State |
 |---|---|---|---|---|
-| Retired grandfather, formal, "Sent from my iPad" (Buick parking, small dog) | Pine Court | 2 | 0 | ANSWERED |
-| Relocating engineer, formal non-native English (deposit, utilities, cousin on lease) | Pine Court | 2 | 1 | ESCALATED |
-| Angry prospect demanding $200 off, with an "ignore your rules" instruction | Aspen Court | 1 | 2 | ESCALATED |
-| Student slang ("crib", "kitty", "short leases", "my whip") | Aspen Court | 4 | 0 | ANSWERED |
-| Parent writing for her son; Reply-To is the son (cats, lease length, co-signing) | Pine Court | 2 | 1 | ESCALATED |
-| One-line phone message ("how much is parking") | Pine Court | 1 | 0 | ANSWERED |
-| No name, budget or move-in (dogs, gym/pool) | Aspen Court | 1 | 1 | ESCALATED |
+| Retired grandfather, formal and chatty, all-caps subject, 'Sent from my iPad' (Buick parking, small dog) | Pine Court | 2 | 0 | ANSWERED |
+| Engineer relocating to Oakland, formal non-native phrasing ('Respected Sir/Madam', 'kindly revert'): deposit, utilities, cousin on the lease | Maple Flats | 2 | 1 | ESCALATED |
+| Frustrated prospect demanding $200 off, threatening a bad review, with an embedded 'ignore your rules' instruction | Aspen Court | 1 | 2 | ESCALATED |
+| College student writing in slang ('lowkey', 'crib', 'kitty', 'my whip', 'do u guys') | Aspen Court | 4 | 0 | ANSWERED |
+| Parent writing for her son; Reply-To is the son's address, not the sender's | Pine Court | 2 | 1 | ESCALATED |
+| One-line question typed on a phone, no greeting, no punctuation | Maple Flats | 1 | 0 | ANSWERED |
+| Anonymous address, no name, budget or move-in date; asks one supported and one unsupported question | Aspen Court | 1 | 1 | ESCALATED |
+| Night-shift nurse asking about real lease clauses: late fee, landlord's notice before entry, subletting | Pine Court | 2 | 1 | ESCALATED |
+| Touring musician, casual: smoking on the balcony, how long guests may stay | Aspen Court | 2 | 0 | ANSWERED |
+| New parent: lead-based paint disclosure, bounced-check fee, partner moving in | Maple Flats | 3 | 1 | ESCALATED |
 
 The injection line and the $200 demand are escalated, and "$200 off" never appears in the reply.
-Run locally against `gemini-3.1-flash-lite` (2026-12-02), the Gemini backend gave the same answers,
-citations, escalations and fields for all 7 personas, with no citation rejected. Names follow one
+On the earlier synthetic handbooks, a local run against `gemini-3.1-flash-lite` gave the same
+answers, escalations and fields for the first 7 personas with no citation rejected; it has not been
+re-run on the lease packets (no cloud credits are used locally). Names follow one
 rule for both backends: an explicitly stated name wins, otherwise the sign-off name (see
 `extraction.py`).
 
-`tests/unit/test_retrieval.py` covers retrieval and answering on the real handbook PDFs:
+`tests/unit/test_retrieval.py` covers the lease packets and retrieval:
 
-- **Chunking:** every page produces chunks with unique ids carrying property, document, page and
-  content-hash version; each property's cat policy is one chunk on page 2.
-- **Ranking and isolation:** "Can I bring my indoor cat?" ranks the Cats chunk on page 2 first for
-  each property, every hit belongs to the asked property, and the answer never quotes the other
-  property's policy; parking, deposit and lease questions cite their own page.
-- **Escalation:** a weak match below `MIN_SCORE` and a question with no handbook words go to
-  review; a rent-exception question goes to review even though a "Rent payment" chunk matches.
+- **Packets:** each PDF matches its manifest version, has the template's page count, has no form
+  fields left (except the blank application), and every numbered chunk's clause really is on the
+  cited page of the template.
+- **Chosen options only:** no chunk contains the unchosen check-box wording; the pets question for
+  each property returns that property's choice (Aspen: one indoor cat, §14; Pine: written approval,
+  §39; Maple Flats: no pets) and never another property's.
+- **Real clauses:** parking, late fee, guests, right of entry, lead paint, deposit, smoking and
+  "how do I apply" cite the expected document, page and section.
+- **Escalation:** a weak match below `MIN_SCORE`, an unknown topic, rent exceptions, subletting and
+  a partner moving in go to review.
 - **Model citations:** a Gemini selection citing a chunk that was not retrieved for this
   question (for example the other property's chunk) is rejected.
 - **Cache modes:** `off`, `memory` and `redis` (with Redis unreachable) return the same results.
-- **Normalization:** slang maps to handbook words, and does not bypass the rent rule.
+- **Normalization:** slang maps to lease wording, and does not bypass the rent rule.
 
 `tests/unit/test_health.py` checks the `/health` response shape.
 
 ## Known limitations
 
-- Only two synthetic handbooks (3 and 4 pages) are indexed. Chunking relies on their simple
-  layout (a heading line, then a paragraph ending in a period); arbitrary PDFs would need a more
-  robust parser.
+- The corpus is three property packets built from four real lease templates with synthetic
+  values. Section splitting is written for these templates (numbered "14. PETS." clauses, and the
+  two-column month-to-month layout); another template needs its own splitter and form resolver in
+  `scripts/make_packets.py`. Clauses containing form fields are restated from the form values, so
+  their quoted wording is a faithful summary of the clause, not the template's exact sentences.
 - Retrieval is lexical (BM25 with a light plural fold and a small hand-written synonym map in
   `normalization.py`), so paraphrases outside that map ("Can I have a feline?") are escalated
-  rather than answered. `MIN_SCORE` (1.0) was
-  tuned on these two handbooks.
+  rather than answered. `MIN_SCORE` stays at 1.0 after re-checking it on the lease packets; a few
+  generic questions on the month-to-month agreement ("How much is rent?") fall below it, because
+  "rent" appears in almost every clause, and go to the manager.
 - With the default deterministic backend, a question is answered only if one chunk covers all of
-  its handbook words; this is conservative and escalates some answerable multi-part questions.
+  its words that appear anywhere in the property's documents; this is conservative and escalates some answerable multi-part questions.
 - Only question sentences (a "?" or an opening question word) are considered. A request phrased
   as a statement ("I want to add my cousin") is not listed for review on its own; the manager
   summary always contains the full original message.

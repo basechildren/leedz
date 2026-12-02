@@ -36,7 +36,7 @@ are given in `code` so each step can be found quickly.
           - results cached by property + version + normalised query (memory or Redis)
         best score < MIN_SCORE (1.0) or no hits                  → review
         best chunk covers the whole question                     → answer = chunk text,
-          (fake backend: all handbook words of the question         cited by document + page
+          (fake backend: all document words of the question        cited by document, page, §
            are in that chunk; gemini backend: the model gets the
            original and the normalized question, cites chunk
            ids, and ids outside the retrieved set are rejected)
@@ -54,7 +54,7 @@ are given in `code` so each step can be found quickly.
 
 `make up` runs the cloud code paths (`PROFILE=gcp`) against emulators in Docker: separate `api`
 and `worker` containers, the Pub/Sub emulator pushing to the workers through nginx, the Firestore
-emulator behind the real `FirestoreStore`, fake-gcs-server for handbooks, a scheduler container
+emulator behind the real `FirestoreStore`, fake-gcs-server for the lease packets, a scheduler container
 for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit. `PROFILE=local`
 (SQLite plus in-process worker threads) remains for `make dev` and the fast test suite.
 
@@ -69,10 +69,10 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | Firestore transactions, outbox, claims | yes, `storage.FirestoreStore`, `workflow` | yes | yes | official emulator, same code | e2e (all); SQLite variant in `make test` |
 | Cloud Scheduler sweep | yes, `/ops/sweep` | yes (every minute) | yes (HTTP 200) | `scheduler` container | e2e: lost publish recovered |
 | Gmail watch renewal | no (Gmail is polled) | gmail-sync job only with `gmail_secret` | no | `scheduler` polls `/ops/gmail-sync` | e2e: fake Gmail |
-| Cloud Storage handbooks | yes, `retrieval` reads `HANDBOOK_BUCKET` | yes (uploads PDFs) | yes | fake-gcs-server, same code | e2e (every inquiry) |
+| Cloud Storage lease packets | yes, `retrieval` reads `HANDBOOK_BUCKET` | yes (uploads PDFs + manifests) | yes | fake-gcs-server, same code | e2e (every inquiry) |
 | Cloud Storage indexes | no; BM25 indexes are built in memory per instance | no | n/a | same | unit |
 | Secret Manager | reads mounted files / env | yes (Gmail, Twilio) | no secret created | `.env` | — |
-| Vertex AI Gemini | yes, `extraction`, `answering` | yes (IAM + env with `gemini_model`) | from a laptop only (7 personas), not on Cloud Run | off (`LLM_BACKEND=fake`) | citation-check unit test |
+| Vertex AI Gemini | yes, `extraction`, `answering` | yes (IAM + env with `gemini_model`) | from a laptop only (7 personas, on the earlier synthetic handbooks), not on Cloud Run | off (`LLM_BACKEND=fake`) | citation-check unit test |
 | Gmail API (send, label sync) | yes, `gmail.py` | secret only | no | `fake-gmail` for intake, Mailpit for sending | e2e: fake Gmail |
 | Gmail watch + history | no | no | no | no | — |
 | Redis | yes, retrieval cache | no (cloud uses the memory cache) | n/a | `redis` container | e2e: outage fallback; unit |
@@ -92,10 +92,11 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | `storage.py` | `FirestoreStore` (cloud) and `SQLiteStore` (local), both exposing an atomic read-modify-write `mutate()` | Firestore transactions give per-document atomicity with no servers to manage; SQLite `BEGIN IMMEDIATE` gives the same contract locally | `workflow`, `api` |
 | Pub/Sub `leadpulse-tasks` / `leadpulse-dead` | Decouple intake from processing; at-least-once delivery with backoff (10–120 s) and dead-lettering | Managed push delivery with retries; duplicates are made harmless by the claim/generation design | `api` (publish), `leadpulse-worker` (push) |
 | Cloud Scheduler `leadpulse-sweep` | Calls `/ops/sweep` every minute to republish inquiries whose post-commit publish failed | Closes the gap between the Firestore commit and the Pub/Sub publish | `api` |
-| `retrieval.py` + Cloud Storage bucket | Load a property's handbook PDF, split it into page-aware chunks, build a BM25S index per property and document version, return top-k chunks with scores | Answers must cite a real document and page; BM25S is fast, dependency-light lexical search that needs no embedding service; one index per property makes cross-property citations impossible; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path and a new index | `answering`, `api` (`/api/handbooks/{id}`), Redis (optional cache) |
+| `scripts/make_packets.py` + `documents/` | Fill each real lease template with a property's synthetic values, flatten it, and write the chunk manifest: one chunk per numbered clause per page, with clauses that hold form fields restated from the chosen values only | A flattened form still prints every "(check one)" option and the check mark does not extract as text, so the chosen option has to come from the form data | `retrieval`, Terraform upload, fake-gcs |
+| `retrieval.py` + Cloud Storage bucket | Load a property's packet manifest and PDFs (checked against their content hash), build one BM25S index across all of the property's documents, return top-k clauses with scores and a citation ("Aspen Court Residential Lease, p. 3, §14 Pets") | Answers must cite a real document and page; BM25S is fast, dependency-light lexical search that needs no embedding service; one index per property makes cross-property citations impossible; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path and a new index | `answering`, `api` (`/api/documents/{id}/{slug}`), Redis (optional cache) |
 | Redis (local Docker stack) | Optional cache of retrieval results keyed by property, document version and normalised query (`CACHE_MODE=redis`) | Shows a shared cache across workers that degrades to searching the in-process index if Redis is down | `retrieval` |
 | `extraction.py` | Pull name, budget and move-in date from the message | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message. Both backends share one name rule: an explicitly stated name ("My name is", "Name:") wins, otherwise the sign-off name; never a greeting or device signature | `answering`, Vertex AI |
-| `normalization.py` | Small explicit map from slang and paraphrases to handbook words (kitty → cat, whip → parking, short lease → lease length), applied to questions only | Keeps the deterministic backend usable for real-world wording without an embedding model; one place to read and extend | `retrieval`, `answering` |
+| `normalization.py` | Small explicit map from slang and paraphrases to lease wording (kitty → cat + pet, whip → parking, short lease → lease term), applied to questions only | Keeps the deterministic backend usable for real-world wording without an embedding model; one place to read and extend | `retrieval`, `answering` |
 | `answering.py` | Decide, sentence by sentence, what can be answered from the retrieved chunks and what goes to the manager; rent exceptions, lease changes and instructions to the system always go to the manager | Score threshold plus a whole-question coverage check avoids answering a question that carries extra conditions ("cat and two dogs"); with Gemini, the model only chooses among this property's retrieved chunks and its citations are validated | `extraction`, `retrieval`, `workflow`, Vertex AI |
 | `delivery.py` + `gmail.py` | Build both emails; send by `capture`, `smtp` (Mailpit locally) or the Gmail API (allowlisted test mailboxes only) | Capture mode makes the cloud demo safe by default; Gmail needs an explicit OAuth secret in Secret Manager | `workflow`, Mailpit, Gmail API, Secret Manager |
 | `email_intake.py` + `gmail.py` sync | Convert an `.eml` or Gmail message into an `Inquiry`, using the Message-ID / Gmail ID as `source_id` | Reuses the idempotent intake path, so re-reading the same email cannot create a second inquiry | `cli`, `api` (`/ops/gmail-sync`) |
@@ -103,7 +104,7 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | `console/` | React operator console: submit, watch state, read citations and delivery history, replay | Makes the workflow visible to a reviewer | `api` |
 | `config.py` | Typed settings from environment / `.env` | One place for every switch between local and cloud behaviour | every module |
 | `infra/foundation` | Enables APIs, creates the Terraform state bucket and Artifact Registry repository | Bootstraps what the application root needs (remote state, image registry) | `infra/application` |
-| `infra/application` | Firestore, handbook bucket, Pub/Sub, service accounts and IAM, both Cloud Run services, Scheduler | Whole deployment is reproducible from one `terraform apply` with an immutable image digest | Google Cloud |
+| `infra/application` | Firestore, lease-packet bucket, Pub/Sub, service accounts and IAM, both Cloud Run services, Scheduler | Whole deployment is reproducible from one `terraform apply` with an immutable image digest | Google Cloud |
 
 ## Inquiry document
 
@@ -125,8 +126,8 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 
 | Account | Roles |
 |---|---|
-| `leadpulse-api` | Firestore user, handbook bucket reader, publisher on `leadpulse-tasks` |
-| `leadpulse-worker` | Firestore user, handbook bucket reader, Vertex AI user (only when Gemini is enabled) |
+| `leadpulse-api` | Firestore user, packet bucket reader, publisher on `leadpulse-tasks` |
+| `leadpulse-worker` | Firestore user, packet bucket reader, Vertex AI user (only when Gemini is enabled) |
 | `leadpulse-trigger` | Cloud Run invoker on both services; used by the Pub/Sub push and Cloud Scheduler OIDC tokens |
 | `operator_member` (you) | Cloud Run invoker on the API only |
 
