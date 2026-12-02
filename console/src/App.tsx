@@ -9,7 +9,14 @@ import { StatusPill } from "./components/StatusPill";
 import type { Config, Inquiry, Input, StatusReport } from "./types";
 import { usePoll } from "./usePoll";
 
-type View = "inbox" | "documents" | "status";
+const views = [["inbox", "Inbox"], ["status", "Status"], ["documents", "Documents"]] as const;
+type View = (typeof views)[number][0];
+
+function environmentLabel(config: Config | null) {
+  if (!config) return "";
+  if (config.emulators) return "local emulators";
+  return config.profile === "gcp" ? "Google Cloud" : "local SQLite";
+}
 
 function App() {
   const [view, setView] = useState<View>("inbox");
@@ -65,7 +72,7 @@ function App() {
       setSelected(row.id);
       setFilter("all");
       setView("inbox");
-      setNotice(replay ? "Duplicate accepted: same inquiry, nothing re-sent." : "Inquiry received.");
+      setNotice(replay ? "Same inquiry returned. Nothing was sent again." : "Inquiry received.");
       await refresh();
     } catch (e) {
       setError(String(e));
@@ -76,35 +83,18 @@ function App() {
 
   const properties = config?.properties ?? {};
   const current = rows.find((r) => r.id === selected) ?? rows[0];
-  const environment = config?.emulators
-    ? "Local emulators"
-    : config?.profile === "gcp"
-      ? "Google Cloud"
-      : config
-        ? "Local"
-        : "";
-
   return (
     <>
-      <header className="topbar">
+      <header className="appbar">
         <div className="brand">
-          <span className="logo" aria-hidden="true">
-            L
-          </span>
-          LeadPulse
-          {environment && <span className="env">{environment}</span>}
+          <img src="/brand/logo-mark.png" alt="" width={41} height={28} />
+          <span>LeadPulse</span>
         </div>
-        <nav aria-label="Views">
-          {(
-            [
-              ["inbox", "Inbox"],
-              ["documents", "Documents"],
-              ["status", "Status"],
-            ] as [View, string][]
-          ).map(([id, label]) => (
+        <nav className="tabs" aria-label="Views">
+          {views.map(([id, label]) => (
             <button
               key={id}
-              className={view === id ? "active" : ""}
+              className={view === id ? "tab active" : "tab"}
               aria-current={view === id ? "page" : undefined}
               onClick={() => setView(id)}
             >
@@ -112,48 +102,57 @@ function App() {
             </button>
           ))}
         </nav>
-        <div className="topbar-end">
+        <div className="appbar-end">
           <StatusPill report={report} onOpen={() => setView("status")} />
-          <button className="primary" onClick={() => setComposing(true)} disabled={!config}>
+          <button className="button primary" onClick={() => setComposing(true)} disabled={!config}>
             New inquiry
           </button>
         </div>
       </header>
 
       {(notice || (error && !composing)) && (
-        <div className={"toast" + (error && !composing ? " toast-error" : "")} role="status">
-          {error && !composing ? error : notice}
-          <button className="ghost icon" aria-label="Dismiss" onClick={() => (setNotice(""), setError(""))}>
+        <div className={error && !composing ? "toast error" : "toast"} role="status">
+          <span>{error && !composing ? error : notice}</span>
+          <button
+            className="toast-close"
+            aria-label="Dismiss"
+            onClick={() => {
+              setNotice("");
+              setError("");
+            }}
+          >
             ×
           </button>
         </div>
       )}
 
-      <main>
-        {view === "status" ? (
-          <StatusPage report={report} />
-        ) : view === "documents" ? (
-          <DocumentList properties={properties} />
-        ) : (
-          <div className="inbox">
-            <InquiryList
-              rows={rows}
-              loading={loading}
-              selected={current?.id}
-              properties={properties}
-              filter={filter}
-              onFilter={setFilter}
-              onSelect={setSelected}
-            />
-            <InquiryDetail
-              inquiry={current}
-              properties={properties}
-              busy={busy}
-              onReplay={(input) => void submit(input, true)}
-            />
-          </div>
-        )}
-      </main>
+      {view === "inbox" ? (
+        <main className="inbox">
+          <InquiryList
+            rows={rows}
+            loading={loading}
+            selected={current?.id}
+            properties={properties}
+            filter={filter}
+            onFilter={setFilter}
+            onSelect={setSelected}
+          />
+          <InquiryDetail
+            inquiry={current}
+            properties={properties}
+            busy={busy}
+            onReplay={(input) => void submit(input, true)}
+          />
+        </main>
+      ) : (
+        <main className="page">
+          {view === "status" ? (
+            <StatusPage report={report} environment={environmentLabel(config)} />
+          ) : (
+            <DocumentList properties={properties} />
+          )}
+        </main>
+      )}
 
       <NewInquiryDialog
         open={composing}

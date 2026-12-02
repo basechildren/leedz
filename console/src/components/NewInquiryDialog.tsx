@@ -3,7 +3,6 @@ import type { FormEvent } from "react";
 import { request } from "../api";
 import type { Input, Sample } from "../types";
 
-/** Modal form: property, reply address and message, with persona quick-fills. */
 export function NewInquiryDialog({
   open,
   properties,
@@ -23,6 +22,7 @@ export function NewInquiryDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
+  const [sample, setSample] = useState("");
   const [property, setProperty] = useState("aspen-court");
   const [reply, setReply] = useState("prospect@example.test");
   const [message, setMessage] = useState("");
@@ -36,16 +36,23 @@ export function NewInquiryDialog({
     const el = dialog.current;
     if (!el) return;
     if (open && !el.open) {
+      setSample("");
       setMessage("");
       el.showModal();
     }
     if (!open && el.open) el.close();
   }, [open]);
 
-  function fill(sample: Sample) {
-    setProperty(sample.property);
-    setReply(sample.reply_to);
-    setMessage(sample.message);
+  function choose(file: string) {
+    setSample(file);
+    const picked = samples.find((s) => s.file === file);
+    if (file === "example") {
+      setMessage(example);
+    } else if (picked) {
+      setProperty(picked.property);
+      setReply(picked.reply_to);
+      setMessage(picked.message);
+    }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -55,24 +62,19 @@ export function NewInquiryDialog({
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="new-title">
       <form onSubmit={submit}>
-        <header className="dialog-head">
-          <h2 id="new-title">New inquiry</h2>
-          <button type="button" className="ghost icon" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
-        </header>
-        {!!samples.length && (
-          <div className="quickfill">
-            <span className="muted">Fill from a persona</span>
-            <div className="chips">
-              {samples.map((s) => (
-                <button type="button" key={s.file} title={s.persona} onClick={() => fill(s)}>
-                  {s.file.replace(/^\d+-/, "").replace(/\.eml$/, "").replace(/-/g, " ")}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        <h2 id="new-title">New inquiry</h2>
+        <label>
+          Start from a sample
+          <select value={sample} onChange={(e) => choose(e.target.value)}>
+            <option value="">None</option>
+            <option value="example">Cat and rent question</option>
+            {samples.map((s) => (
+              <option key={s.file} value={s.file}>
+                {s.persona.split(/[,:(]/)[0].trim()}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="form-row">
           <label>
             Property
@@ -85,7 +87,7 @@ export function NewInquiryDialog({
             </select>
           </label>
           <label>
-            Reply address
+            Reply to
             <input type="email" required value={reply} onChange={(e) => setReply(e.target.value)} />
           </label>
         </div>
@@ -97,7 +99,6 @@ export function NewInquiryDialog({
             rows={8}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder="What would you like to know about this property?"
           />
         </label>
         {error && (
@@ -105,14 +106,14 @@ export function NewInquiryDialog({
             {error}
           </p>
         )}
-        <footer className="dialog-foot">
-          <button type="button" className="ghost" onClick={() => setMessage(example)}>
-            Use example
+        <div className="dialog-actions">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
           </button>
-          <button className="primary" disabled={busy || !message.trim()}>
-            Submit inquiry
+          <button className="button primary" disabled={busy || !message.trim()}>
+            Submit
           </button>
-        </footer>
+        </div>
       </form>
     </dialog>
   );

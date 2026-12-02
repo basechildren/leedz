@@ -1,3 +1,5 @@
+<p align="center"><img src="console/public/brand/logo.png" alt="LeadPulse" width="240"></p>
+
 # LeadPulse: Event-Driven Inquiry Processing on Google Cloud
 
 ## Team

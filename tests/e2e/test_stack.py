@@ -275,3 +275,35 @@ def test_dead_letter_after_max_delivery_attempts():
         subscriber.delete_subscription(request={"subscription": dead})
         publisher.delete_topic(request={"topic": topic})
         publisher.delete_topic(request={"topic": dead_topic})
+
+
+def test_every_view_scrolls_to_its_end_in_a_short_window():
+    """Wheel-scroll each view in a 1280x600 window; the last element must come into view."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")  # the installed Chrome; nothing to download
+        page = browser.new_page(viewport={"width": 1280, "height": 600})
+        page.goto(API)
+        page.get_by_role("button", name="Status", exact=True).click()
+        page.get_by_role("heading", name="Incidents").wait_for()
+        for _ in range(40):
+            page.mouse.wheel(0, 400)
+        page.wait_for_timeout(300)
+        incidents = page.get_by_role("heading", name="Incidents").bounding_box()
+        assert incidents and incidents["y"] + incidents["height"] <= 600
+
+        page.get_by_role("button", name="Inbox", exact=True).click()
+        page.locator(".row").first.wait_for()
+        page.mouse.move(160, 400)  # over the list pane
+        for _ in range(40):
+            page.mouse.wheel(0, 400)
+        page.mouse.move(800, 400)  # over the detail pane
+        for _ in range(40):
+            page.mouse.wheel(0, 400)
+        page.wait_for_timeout(300)
+        last_row = page.locator(".row").last.bounding_box()
+        replay = page.get_by_role("button", name="Replay as duplicate").bounding_box()
+        assert last_row and last_row["y"] + last_row["height"] <= 600
+        assert replay and replay["y"] + replay["height"] <= 600
+        browser.close()

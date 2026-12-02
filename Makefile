@@ -1,6 +1,6 @@
 # LeadPulse: every common task starts here. Run `make help` for the list.
 .DEFAULT_GOAL := help
-.PHONY: help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop voice-up voice-down
+.PHONY: help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop voice-up voice-down brand
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -59,3 +59,6 @@ voice-up: ## Start the stack plus the Gemini Live phone at :8030 (USES VERTEX AI
 voice-down: ## Stop the voice service and turn simulated calling off again
 	docker compose --profile voice stop voice
 	docker compose up -d --remove-orphans
+
+brand: ## Cut the logo mark, favicons and README lockup from documents/brand (needs Pillow via uv)
+	uv run --with pillow python scripts/make_brand.py
