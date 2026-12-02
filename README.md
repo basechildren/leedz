@@ -268,19 +268,55 @@ of being emailed.
 
 ### 5. Use the deployed service
 
-The API is not public. Proxy it to your machine with your own credentials:
+Both services are private (no `allUsers` invoker); an unauthenticated request gets HTTP 403. Only
+`operator_member` may call the API.
+
+**Option A: identity token (works everywhere).**
 
 ```bash
-gcloud run services proxy leadpulse-api --region us-central1 --port 8010
+API=$(cd infra/application && terraform output -raw api_url)
+TOKEN=$(gcloud auth print-identity-token)
+curl -H "Authorization: Bearer $TOKEN" "$API/health"
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -X POST "$API/api/inquiries" \
+  -d '{"property_id":"aspen-court","source_id":"cloud-demo-1","message":"Can I bring my indoor cat? Would the owner consider a lower rent?"}'
+curl -H "Authorization: Bearer $TOKEN" "$API/api/inquiries/<id from the response>"
 ```
 
-Then open http://127.0.0.1:8010, or in another terminal:
+The inquiry moves `RECEIVED` → `PROCESSING` → `ESCALATED` within a few seconds. Posting the same
+`source_id` again returns the same inquiry; posting it with a different message returns 409.
+
+**Option B: local proxy (console and CLI).** This needs the `cloud-run-proxy` gcloud component; if
+the command fails with "cloud-run-proxy binary not installed", run
+`gcloud components install cloud-run-proxy` or use option A. Port 8011 avoids clashing with
+`make up` on 8010:
 
 ```bash
-uv run leadpulse --url http://127.0.0.1:8010 submit --key cloud-demo-1 --wait
+gcloud run services proxy leadpulse-api --region us-central1 --port 8011
+```
+
+Then open http://127.0.0.1:8011, or in another terminal:
+
+```bash
+uv run leadpulse --url http://127.0.0.1:8011 submit --key cloud-demo-2 --wait
 ```
 
 Logs: `gcloud run services logs read leadpulse-worker --region us-central1`.
+
+**What the default deployment does not include:**
+
+- **Email:** with no `gmail_secret`, delivery runs in `capture` mode. Both emails are built and
+  stored on the inquiry (`deliveries`) but nothing is sent.
+- **Redis:** Terraform creates no Redis, so the cloud uses `CACHE_MODE=memory` (index and results
+  cached per Cloud Run instance).
+- **Gemini:** off unless `-var gemini_model=<model id>` is passed (for example
+  `gemini-3.1-flash-lite`); that also grants the worker `roles/aiplatform.user`.
+
+**Cost while idle:** both services scale to zero (max 2 instances each, request-based billing). The
+remaining charges are the Cloud Scheduler sweep job (one job, within the 3 free jobs per billing
+account), its minutely `/ops/sweep` request (about 43,000 short requests a month, well inside the
+Cloud Run free tier), a few small Firestore reads, and storage for the image and handbooks (a few
+hundred MB). Expect well under $1 a month while idle; evidence from one deployment is in
+[docs/evidence/cloud-run.md](docs/evidence/cloud-run.md).
 
 ### 6. Tear down
 
