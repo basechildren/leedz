@@ -149,12 +149,19 @@ deterministic one (`LLM_BACKEND=fake`), and nothing calls Google, Gmail or Twili
 
 Then, in the console at http://127.0.0.1:8010:
 
-- Click a **persona email** button to submit that sample (clicking it again replays it as a
-  duplicate and returns the same inquiry), or **New inquiry** to type one.
-- Select an inquiry to see its **timeline** (received → dispatched to Pub/Sub → claimed by a
-  worker → completed), attempts, extracted fields, cited answers with links to the lease page,
-  manager review items and delivery records.
-- Open **System** to see the health of every container.
+- **Inbox:** inquiries on the left (sender, property, state, time); the selected one on the
+  right with the original message, **Answered** (question, quoted clause and a link to the cited
+  lease page), **Needs manager**, and collapsible **Pipeline** (received → dispatched to Pub/Sub
+  → claimed by a worker → completed) and **Deliveries**. **Details** shows the technical fields
+  (BM25 score, chunk id, attempts, outbox), and **Replay as duplicate** resubmits the same input.
+- **New inquiry:** pick a property, type a message or fill one from a persona, and submit.
+- **Status:** a status page with an overall banner, every service grouped (Application, Google
+  Cloud emulated locally, Supporting) with its state, latency, uptime and a 90-check history bar,
+  and recent incidents derived from state changes. A small pill in the top bar summarises it. Checks
+  run every 10 s in the API; history is kept in memory since the API started.
+- **Documents:** each property's lease packet, linked.
+
+Screenshots at 1440×900 are in `docs/evidence/ui/` (`before-*.png` is the previous console).
 
 From the command line:
 

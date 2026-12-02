@@ -13,8 +13,11 @@ export type Answer = {
   page: number;
   url: string;
   section?: string;
+  section_number?: string;
+  citation?: string;
   score?: number;
   chunk_id?: string;
+  version?: string;
 };
 export type Result = {
   fields: Record<string, string | null>;
@@ -44,6 +47,7 @@ export type Inquiry = {
   state: string;
   deliveries: Record<string, Delivery>;
   result: Result | null;
+  call?: { status?: string; phone?: string; transcript?: { role: string; text: string }[] };
 };
 export type Config = {
   properties: Record<string, string>;
@@ -55,5 +59,41 @@ export type Config = {
   cache?: string;
   git_sha?: string;
 };
-export type Sample = { file: string; persona: string; property: string };
-export type ServiceHealth = { name: string; ok: boolean; detail: string; ms: number };
+export type Sample = {
+  file: string;
+  persona: string;
+  property: string;
+  reply_to: string;
+  message: string;
+};
+export type DocumentInfo = { slug: string; title: string; pages: number; url: string };
+
+export type ServiceState = "operational" | "degraded" | "down";
+export type Tick = { t: number; state: ServiceState; ms: number; detail: string };
+export type ServiceStatus = {
+  id: string;
+  name: string;
+  description: string;
+  state: ServiceState;
+  ms: number | null;
+  detail: string;
+  uptime: number | null;
+  history: Tick[];
+};
+export type Incident = {
+  service: string;
+  name: string;
+  state: ServiceState;
+  start: number;
+  end: number | null;
+  minutes: number;
+};
+export type StatusReport = {
+  overall: "operational" | "degraded" | "partial_outage" | "major_outage";
+  started: number;
+  interval: number;
+  window: number;
+  degraded_ms: number;
+  groups: { name: string; services: ServiceStatus[] }[];
+  incidents: Incident[];
+};

@@ -1,40 +1,32 @@
+import { clockSeconds } from "../format";
 import type { Inquiry } from "../types";
 
-const time = (t?: number | null) =>
-  t ? new Date(t * 1000).toLocaleTimeString(undefined, { hour12: false }) : "";
-const gap = (a?: number | null, b?: number | null) =>
-  a && b ? `+${((b - a) * 1000).toFixed(0)} ms` : "";
+const after = (start: number, at?: number | null) =>
+  at ? `+${Math.max(0, Math.round((at - start) * 1000))} ms` : "";
 
-/** Workflow timeline: accepted → outbox dispatched → claimed by a worker → completed. */
+/** Workflow pipeline: accepted → published to Pub/Sub → claimed by a worker → completed. */
 export function Timeline({ inquiry }: { inquiry: Inquiry }) {
   const steps: [string, number | null | undefined, string][] = [
-    ["Received", inquiry.created, "stored with outbox pending"],
-    ["Dispatched", inquiry.dispatched, "published to Pub/Sub"],
-    ["Claimed", inquiry.claimed, `attempt ${inquiry.generation}`],
-    ["Completed", inquiry.completed, inquiry.state.toLowerCase()],
+    ["Received", inquiry.created, "Stored with the outbox entry"],
+    ["Dispatched", inquiry.dispatched, "Published to the task queue"],
+    ["Claimed", inquiry.claimed, "A worker took it"],
+    ["Completed", inquiry.completed, "Answers and emails done"],
   ];
   return (
-    <div className="timeline" aria-label="Workflow timeline">
-      <ol>
-        {steps.map(([label, at, note], i) => (
-          <li key={label} className={at ? "done" : ""}>
+    <ol className="timeline">
+      {steps.map(([label, at, note], i) => (
+        <li key={label} className={at ? "done" : ""}>
+          <span className="step-dot" aria-hidden="true" />
+          <div>
             <strong>{label}</strong>
-            <span>{at ? time(at) : "—"}</span>
-            <small>
-              {at ? note : ""} {i > 0 ? gap(inquiry.created, at) : ""}
-            </small>
-          </li>
-        ))}
-      </ol>
-      <p className="timeline-meta">
-        Outbox <b>{inquiry.outbox}</b> · attempts <b>{inquiry.generation}</b>
-        {inquiry.last_error ? (
-          <>
-            {" "}
-            · last error <b>{inquiry.last_error}</b>
-          </>
-        ) : null}
-      </p>
-    </div>
+            <span className="muted">{at ? note : "Waiting"}</span>
+          </div>
+          <span className="step-time">
+            {at ? clockSeconds(at) : ""}
+            {i > 0 && at ? <small>{after(inquiry.created, at)}</small> : null}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
