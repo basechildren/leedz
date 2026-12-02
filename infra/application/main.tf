@@ -160,6 +160,10 @@ resource "google_pubsub_topic_iam_member" "publish" {
   role     = "roles/pubsub.publisher"
   member   = "serviceAccount:${google_service_account.app[each.key].email}"
 }
+moved {
+  from = google_pubsub_topic_iam_member.publish
+  to   = google_pubsub_topic_iam_member.publish["api"]
+}
 resource "google_secret_manager_secret_iam_member" "twilio" {
   for_each  = local.voice ? toset(["worker", "voice"]) : toset([])
   secret_id = var.twilio_secret
