@@ -334,3 +334,27 @@ def test_every_view_scrolls_to_its_end_in_a_short_window():
         assert last_row and last_row["y"] + last_row["height"] <= 600
         assert replay and replay["y"] + replay["height"] <= 600
         browser.close()
+
+
+def test_load_panel_runs_a_tagged_batch_and_reports_metrics():
+    """Start a 10-inquiry run from the console; the run finishes and stays out of the inbox."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(API)
+        page.get_by_role("button", name="Load test", exact=True).click()
+        page.get_by_role("button", name="Start").click()
+        run_id = page.locator(".run-line .mono").inner_text()
+        page.get_by_role("button", name="Start").wait_for(timeout=60_000)
+        browser.close()
+
+    until(lambda: call(f"/api/load/{run_id}")[1]["completed"] == 10)
+    _, metrics = call(f"/api/load/{run_id}")
+    assert metrics["failed"] == 0 and metrics["e2e_ms"]["p50"] > 0
+    assert {s["name"] for s in metrics["stages"] if s["n"]} >= {"publish", "queue", "processing"}
+    _, hidden = call("/api/inquiries?hide_load=true")
+    assert not [r for r in hidden if r["input"].get("load_run") == run_id]
+    _, shown = call("/api/inquiries?hide_load=false&limit=200")
+    assert len([r for r in shown if r["input"].get("load_run") == run_id]) == 10

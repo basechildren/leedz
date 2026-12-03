@@ -98,3 +98,19 @@ export type StatusReport = {
   groups: { name: string; services: ServiceStatus[] }[];
   incidents: Incident[];
 };
+
+export type Percentiles = { n: number; p50?: number; p95?: number; p99?: number; max?: number };
+export type LoadMetrics = {
+  run: string;
+  accepted: number;
+  completed: number;
+  failed: number;
+  escalated: number;
+  in_flight: number;
+  retried: number;
+  elapsed_s: number;
+  throughput_per_s: number;
+  e2e_ms: Percentiles | null;
+  stages: (Percentiles & { name: string })[];
+  series: { t: number; ms: number }[];
+};

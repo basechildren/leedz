@@ -97,6 +97,12 @@ it to observe a lost publish, an interrupted worker, an uncertain email send, a 
 outage. `make bench` changes the worker count and writes [local workload results](docs/evidence/local-load.md).
 Use a fresh demo stack after these experiments.
 
+The console's **Load test** page runs 10 to 200 tagged inquiries from the browser (or through the
+Gmail inbox when it is set up) and shows live throughput, end-to-end p50/p95/p99, a latency line
+and the time spent in each stage ([mid-run](docs/evidence/screens/load-test-mid-run.png),
+[finished](docs/evidence/screens/load-test-done.png)). Load inquiries always use the deterministic
+extractor and captured email, and the inbox hides them unless you untick **Hide load test**.
+
 ## Deploy to Google Cloud
 
 The [Terraform deployment guide](infra/README.md) covers authentication, building the image,

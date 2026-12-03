@@ -53,6 +53,7 @@ def metrics(run_id: str, rows: list[dict], now: float | None = None) -> dict:
     """Counts, throughput, end-to-end and per-stage latency (ms) for one run's inquiries.
 
     Stages, from the inquiry's own timestamps:
+      intake      email arrived in Gmail -> push (or poll) noticed it (Gmail runs only)
       publish     created -> dispatched (API stored it, Pub/Sub accepted the message)
       queue       dispatched (or created, locally) -> claimed by a worker
       processing  claimed -> first email started (retrieval, extraction, answer)
@@ -70,6 +71,10 @@ def metrics(run_id: str, rows: list[dict], now: float | None = None) -> dict:
         return [(b(r) - a(r)) * 1000 for r in done if a(r) and b(r) and b(r) >= a(r)]
 
     stages = {
+        "intake": stage(
+            lambda r: (r.get("intake") or {}).get("received"),
+            lambda r: (r.get("intake") or {}).get("noticed"),
+        ),
         "publish": stage(lambda r: r["created"], lambda r: r.get("dispatched")),
         "queue": stage(lambda r: r.get("dispatched") or r["created"], lambda r: r.get("claimed")),
         "processing": stage(lambda r: r.get("claimed"), delivery_start),

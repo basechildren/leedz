@@ -4,7 +4,8 @@
 # Usage: infra/verify-cloud.sh [--with-gemini] [--with-gmail] [--with-voice] [--with-email] [--no-smoke]
 #   PROJECT, REGION and PROJECT_NUMBER come from the environment (defaults: the course project).
 #
-# Everything is read-only except one smoke inquiry, which is stored in Firestore like any other.
+# Everything is read-only except one smoke inquiry and a 5-inquiry load run (tagged, free: the
+# deterministic extractor and captured email), stored in Firestore like any other inquiry.
 # The smoke inquiry is skipped when it would cost money or send mail:
 #   - the worker uses Gemini      -> pass --with-gemini to run it anyway
 #   - DELIVERY_MODE is not capture -> pass --with-email to run it anyway
@@ -332,6 +333,44 @@ else
     check "the replay started no new work (generation and completion unchanged)" "a replay must not republish" \
       test "$(jq -c '[.generation, .completed, .state]' <<<"$AFTER")" = "$(jq -c '[.generation, .completed, .state]' <<<"$ROW")"
   fi
+fi
+
+# --- 10b. load test panel ---------------------------------------------------------------------
+# A small tagged run, as the console's Load test page sends it. Load inquiries always use the
+# deterministic extractor and only capture their email, so this costs no model calls and sends no
+# mail, but only on an image that has the load test (older workers would treat them as normal).
+section "Load test"
+CONFIG=$(api "$API_URL/api/config" || echo '{}')
+if ! jq -e '.load.max' <<<"$CONFIG" >/dev/null 2>&1; then
+  fail "GET /api/config has no load settings: the api runs an image from before the load test" "redeploy api and worker with the current image (Updating to a new image)"
+elif [ "$SMOKE" = 0 ]; then
+  pass "load test enabled (up to $(jq -r .load.max <<<"$CONFIG") inquiries a run)"
+  warn "load run skipped (--no-smoke)"
+elif [ "$API_IMAGE" != "$WORKER_IMAGE" ]; then
+  pass "load test enabled (up to $(jq -r .load.max <<<"$CONFIG") inquiries a run)"
+  warn "load run skipped: api and worker run different images" "deploy both with the same \$IMAGE"
+else
+  pass "load test enabled (up to $(jq -r .load.max <<<"$CONFIG") inquiries a run)"
+  RUN="v$(date +%s)"
+  for n in 0 1 2 3 4; do
+    api -X POST "$API_URL/api/inquiries" -H 'Content-Type: application/json' -H "Idempotency-Key: load-$RUN-$n" \
+      -d "{\"property_id\":\"maple-flats\",\"reply_to\":\"load-$RUN-$n@example.test\",\"message\":\"How much is parking?\",\"load_run\":\"$RUN\"}" >/dev/null || true
+  done
+  START=$(date +%s) LOAD='{}'
+  while [ $(($(date +%s) - START)) -lt 60 ]; do
+    LOAD=$(api "$API_URL/api/load/$RUN" || echo '{}')
+    [ "$(jq -r '.completed // 0' <<<"$LOAD" 2>/dev/null)" = 5 ] && break
+    sleep 2
+  done
+  if [ "$(jq -r '.completed // 0' <<<"$LOAD" 2>/dev/null)" = 5 ]; then
+    pass "load run $RUN: 5/5 completed, $(jq -r '"p50 \(.e2e_ms.p50 | floor) ms, p95 \(.e2e_ms.p95 | floor) ms"' <<<"$LOAD")"
+  else
+    fail "load run $RUN: $(jq -r '.completed // 0' <<<"$LOAD" 2>/dev/null)/5 completed after 60s" "gcloud run services logs read leadpulse-worker --region $REGION"
+  fi
+  INBOX=$(api "$API_URL/api/inquiries?hide_load=true" || echo null)
+  # shellcheck disable=SC2016 # $r is a jq variable
+  check "load inquiries are hidden from the inbox by default" "redeploy the api with the current image" \
+    jq -e --arg r "$RUN" 'all(.[]; .input.load_run != $r)' <<<"$INBOX"
 fi
 
 # --- 11. dead letters -------------------------------------------------------------------------

@@ -10,6 +10,10 @@ export function InquiryList({
   filter,
   onFilter,
   onSelect,
+  hideLoad,
+  onHideLoad,
+  onSync,
+  syncing,
 }: {
   rows: Inquiry[];
   loading: boolean;
@@ -18,6 +22,10 @@ export function InquiryList({
   filter: string;
   onFilter: (value: string) => void;
   onSelect: (id: string) => void;
+  hideLoad: boolean;
+  onHideLoad: (value: boolean) => void;
+  onSync?: () => void;
+  syncing: boolean;
 }) {
   const visible = rows.filter((r) => filter === "all" || r.state === filter);
   return (
@@ -26,6 +34,15 @@ export function InquiryList({
         <span className="muted">
           {visible.length} {visible.length === 1 ? "inquiry" : "inquiries"}
         </span>
+        <label className="toggle">
+          <input type="checkbox" checked={hideLoad} onChange={(e) => onHideLoad(e.target.checked)} />
+          Hide load test
+        </label>
+        {onSync && (
+          <button className="button text" onClick={onSync} disabled={syncing} title="Read new Gmail messages now">
+            {syncing ? "Syncing…" : "Sync inbox"}
+          </button>
+        )}
         <select aria-label="Filter by state" value={filter} onChange={(e) => onFilter(e.target.value)}>
           <option value="all">All</option>
           {Object.entries(states).map(([k, v]) => (

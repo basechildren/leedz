@@ -872,6 +872,15 @@ What you will see:
   delivery, Redis and voice appear in grey as **Not configured** unless you set them up; grey is
   never an outage. The checks run when the page loads after a pause, so the first view takes up
   to 2 seconds.
+- **Load test:** sends 10, 50, 100 or 200 inquiries from your browser (8 at a time, each with
+  its own `Idempotency-Key`) or, with Gmail set up, imports them into the inbox and lets the push
+  pick them up. Every inquiry carries the run id, and the worker always handles a load inquiry
+  with the deterministic extractor and captured email, so a run costs no Gemini calls and sends
+  no mail. The page polls `GET /api/load/<run>` every 1.5 seconds and shows completed, in flight,
+  failed, throughput, end-to-end p50/p95/p99, a latency-over-time line, the p50/p95 of each stage
+  (accept → queued, queue wait, processing, delivery, and email → push for Gmail runs) and each
+  service's latest check time. A run of 200 creates 200 Firestore documents and 200 worker
+  requests; at Cloud Run and Firestore list prices that is well under a cent.
 - **Documents:** the three lease packets, read from the bucket under `HANDBOOK_PREFIX`.
 
 ## Updating to a new image
@@ -886,6 +895,12 @@ gcloud run services update leadpulse-worker --region=$REGION --image="$IMAGE"
 
 Add `leadpulse-voice` if it exists. `infra/verify-cloud.sh` then reports
 "running image is the one built from HEAD".
+
+The load test page needs no new env vars, secrets or IAM: it uses the same `/api/inquiries`
+route, and `GET /api/load/<run>` reads Firestore with one equality filter on `input.load_run`,
+which Firestore's automatic single-field index serves. Update **both** services: an old worker
+does not know the load tag and would run load inquiries through Gemini. Gmail as a load source
+appears only after step 12.
 
 ## 13. Verify everything
 
@@ -903,7 +918,9 @@ whether that digest was built from your checkout's HEAD); every service account 
 from step 5; the nine packet files under `HANDBOOK_PREFIX`; Firestore Native mode; the push
 subscription's endpoint, OIDC account, audience, ack deadline and dead-letter policy; the sweep
 job's target and last result; `/health` and `/api/status` through your identity token; the
-dead-letter backlog; and an end-to-end smoke inquiry.
+dead-letter backlog; an end-to-end smoke inquiry; and a five-inquiry load run (tagged, so it
+uses the deterministic extractor and captured email even when the worker is set up for Gemini)
+that checks `/api/load/<run>` reports 5/5 completed and that the inbox hides it by default.
 
 The smoke inquiry posts the Aspen Court cat-and-rent question with a fresh `Idempotency-Key`,
 waits for `ESCALATED`, checks the citation (Aspen Court Residential Lease, p. 3, §14) and that
@@ -917,7 +934,7 @@ it would cost money or send mail:
 | `--with-email` | run it even though `DELIVERY_MODE` is not `capture` (sends two real emails) |
 | `--with-gmail` | also check Gmail push: the topic and Gmail's publisher grant, the push subscription, the secret mount, the sync and watch jobs, the watch expiry and the last push; runs one `/ops/gmail-sync`, which only reads |
 | `--with-voice` | also check the voice service, its `allUsers` invoker, `VOICE_BASE_URL`, the Twilio secret and the worker's Twilio settings; never places a call |
-| `--no-smoke` | skip the smoke inquiry |
+| `--no-smoke` | skip the smoke inquiry and the load run |
 
 `PROJECT`, `REGION` and `PROJECT_NUMBER` default to the course project and can be overridden from
 the environment. The script exits 1 if any check failed; warnings do not fail it.

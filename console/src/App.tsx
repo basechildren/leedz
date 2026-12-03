@@ -3,13 +3,19 @@ import { request } from "./api";
 import { DocumentList } from "./components/DocumentList";
 import { InquiryDetail } from "./components/InquiryDetail";
 import { InquiryList } from "./components/InquiryList";
+import { LoadTestPage } from "./components/LoadTestPage";
 import { NewInquiryDialog } from "./components/NewInquiryDialog";
 import { StatusPage } from "./components/StatusPage";
 import { StatusPill } from "./components/StatusPill";
 import type { Config, Inquiry, Input, StatusReport } from "./types";
 import { usePoll } from "./usePoll";
 
-const views = [["inbox", "Inbox"], ["status", "Status"], ["documents", "Documents"]] as const;
+const views = [
+  ["inbox", "Inbox"],
+  ["status", "Status"],
+  ["load", "Load test"],
+  ["documents", "Documents"],
+] as const;
 type View = (typeof views)[number][0];
 
 function environmentLabel(config: Config | null) {
@@ -26,6 +32,8 @@ function App() {
   const [report, setReport] = useState<StatusReport | null>(null);
   const [selected, setSelected] = useState("");
   const [filter, setFilter] = useState("all");
+  const [hideLoad, setHideLoad] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [composing, setComposing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -39,7 +47,7 @@ function App() {
     try {
       const [c, items] = await Promise.all([
         request<Config>("/api/config"),
-        request<Inquiry[]>("/api/inquiries"),
+        request<Inquiry[]>(hideLoad ? "/api/inquiries?hide_load=true" : "/api/inquiries"),
       ]);
       setConfig(c);
       setRows(items);
@@ -49,8 +57,21 @@ function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hideLoad]);
   usePoll(refresh, 2000);
+
+  async function syncInbox() {
+    setSyncing(true);
+    try {
+      const { accepted } = await request<{ accepted: number }>("/ops/gmail-sync", { method: "POST" });
+      setNotice(accepted ? `${accepted} new email${accepted === 1 ? "" : "s"} picked up.` : "No new email.");
+      await refresh();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSyncing(false);
+    }
+  }
   usePoll(async () => {
     try {
       setReport(await request<StatusReport>("/api/status"));
@@ -136,6 +157,10 @@ function App() {
             filter={filter}
             onFilter={setFilter}
             onSelect={setSelected}
+            hideLoad={hideLoad}
+            onHideLoad={setHideLoad}
+            onSync={config?.gmail ? () => void syncInbox() : undefined}
+            syncing={syncing}
           />
           <InquiryDetail
             inquiry={current}
@@ -148,6 +173,8 @@ function App() {
         <main className="page">
           {view === "status" ? (
             <StatusPage report={report} environment={environmentLabel(config)} />
+          ) : view === "load" ? (
+            <LoadTestPage config={config} report={report} />
           ) : (
             <DocumentList properties={properties} />
           )}

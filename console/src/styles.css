@@ -673,3 +673,138 @@ dialog form {
     transition: none !important;
   }
 }
+
+/* Load test */
+.content.wide {
+  max-width: 880px;
+}
+.lede {
+  margin: 4px 0 24px;
+}
+.load-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+.load-controls label {
+  display: grid;
+  gap: 4px;
+}
+.choice {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice legend {
+  padding: 0 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.choice label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+}
+.run-line {
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 24px;
+  border: 1px solid var(--line);
+  background: var(--line);
+}
+.stats div {
+  padding: 12px;
+  background: var(--surface);
+}
+.stats dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.stats dd {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 500;
+}
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 8px 0 24px;
+}
+.empty-chart {
+  padding: 48px 0;
+  text-align: center;
+  border: 1px dashed var(--line);
+}
+.chart .axis {
+  stroke: var(--line);
+}
+.chart .axis-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.chart .series {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+table.stages {
+  width: 100%;
+  margin-bottom: 24px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+table.stages th,
+table.stages td {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+table.stages th:first-child,
+table.stages td:first-child {
+  text-align: left;
+}
+table.stages th {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.service-ms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.service-ms li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (max-width: 720px) {
+  .stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
