@@ -90,7 +90,8 @@ def test_post_commit_publish_failure_and_redelivery(workflow, monkeypatch):
     cfg = settings(profile="gcp")
     cloud = Workflow(cfg, workflow.store)
     publisher = Mock()
-    monkeypatch.setattr(cloud, "publisher", publisher)
+    # Fill the cached_property directly: setattr would read it first and build a real client.
+    monkeypatch.setitem(vars(cloud), "publisher", publisher)
     publisher.publish.return_value.result.side_effect = TimeoutError
     row = cloud.accept(sample())
     key = row["id"]
