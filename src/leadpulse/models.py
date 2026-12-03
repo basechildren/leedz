@@ -88,3 +88,10 @@ class FollowUpRequest(BaseModel):
 
     follow_up_id: str = Field(min_length=6, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     answers: list[FollowUpAnswer] = Field(min_length=1, max_length=50)
+
+
+class DetailSuggestionRequest(BaseModel):
+    """An open question and the manager's answer to it, for a property-details suggestion."""
+
+    question: str = Field(min_length=2, max_length=500)
+    answer: str = Field(min_length=1, max_length=2000)

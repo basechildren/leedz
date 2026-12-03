@@ -573,6 +573,19 @@ gcloud run services logs read leadpulse-worker --region=$REGION --limit=20
 
 To turn it off: `--update-env-vars=LLM_BACKEND=fake`.
 
+The worker also uses the model to tidy the open questions the manager sees (one call per
+escalated inquiry, 10 s timeout, rule fallback). The console's two manager helpers, "Re-check
+questions" and the property-details suggestion under a typed answer, run on the **API**. With
+the API on `LLM_BACKEND=fake` (the default) they use the rules and cost nothing. To let them use
+Gemini too (one call per re-check or per paused answer):
+
+```bash
+gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$API_SA \
+  --role=roles/aiplatform.user --condition=None
+gcloud run services update leadpulse-api --region=$REGION \
+  --update-env-vars=LLM_BACKEND=gemini,GEMINI_MODEL=gemini-3.1-flash-lite
+```
+
 ## 11. Optional: voice callbacks over Twilio
 
 **What:** a third Cloud Run service running the same image with `ROLE=voice`. **Used for:** when

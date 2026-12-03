@@ -160,11 +160,20 @@ def is_question(phrase: str) -> bool:
     return "?" in phrase or QUESTION_START.search(phrase.strip()) is not None
 
 
+# Words that name the place rather than ask about it. A property-details section answers "Are
+# there any other tenants on the property?" without saying "property"; a lease clause still
+# has to contain every word.
+PLACE_WORDS = frozenset(
+    tokenize("property place unit apartment house home building premises other there any")
+)
+
+
 def covers(question: str, hit: dict, vocabulary: frozenset[str]) -> bool:
     """True when every handbook word in the question appears in this one chunk."""
     chunk_words = set(tokenize(hit["section"] + " " + hit["text"]))
     words = tokenize(normalize_question(question))
-    return all(t in chunk_words for t in words if t in vocabulary)
+    ignored = PLACE_WORDS if hit.get("source") == "profile" else frozenset()
+    return all(t in chunk_words for t in words if t in vocabulary and t not in ignored)
 
 
 def citation(question: str, hit: dict) -> dict:
@@ -391,6 +400,12 @@ def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook, profile: Profile | 
         open_items.append(
             {"question": question, "asked": source, "kind": why, "reason": REASONS[why]}
         )
+    # Each question the manager will read is one complete question: fragments merged and
+    # wording tidied (review.questions: Gemini when configured, else deterministic rules).
+    from leadpulse import review as tidy_up
+
+    open_items = tidy_up.questions(inquiry.message, open_items, cfg)
+    review = [o["question"] for o in open_items]
     if not answers and not review:
         review.append("No supported policy question identified.")
     result = {"fields": facts, "answers": answers, "review": review, "open": open_items}

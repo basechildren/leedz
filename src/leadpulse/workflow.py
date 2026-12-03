@@ -409,6 +409,60 @@ class Workflow:
             return analyze(inquiry, cfg or self.cfg, self.book)
         return analyze(inquiry, cfg or self.cfg, self.book, self.profile(inquiry.property_id))
 
+    def recheck_questions(self, key: str) -> dict:
+        """Tidy the stored open questions of a processed inquiry (fragments merged, wording
+        made whole) without running it again or sending any email. Answered questions keep
+        their wording. Running it twice changes nothing the second time."""
+        from leadpulse import review
+        from leadpulse.delivery import open_questions
+
+        record = self.store.get(key)
+        if not record:
+            raise NotFound(key)
+        if record["state"] not in TERMINAL or not record.get("result"):
+            raise Conflict("The inquiry is still being processed")
+        load = bool(record["input"].get("load_run"))
+        cfg = self.cfg.model_copy(update={"llm_backend": "fake"}) if load else self.cfg
+        result = record["result"]
+        resolved = {r["question"] for r in (result.get("resolved") or [])}
+        items = open_questions(result)
+        done = [o for o in items if o["question"] in resolved]
+        todo = [o for o in items if o["question"] not in resolved]
+        tidied = review.questions(record["input"]["message"], todo, cfg) if todo else []
+        new_open = [*done, *tidied]
+        if new_open == result.get("open"):
+            return record
+
+        def change(old):
+            if not old or old.get("result") is None or old["state"] not in TERMINAL:
+                raise Conflict("The inquiry is still being processed")
+            if old["result"].get("resolved") != result.get("resolved"):
+                raise Conflict("A follow-up was sent meanwhile; try again")
+            questions = [o["question"] for o in new_open]
+            return {
+                **old,
+                "result": {
+                    **old["result"],
+                    "open": new_open,
+                    "review": questions,
+                    "rechecked": time.time(),
+                },
+            }
+
+        updated = self.store.mutate(key, change)
+        assert updated is not None
+        return updated
+
+    def suggest_detail(self, prop: Property, question: str, answer: str) -> dict:
+        """Where the manager's answer could go in the property details. Saves nothing."""
+        from leadpulse import suggest
+
+        profile, _ = self.profile_draft(prop)
+        return {
+            **suggest.suggest(self.cfg, profile, question, answer),
+            "revision": profile.revision,
+        }
+
     def follow_up(self, key: str, follow_up_id: str, replies: list[dict]) -> dict:
         """Send the prospect the manager's answers to open questions, once per follow_up_id.
 

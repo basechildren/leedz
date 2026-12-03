@@ -27,6 +27,7 @@ from leadpulse.inbox import Inbox
 from leadpulse.models import (
     EXAMPLE,
     PROPERTIES,
+    DetailSuggestionRequest,
     FollowUpRequest,
     Inquiry,
     InquiryRequest,
@@ -366,6 +367,24 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             raise HTTPException(404, "Inquiry not found") from exc
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/inquiries/{key}/recheck-questions")
+    def recheck_questions(key: str):
+        """Tidy the inquiry's stored open questions again; sends no email."""
+        try:
+            return svc().recheck_questions(key)
+        except NotFound as exc:
+            raise HTTPException(404, "Inquiry not found") from exc
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/properties/{property_id}/suggest")
+    def suggest_detail(property_id: Property, req: DetailSuggestionRequest):
+        """Propose the property-details field a manager's answer fits. Saves nothing."""
+        try:
+            return svc().suggest_detail(property_id, req.question, req.answer)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 

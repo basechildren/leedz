@@ -63,7 +63,14 @@ are given in `code` so each step can be found quickly.
         lease and details both answer with different amounts     → review (conflict)
     Every question sent to review is also kept in result.open with why: negotiation,
     lease_change, instruction, tour_request, conflict, profile_needed, not_in_documents or
-    partial. The phone agent's search_handbook tool calls the same Workflow.analyze().
+    partial. Before they are stored, review.questions() tidies the open questions so each
+    reads as one complete question: with LLM_BACKEND=gemini the model rewrites and merges
+    fragments using the email as context, and the code rejects any rewrite that leaves an input
+    out, uses one twice, lacks a "?", quotes text the email does not contain, or adds a number
+    or protected characteristic; on a rejection, error or 10 s timeout (and always on the fake
+    backend and load runs) a rule puts each fragment back into its email sentence. Rule-held
+    items (instruction, tenant_privacy) are never rewritten. The phone agent's search_handbook
+    tool calls the same Workflow.analyze().
  8. delivery.messages() builds the prospect reply (greeting, each answer with "per Section N
     (Title) of the <document>, page P", the questions the manager will follow up on, sign-off)
     and the manager summary (contact, fields, answers, numbered open questions with reasons,
@@ -82,6 +89,14 @@ are given in `code` so each step can be found quickly.
       Once every open question is answered, ESCALATED becomes ANSWERED. Answers marked
       "Save to property details" join the Q&A in profile-<property>, where the Properties page
       can edit or delete them (load runs never read the details).
+      While the manager types, POST /api/properties/{id}/suggest {question, answer} proposes
+      where the answer fits: one property-details field with its new text, or a Q&A entry
+      (Gemini when the API runs LLM_BACKEND=gemini, checked in code; otherwise topic rules).
+      Questions or answers about residents' protected characteristics get no proposal. It saves
+      nothing: Apply in the console does the usual profile PUT with the revision it read.
+      POST /api/inquiries/{id}/recheck-questions runs the question review again on a finished
+      inquiry (older ones stored line-wrapped fragments); answered questions keep their wording,
+      a second call changes nothing, and no email is sent.
 12. The Properties page (GET/PUT /api/properties/{id}/profile) edits the details: template
     sections, units, rooms, consented tenant notes, Q&A. The first draft is filled from the
     lease packet. A save carries the revision it started from; a stale one gets 409. Photos
