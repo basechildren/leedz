@@ -168,7 +168,12 @@ def test_only_allowlisted_numbers_are_called(tmp_path, dialed):
     key = workflow.accept(
         Inquiry(property_id="aspen-court", source_id="a", message=EXAMPLE, phone=PHONE)
     )["id"]
-    assert run(workflow, key)["state"] == "ESCALATED" and dialed == []
+    final = run(workflow, key)
+    assert final["state"] == "ESCALATED" and dialed == []
+    assert final["call"]["status"] == "NOT_CALLED"
+    assert final["deliveries"]["prospect"]["subject"].startswith("Your inquiry")
+    summary = final["deliveries"]["manager"]["body"]
+    assert f"Phone call to {PHONE}: NOT_CALLED (number not on VOICE_ALLOWED_NUMBERS)" in summary
 
 
 def test_crash_mid_dial_never_redials(tmp_path, dialed):

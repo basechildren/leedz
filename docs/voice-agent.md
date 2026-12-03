@@ -15,6 +15,7 @@ the full transcript and every flagged question.
  caller audio ◀──────────── leadpulse-voice (WebSocket bridge) ◀──── Gemini Live session
    (Twilio Media Stream, or the browser phone locally)                      │ tools
                                                                             ├ search_handbook → analyze()
+                                                                            ├ record_details, request_tour
                                                                             ├ flag_for_manager
                                                                             └ end_call
  call ends ─▶ transcript + flags saved ─▶ outbox = pending ─▶ worker: recap email + manager summary
@@ -33,8 +34,27 @@ the full transcript and every flagged question.
 - **At most one call.** `PLACING` is stored before dialing; a worker that finds `PLACING` never
   redials and falls back to email. Duplicate Pub/Sub deliveries while `CALLING` do nothing.
   No answer, busy or failed calls fall back to the normal email reply.
-- **Limits.** Calls end after 9 minutes (Twilio's trial caps calls at 10), or 10 s after
-  `end_call` if the goodbye never arrives.
+- **Longer conversations.** `record_details` saves what the caller says about themselves
+  (move-in, budget, occupants, pets, other notes) and `request_tour` records the day and time they
+  prefer; both appear in the manager summary ("Learned on the call", "Tour requested ... to
+  confirm"). The agent asks for missing details with open questions, searches each part of a
+  multi-part question separately, and flags negotiation (rent, discounts, deposit waivers),
+  photos, questions about other tenants and requests for a person without committing to
+  anything. Function calls that arrive together are answered in one batch, so the agent speaks
+  once rather than once per answer; repeated calls (case and punctuation ignored) reuse the first
+  result, and a tool that fails returns an error the agent can recover from instead of dropping
+  the call.
+- **Limits.** `VOICE_MAX_CALL_SECONDS` (default 540, 9 minutes; Twilio's trial caps calls at 10
+  and a Gemini Live connection lasts about 10) ends the call. A minute before that, a system note
+  asks the agent to finish its answer, hand anything open to the manager and say goodbye; it is
+  sent between turns so it never cuts the agent off. A Live `go_away` (the server closing the
+  connection early) triggers the same wrap-up. Context-window compression (a sliding window)
+  keeps a long call from outgrowing the model's context; the email, rules and earlier answers
+  stay in the system instruction. The line also closes 10 s after `end_call` if the goodbye
+  never arrives.
+- **Numbers that are not allowed.** In Twilio mode only `VOICE_ALLOWED_NUMBERS` are dialed. Any
+  other number gets the normal email reply, and the manager summary says
+  `Phone call to +1...: NOT_CALLED (number not on VOICE_ALLOWED_NUMBERS)`.
 
 Audio formats: Gemini Live takes 16 kHz 16-bit mono PCM and returns 24 kHz. The browser phone
 captures at 16 kHz with an AudioWorklet and plays 24 kHz buffers. Twilio Media Streams carry 8 kHz
@@ -75,6 +95,7 @@ inquiry falls back to email.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Twilio account and caller ID |
 | `VOICE_BASE_URL` | Public URL of the voice service (Terraform derives it) |
 | `VOICE_ALLOWED_NUMBERS` | Comma-separated E.164 numbers the agent may call (Twilio mode) |
+| `VOICE_MAX_CALL_SECONDS` | Call length cap, 60 to 570 (default 540); the agent wraps up a minute before |
 
 ## Deploy (real phone calls)
 

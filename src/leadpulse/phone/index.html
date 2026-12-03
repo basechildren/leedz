@@ -137,6 +137,7 @@ function onEvent(ev) {
   else if (ev.type === "caller") stream("you", ev.text);
   else if (ev.type === "interrupt") { for (const s of live?.sources ?? []) s.stop(); if (live) live.playAt = 0; }
   else if (ev.type === "connected") bubble("system", `Connected to ${ev.model}. Speak when you hear the agent.`);
+  else if (ev.type === "wrap_up") bubble("system", "About a minute left: the agent was asked to wrap up.");
   else if (ev.type === "error") bubble("system", "Error: " + ev.message);
   else if (ev.type === "tool") {
     if (live) live.speaker = null;
@@ -144,7 +145,10 @@ function onEvent(ev) {
     const text = ev.name === "search_handbook"
       ? (ev.found ? `Handbook search ${q} → ${ev.answers.map((a) => `${a.document}, p. ${a.page}`).join("; ")}`
                   : `Handbook search ${q} → not covered, flagged for manager`)
-      : ev.name === "flag_for_manager" ? `Flagged for manager: ${q}` : "Agent ended the call.";
+      : ev.name === "flag_for_manager" ? `Flagged for manager: ${q}`
+      : ev.name === "record_details" ? "Saved: " + Object.entries(ev.args).map(([k, v]) => `${k} ${v}`).join("; ")
+      : ev.name === "request_tour" ? `Tour requested: ${ev.args.proposed_time} (manager confirms)`
+      : "Agent ended the call.";
     bubble("system", text);
   } else if (ev.type === "ended") bubble("system", "Call ended. The worker now sends the recap email and manager summary.");
 }

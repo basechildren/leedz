@@ -413,6 +413,17 @@ class Workflow:
                     "outbox": "done",
                 }
             )
+        if call is None and phone and voice.enabled(self.cfg):
+            # Not on the allowlist (trial accounts reach only verified numbers): reply by email
+            # and tell the manager why nobody called.
+            record["call"] = {
+                "status": "NOT_CALLED",
+                "phone": phone,
+                "reason": "number not on VOICE_ALLOWED_NUMBERS",
+                "turns": [],
+            }
+            save({"call": record["call"]})
+            return None
         if call and call["status"] == "PLACING":
             record["call"] = {
                 **call,

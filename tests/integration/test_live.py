@@ -57,27 +57,41 @@ def tool(name, **args):
 class FakeSession:
     """Plays a fixed script of server messages, one turn per receive() call."""
 
-    def __init__(self, turns):
+    def __init__(self, turns, on_note=None):
         self.turns = turns
         self.tool_responses = []
         self.audio_in = 0
+        self.notes = []
+        self.on_note = on_note
+        self.waiting = 0  # function calls sent but not yet answered
+        self.batches = []
 
-    async def send_client_content(self, **kw):
-        pass
+    async def send_client_content(self, turns, **kw):
+        text = turns.parts[0].text
+        self.notes.append(text)
+        if self.on_note:
+            self.on_note(text, self.turns)
 
     async def send_realtime_input(self, audio):
         self.audio_in += len(audio.data)
 
     async def send_tool_response(self, function_responses):
         self.tool_responses.extend(function_responses)
+        self.batches.append([r.name for r in function_responses])
+        self.waiting -= len(function_responses)
 
     async def close(self):
         pass
 
     async def receive(self):
-        if not self.turns:
-            await asyncio.sleep(3600)
+        while not self.turns or self.waiting:  # like Gemini, wait for tool answers
+            await asyncio.sleep(0.01)
         for message in self.turns.pop(0):
+            if getattr(message, "delay", None):
+                await asyncio.sleep(message.delay)
+                continue
+            if message.tool_call:
+                self.waiting += len(message.tool_call.function_calls)
             yield message
 
 
@@ -110,7 +124,7 @@ def fake_live(monkeypatch):
     class Connect:
         def __init__(self, model, config):
             holder["config"] = config
-            holder["session"] = FakeSession(holder["turns"])
+            holder["session"] = FakeSession(holder["turns"], holder.get("on_note"))
 
         async def __aenter__(self):
             return holder["session"]
@@ -155,6 +169,8 @@ def test_live_call_uses_handbook_and_flags(tmp_path, fake_live):
 
     session = fake_live["session"]
     replies = {r.name + str(i): r.response for i, r in enumerate(session.tool_responses)}
+    # Calls that arrive together are answered together, so the model replies once.
+    assert session.batches[0] == ["search_handbook", "search_handbook", "flag_for_manager"]
     assert replies["search_handbook0"]["found"] is True
     assert replies["search_handbook0"]["answers"][0]["page"] == 3
     assert replies["search_handbook1"]["found"] is False  # rent exceptions are never answered
@@ -173,6 +189,107 @@ def test_live_call_uses_handbook_and_flags(tmp_path, fake_live):
     # The caller's own rent request is flagged by code even though the model searched instead.
     assert ". Can you lower the rent? (asked on the call)\n" in needs
     assert final["deliveries"]["prospect"]["subject"].startswith("Recap of our call")
+
+
+VRAJ = """To whom it may concern,
+
+I saw this rental property online and wanted to get more information about it. Are there any
+other tenants on the property? Would you be able to schedule a tour of the property and send over
+any recent pictures of the available rooms? What is covered in the rent and what is the total
+price?
+
+Thank you,
+Vraj
+Feel free to just call me at 510-579-9479."""
+
+
+def test_deep_call_gathers_details_tour_and_negotiation(tmp_path, fake_live):
+    workflow = Workflow(settings(tmp_path))
+    key = parked(workflow, VRAJ)
+    record = workflow.store.get(key)
+    assert record is not None
+    found = Inquiry(property_id="aspen-court", source_id="v", message=VRAJ).phone
+    assert found == "+15105799479"  # the number in the sign-off is the one called back
+    prompt = live.instructions(record)
+    assert "Vraj" in prompt and "move-in date, budget, number of occupants, pets" in prompt
+
+    fake_live["turns"] = [
+        [audio("Hi Vraj, I'm an AI assistant for Aspen Court."), content(turn_complete=True)],
+        [
+            content(input_transcription=ns(text="I'd move in March 1 with my partner and a dog.")),
+            tool("record_details", move_in="March 1", occupants="2 adults", pets="one dog"),
+            tool("record_details", budget="$1,800"),
+            tool("record_details"),  # nothing learned: rejected, not stored
+        ],
+        [
+            content(input_transcription=ns(text="Can you waive the deposit if I sign today?")),
+            tool("flag_for_manager", question="Waive the deposit for signing today"),
+            tool("request_tour", proposed_time="Saturday 11 am", notes="or Sunday afternoon"),
+            tool("request_tour", proposed_time=""),
+            tool("search_handbook", question="Can I bring my dog?"),
+        ],
+        [audio("I've passed that to the manager."), content(turn_complete=True)],
+        [tool("end_call")],
+        [audio("Goodbye!"), content(turn_complete=True)],
+    ]
+
+    def broken(*args):
+        raise RuntimeError("index offline")
+
+    transport = FakeTransport()
+    original = live.handbook_answer
+    live.handbook_answer = broken  # a failing tool must not drop the call
+    try:
+        asyncio.run(live.Call(workflow.cfg, workflow, key, transport).run())
+    finally:
+        live.handbook_answer = original
+
+    replies = [r.response for r in fake_live["session"].tool_responses]
+    assert replies[2] == {"error": "pass at least one field"}
+    assert "error" in replies[5] and replies[6]["error"] == "RuntimeError"
+    config = fake_live["config"]
+    assert config.context_window_compression.sliding_window is not None
+
+    final = workflow.process(key)
+    assert final is not None and final["state"] == "ESCALATED"
+    call = final["call"]
+    assert call["details"] == {
+        "move_in": "March 1",
+        "occupants": "2 adults",
+        "pets": "one dog",
+        "budget": "$1,800",
+    }
+    assert call["tour"]["proposed_time"] == "Saturday 11 am"
+    summary = final["deliveries"]["manager"]["body"]
+    assert "Learned on the call: Move-in: March 1; Occupants: 2 adults; Pets: one dog" in summary
+    assert "Tour requested: Saturday 11 am (or Sunday afternoon), to confirm" in summary
+    needs = summary.split("Needs your answer", 1)[1]
+    assert ". Tour requested for Saturday 11 am; confirm the time" in needs
+    assert ". Waive the deposit for signing today\n" in needs
+    # The caller's own words are flagged too, in code.
+    assert ". Can you waive the deposit if I sign today? (asked on the call)\n" in needs
+
+
+def test_long_call_is_told_to_wrap_up(tmp_path, fake_live):
+    workflow = Workflow(settings(tmp_path, voice_max_call_seconds=60))
+    key = parked(workflow)
+
+    def on_note(text, turns):
+        if text.startswith("(System note"):
+            turns += [[tool("end_call")], [audio("Goodbye!"), content(turn_complete=True)]]
+
+    fake_live["on_note"] = on_note
+    fake_live["turns"] = [
+        [audio("Hi, I'm an AI assistant."), content(turn_complete=True)],
+        # the note waits for the agent to finish this answer
+        [ns(delay=1.0), audio("Parking is $75 a month, per page 3."), content(turn_complete=True)],
+    ]
+    transport = FakeTransport()
+    asyncio.run(asyncio.wait_for(live.Call(workflow.cfg, workflow, key, transport).run(), 10))
+    assert fake_live["session"].notes[-1] == live.WRAP_UP
+    assert {"type": "wrap_up"} in transport.events
+    row = workflow.store.get(key)
+    assert row is not None and row["call"]["status"] == "COMPLETED"
 
 
 def test_caller_hangup_ends_call(tmp_path, fake_live):
@@ -195,7 +312,11 @@ def test_browser_stream_route(tmp_path, fake_live):
     cfg = settings(tmp_path, role="voice")
     workflow = Workflow(cfg)
     key = parked(workflow)
-    fake_live["turns"] = [[audio("Hi there."), content(turn_complete=True)], [tool("end_call")]]
+    fake_live["turns"] = [
+        [audio("Hi there."), content(turn_complete=True)],
+        [tool("end_call")],
+        [audio("Bye."), content(turn_complete=True)],
+    ]
     with TestClient(create_app(cfg, workflow)) as client:
         assert client.get("/sim/calls").json()[0]["engine"] == "live"
         with client.websocket_connect(f"/sim/stream/{key}") as ws:

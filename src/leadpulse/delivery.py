@@ -55,6 +55,15 @@ def cited(answer: dict) -> str:
     return f"{answer['quote']} ({source})"
 
 
+LABELS = {
+    "move_in": "Move-in",
+    "budget": "Budget",
+    "occupants": "Occupants",
+    "pets": "Pets",
+    "notes": "Notes",
+}
+
+
 def call_lines(call: dict) -> tuple[list[str], list[dict], list[str]]:
     """Transcript, answers given and questions flagged during a phone call."""
     transcript, answered, flagged = [], [], []
@@ -199,7 +208,19 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
             "",
         ]
     if call:
-        lines += [f"Phone call to {call.get('phone')}: {call.get('status')}", *transcript, ""]
+        reason = f" ({call['reason']})" if call.get("reason") else ""
+        lines.append(f"Phone call to {call.get('phone')}: {call.get('status')}{reason}")
+        details = call.get("details") or {}
+        if details:
+            lines.append(
+                "Learned on the call: "
+                + "; ".join(f"{LABELS.get(k, k)}: {v}" for k, v in details.items())
+            )
+        if call.get("tour"):
+            tour = call["tour"]
+            notes = f" ({tour['notes']})" if tour.get("notes") else ""
+            lines.append(f"Tour requested: {tour['proposed_time']}{notes}, to confirm")
+        lines += [*transcript, ""]
     lines += ["Original message", *[f"> {line}" for line in data["message"].splitlines()]]
     return "\n".join(lines)
 

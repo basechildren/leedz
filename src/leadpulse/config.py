@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     voice_project: str = ""  # Vertex AI project for Gemini Live; defaults to GOOGLE_CLOUD_PROJECT
     voice_name: str = ""
     voice_ring_seconds: float = Field(default=60, gt=0)
+    # Twilio's trial caps calls at 10 minutes, and a Gemini Live connection lasts about 10.
+    voice_max_call_seconds: float = Field(default=540, ge=60, le=570)
     voice_allowed_numbers: str = ""
     git_sha: str = "dev"
     # Load test worker counts (scaling.py). Cloud: the worker's Cloud Run service and region.
