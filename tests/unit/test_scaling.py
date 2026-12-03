@@ -44,6 +44,10 @@ class FakeCloudRun:
             "reconciling": False,
         }
         self.allowed = allowed
+        self.refusal = (
+            403,
+            "Permission 'run.services.update' denied on resource 'leadpulse-worker'",
+        )
         self.patches: list[dict] = []
 
     def get(self, url, timeout=None):
@@ -51,7 +55,8 @@ class FakeCloudRun:
 
     def patch(self, url, params=None, data=None, headers=None, timeout=None):
         if not self.allowed:
-            return Response(403, {"error": {"message": "Permission denied"}})
+            code, message = self.refusal
+            return Response(code, {"error": {"code": code, "message": message}})
         body = json.loads(data or "{}")
         self.patches.append(body)
         self.service = {**body, "etag": "e" + str(len(self.patches) + 1)}
@@ -99,15 +104,31 @@ def test_pin_and_restore_on_cloud_run_change_only_the_scaling(tmp_path, cloud):
     assert not store.meta(scaling.OVERRIDE) and scaling.restore(cfg, store) is None
 
 
-def test_missing_permission_is_a_clear_403(tmp_path, cloud):
+def test_a_refusal_shows_googles_reason_and_the_matching_fix(tmp_path, cloud):
     cloud.allowed = False
     cfg = settings(tmp_path)
     client = TestClient(create_app(cfg, Workflow(cfg)))
     answer = client.post("/api/load/workers", json={"workers": 2})
     assert answer.status_code == 403
+    assert "Permission 'run.services.update' denied" in answer.json()["detail"]
     assert "roles/run.developer" in answer.json()["detail"]
-    assert "iam.serviceAccountUser" in answer.json()["detail"]
+
+    # What leadpulse-cu answered: updating a service also needs read access to its image.
+    cloud.refusal = (
+        403,
+        "Permission 'artifactregistry.repositories.downloadArtifacts' denied on resource "
+        "'//artifactregistry.googleapis.com/projects/p/locations/us-central1/repositories/leadpulse'"
+        " (or it may not exist).",
+    )
+    detail = client.post("/api/load/workers", json={"workers": 2}).json()["detail"]
+    assert "artifactregistry.repositories.downloadArtifacts" in detail
+    assert "roles/artifactregistry.reader" in detail and "run.developer" not in detail
+
+    cloud.refusal = (409, "etag mismatch")  # someone changed the service meanwhile
+    conflict = client.post("/api/load/workers", json={"workers": 2})
+    assert conflict.status_code == 409 and "etag mismatch" in conflict.json()["detail"]
     assert client.post("/api/load/workers", json={"workers": 3}).status_code == 400
+    assert cloud.patches == [] and not Workflow(cfg).store.meta(scaling.OVERRIDE)
 
 
 def test_a_forgotten_pin_is_restored_by_the_sweep(tmp_path, cloud):

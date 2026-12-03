@@ -17,6 +17,7 @@ so min instances cannot stay billed by accident.
 """
 
 import json
+import logging
 import os
 import socket
 import time
@@ -24,6 +25,8 @@ import urllib.error
 import urllib.request
 
 from leadpulse.config import Settings
+
+log = logging.getLogger("uvicorn.error")
 
 OVERRIDE = "worker-override"
 OVERRIDE_TTL = 15 * 60
@@ -66,25 +69,53 @@ def _service_url(cfg: Settings) -> str:
     )
 
 
-def _grant_hint(cfg: Settings) -> str:
-    return (
-        f"The API's service account may not change {cfg.worker_service}. Grant it "
-        f"roles/run.developer on that service and roles/iam.serviceAccountUser on the worker's "
-        "service account (infra/manual-setup.md, Comparing worker counts)."
+def _google_message(response) -> str:
+    try:
+        return str(response.json().get("error", {}).get("message", ""))
+    except ValueError:
+        return ""
+
+
+def _fix_for(cfg: Settings, message: str) -> str:
+    """What to grant, from the permission Google names in a 403."""
+    if "artifactregistry" in message:
+        return (
+            "Cloud Run checks that whoever updates a service can pull its image: grant the API's "
+            "service account roles/artifactregistry.reader on the image's repository."
+        )
+    if "iam.serviceAccounts.actAs" in message:
+        return "Grant the API's account roles/iam.serviceAccountUser on the worker's account."
+    if "run.services" in message:
+        return f"Grant the API's service account roles/run.developer on {cfg.worker_service}."
+    return "See infra/manual-setup.md, Comparing worker counts, for the grants."
+
+
+def _refused(cfg: Settings, action: str, response) -> ScaleError:
+    """A ScaleError carrying Google's own reason, which is also logged."""
+    message = _google_message(response)
+    log.warning(
+        "cloud run admin api refused to %s %s: %s %s",
+        action, cfg.worker_service, response.status_code, message,
+    )  # fmt: skip
+    if response.status_code == 403:
+        return ScaleError(
+            f"Cloud Run refused to {action} {cfg.worker_service}: {message or 'permission denied'} "
+            f"{_fix_for(cfg, message)}",
+            403,
+        )
+    status = 409 if response.status_code in (409, 412) else 502
+    return ScaleError(
+        f"Cloud Run Admin API answered {response.status_code} to {action} "
+        f"{cfg.worker_service}: {message}"[:500],
+        status,
     )
 
 
 def _cloud_get(cfg: Settings, session=None, timeout: float = 5) -> dict:
     session = session or _session()
     response = session.get(_service_url(cfg), timeout=timeout)
-    if response.status_code == 403:
-        raise ScaleError(
-            f"The API's service account may not read {cfg.worker_service}; grant "
-            "roles/run.viewer or roles/run.developer on it.",
-            403,
-        )
     if response.status_code >= 400:
-        raise ScaleError(f"Cloud Run Admin API answered {response.status_code}")
+        raise _refused(cfg, "read", response)
     return response.json()
 
 
@@ -131,11 +162,8 @@ def _cloud_scale(
         headers={"Content-Type": "application/json"},
         timeout=30,
     )
-    if response.status_code == 403:
-        raise ScaleError(_grant_hint(cfg), 403)
     if response.status_code >= 400:
-        detail = response.json().get("error", {}).get("message", "") if response.content else ""
-        raise ScaleError(f"Cloud Run Admin API answered {response.status_code}: {detail}"[:300])
+        raise _refused(cfg, "update", response)
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         time.sleep(2)
@@ -212,7 +240,7 @@ def pin(cfg: Settings, store, workers: int) -> dict:
         raise ScaleError("This deployment cannot change its worker count", 400)
     before = current(cfg)
     if before.get("error"):
-        raise ScaleError(before["error"], 403 if "may not" in before["error"] else 502)
+        raise ScaleError(before["error"], 403 if "refused" in before["error"] else 502)
     if kind == "cloud run":
         _cloud_scale(cfg, workers, workers)
     else:

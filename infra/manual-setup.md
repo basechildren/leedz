@@ -1108,7 +1108,7 @@ The load test page needs no new env vars, secrets or IAM: it uses the same `/api
 route, and `GET /api/load/<run>` reads Firestore with one equality filter on `input.load_run`,
 which Firestore's automatic single-field index serves. Update **both** services: an old worker
 does not know the load tag and would run load inquiries through Gemini. Gmail as a load source
-appears only after step 12. Choosing a worker count in the console needs two IAM grants (see
+appears only after step 12. Choosing a worker count in the console needs three IAM grants (see
 [Comparing worker counts](#comparing-worker-counts-1-2-4-8)). Without them runs still work and
 record "Workers unknown". `WORKER_SERVICE` (default `leadpulse-worker`) and `REGION` (default
 `us-central1`) name the service to read, and need setting only if yours differ.
@@ -1164,23 +1164,30 @@ The Load test page's **New run** form has a **Workers** choice: *As deployed*, 1
   API reads these from the worker service when a run starts, so Compare runs labels each run
   "2 workers · N=100 · API · 12:20 AM". An autoscaling tier reads as "up to 2 workers".
 
-**IAM it needs.** Grant it to the API's service account, on the worker service only, never the
-whole project:
+**IAM it needs.** Grant three roles to the API's service account. Each is scoped to one
+resource, never the whole project:
 
 ```bash
 gcloud run services add-iam-policy-binding leadpulse-worker --region=$REGION \
   --member=serviceAccount:$API_SA --role=roles/run.developer
 gcloud iam service-accounts add-iam-policy-binding $WORKER_SA \
   --member=serviceAccount:$API_SA --role=roles/iam.serviceAccountUser
+gcloud artifacts repositories add-iam-policy-binding leadpulse --location=$REGION \
+  --member=serviceAccount:$API_SA --role=roles/artifactregistry.reader
 ```
 
 - `run.developer` on that one service lets the API read and update it.
 - `iam.serviceAccountUser` on the worker's account is needed because a new revision runs as
   that account.
+- `artifactregistry.reader` on the `leadpulse` repository is needed because Cloud Run checks
+  that whoever updates a service can pull its image. This holds even when only the scaling
+  changes. Without it the update fails with "Permission
+  'artifactregistry.repositories.downloadArtifacts' denied".
 - To record the worker count without allowing changes, grant only `roles/run.viewer` on
   `leadpulse-worker` instead.
-- Without the grants, runs record "Workers unknown". Choosing a count shows "The API's service
-  account may not change leadpulse-worker…" with these roles.
+- Without the grants, runs record "Workers unknown". Choosing a count shows the reason Cloud Run
+  gave, which names the missing permission, and the role that grants it. The same reason is in
+  the API's logs ("cloud run admin api refused").
 
 What this exposes: anyone who can call the API could redeploy the worker, change its
 env or image, or keep its min instances billed until the next sweep. The API is private, though.
@@ -1192,6 +1199,8 @@ gcloud run services remove-iam-policy-binding leadpulse-worker --region=$REGION 
   --member=serviceAccount:$API_SA --role=roles/run.developer
 gcloud iam service-accounts remove-iam-policy-binding $WORKER_SA \
   --member=serviceAccount:$API_SA --role=roles/iam.serviceAccountUser
+gcloud artifacts repositories remove-iam-policy-binding leadpulse --location=$REGION \
+  --member=serviceAccount:$API_SA --role=roles/artifactregistry.reader
 ```
 
 **Locally**, the console uses the dev-only `scaler` sidecar in `docker-compose.yaml`
