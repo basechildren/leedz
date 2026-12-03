@@ -2,6 +2,8 @@
 
 # LeadPulse
 
+[![CI](https://github.com/basechildren/leedz/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/basechildren/leedz/actions/workflows/ci.yml)
+
 **Event-Driven Inquiry Processing on Google Cloud**
 
 Vraj Patel · Individual project · CSCI 5253 Datacenter Scale Computing, Fall 2026
