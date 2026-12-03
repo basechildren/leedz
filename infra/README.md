@@ -129,7 +129,7 @@ Logs: `gcloud run services logs read leadpulse-worker --region us-central1`.
 actual charges from those requests, Firestore reads, container images and document storage.
 The [recorded cloud run](../docs/evidence/cloud-run.md) identifies the revision used in the demo.
 
-For the optional phone service and its separate access settings, see [voice setup](../docs/voice-agent.md).
+To turn on Talk to an agent (Gemini Live in the console), see [Talk to an agent](../docs/talk-to-an-agent.md).
 
 ## 6. Tear down
 

@@ -12,7 +12,7 @@
 # --with-gmail also checks Gmail push (topic, Gmail's publisher grant, push subscription, secret
 # mount, the sync and watch jobs, the watch expiry) and runs one /ops/gmail-sync, which only reads
 # the inbox (skipped when DELIVERY_MODE=gmail unless --with-email, since new mail would be answered).
-# Nothing here calls Twilio or places a call. Needs gcloud, curl and jq.
+# Nothing here opens a voice session. Needs gcloud, curl and jq.
 # Exit status: 0 when no check failed, 1 otherwise. WARN never fails the run.
 
 set -euo pipefail
@@ -480,48 +480,24 @@ if [ "$WITH_GMAIL" = 1 ]; then
   fi
 fi
 
-# --- 13. optional: voice ----------------------------------------------------------------------
-# Never places a call. A FAIL on VOICE_BASE_URL breaks Twilio's signature check (every webhook
-# gets 403); a missing allUsers binding makes Twilio's webhooks fail before they reach the app.
+# --- 13. optional: Talk to an agent ------------------------------------------------------------
+# Never opens a session. The API runs the Gemini Live agent, so it needs Vertex AI and a request
+# timeout long enough for a session's WebSocket.
 if [ "$WITH_VOICE" = 1 ]; then
-  section "Voice (optional)"
-  VOICE_JSON=$(gc run services describe leadpulse-voice --region "$REGION" --format=json 2>/dev/null || echo '{}')
-  VOICE_URLS=$(urls_of "$VOICE_JSON" 2>/dev/null || true)
-  if [ -z "$(jq -r '.status.url // ""' <<<"$VOICE_JSON")" ]; then
-    fail "leadpulse-voice does not exist" "deploy it (manual-setup.md step 11)"
-  else
-    check "leadpulse-voice is Ready" "gcloud run services describe leadpulse-voice --region $REGION" \
-      jq -e 'any(.status.conditions[]; .type == "Ready" and .status == "True")' <<<"$VOICE_JSON"
-    check_scaling leadpulse-voice "$VOICE_JSON"
-    VPOLICY=$(gc run services get-iam-policy leadpulse-voice --region "$REGION" --format=json)
-    check "leadpulse-voice has an allUsers invoker (Twilio cannot sign in)" \
-      "gcloud run services add-iam-policy-binding leadpulse-voice --region $REGION --member=allUsers --role=roles/run.invoker" \
-      has_binding "$VPOLICY" roles/run.invoker allUsers
-    base=$(env_of "$VOICE_JSON" VOICE_BASE_URL)
-    check "VOICE_BASE_URL ($base) is one of the voice service's URLs" "set VOICE_BASE_URL to the service URL, no trailing slash" is_one_of "$base" "$VOICE_URLS"
-    check "an unsigned webhook is rejected (403)" "the voice service must verify X-Twilio-Signature" \
-      test "$(http_code -X POST "$base/voice/status?id=verify-cloud")" = 403
-    check "VOICE_MODE=twilio on leadpulse-voice" "redeploy with VOICE_MODE=twilio" test "$(env_of "$VOICE_JSON" VOICE_MODE)" = twilio
-    # The call agent answers from the same packets as the email reply.
-    vprefix=$(env_of "$VOICE_JSON" HANDBOOK_PREFIX)
-    check "voice and worker use the same HANDBOOK_PREFIX (${vprefix:-empty})" \
-      "redeploy leadpulse-voice with HANDBOOK_PREFIX=$PREFIX (manual-setup.md, Live phone call)" \
-      test -n "$vprefix" -a "$vprefix" = "$PREFIX"
-  fi
-  check "secret twilio-auth-token exists" "create it (step 11.3)" gc secrets describe twilio-auth-token
-  for var in TWILIO_ACCOUNT_SID TWILIO_FROM_NUMBER TWILIO_AUTH_TOKEN VOICE_ALLOWED_NUMBERS; do
-    check "leadpulse-worker has $var" "redeploy the worker with the voice env (step 11.6)" test -n "$(env_of "$WORKER_JSON" "$var")"
-  done
-  check "worker VOICE_MODE=twilio" "redeploy the worker with VOICE_MODE=twilio" test "$(env_of "$WORKER_JSON" VOICE_MODE)" = twilio
-  check "worker VOICE_BASE_URL matches the voice service" "use the same VOICE_BASE_URL on every service" \
-    is_one_of "$(env_of "$WORKER_JSON" VOICE_BASE_URL)" "${VOICE_URLS:-none}"
-  check "API VOICE_MODE=twilio (the console shows the phone field)" \
-    "gcloud run services update leadpulse-api --region $REGION --update-env-vars=VOICE_MODE=twilio" \
-    test "$(env_of "$API_JSON" VOICE_MODE)" = twilio
-  VOICE_SA="leadpulse-voice@$PROJECT.iam.gserviceaccount.com"
-  check "leadpulse-voice may use Vertex AI (Gemini Live)" \
-    "gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$VOICE_SA --role=roles/aiplatform.user --condition=None" \
-    has_binding "$PROJECT_POLICY" roles/aiplatform.user "serviceAccount:$VOICE_SA"
+  section "Talk to an agent (optional)"
+  check "API VOICE_MODE=browser (the console offers Talk to an agent)" \
+    "gcloud run services update leadpulse-api --region $REGION --update-env-vars=VOICE_MODE=browser" \
+    test "$(env_of "$API_JSON" VOICE_MODE)" = browser
+  check "worker VOICE_MODE=browser (inquiries wait for a session)" \
+    "gcloud run services update leadpulse-worker --region $REGION --update-env-vars=VOICE_MODE=browser" \
+    test "$(env_of "$WORKER_JSON" VOICE_MODE)" = browser
+  timeout=$(jq -r '.spec.template.spec.timeoutSeconds // 0' <<<"$API_JSON")
+  check "API request timeout ${timeout}s holds a 9-minute session (at least 600s)" \
+    "gcloud run services update leadpulse-api --region $REGION --timeout=900" test "$timeout" -ge 600
+  API_SA="leadpulse-api@$PROJECT.iam.gserviceaccount.com"
+  check "leadpulse-api may use Vertex AI (Gemini Live)" \
+    "gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$API_SA --role=roles/aiplatform.user --condition=None" \
+    has_binding "$PROJECT_POLICY" roles/aiplatform.user "serviceAccount:$API_SA"
 fi
 
 # --- summary ----------------------------------------------------------------------------------

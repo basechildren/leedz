@@ -85,7 +85,7 @@ def test_repeated_call_status_callback_publishes_once(workflow, monkeypatch):
             **old,
             "state": "CALLING",
             "outbox": "done",
-            "call": {"status": "DIALING", "started": time.time()},
+            "call": {"status": "RINGING", "started": time.time()},
         },
     )
     published = []

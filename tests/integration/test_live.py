@@ -1,11 +1,10 @@
-"""Gemini Live agent with a scripted fake session (no credits): tools, recording, codecs."""
+"""Talk to an agent: the Gemini Live agent with a scripted fake session (no credits)."""
 
 import asyncio
 import json
 import types as pytypes
 from pathlib import Path
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -19,7 +18,7 @@ PHONE = "+13035550123"
 
 
 def settings(tmp_path: Path, **overrides) -> Settings:
-    values = {"sqlite_path": tmp_path / "db.sqlite", "voice_mode": "simulated", **overrides}
+    values = {"sqlite_path": tmp_path / "db.sqlite", "voice_mode": "browser", **overrides}
     return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
 
 
@@ -345,8 +344,8 @@ def test_live_call_tracks_activity_phases(tmp_path, fake_live, monkeypatch):
     assert row is not None and row["call"]["activity"] is None
 
 
-def test_browser_stream_route(tmp_path, fake_live):
-    cfg = settings(tmp_path, role="voice")
+def test_talk_route_streams_one_session(tmp_path, fake_live):
+    cfg = settings(tmp_path)
     workflow = Workflow(cfg)
     key = parked(workflow)
     fake_live["turns"] = [
@@ -354,49 +353,23 @@ def test_browser_stream_route(tmp_path, fake_live):
         [tool("end_call")],
         [audio("Bye."), content(turn_complete=True)],
     ]
-    with TestClient(create_app(cfg, workflow)) as client:
-        assert client.get("/sim/calls").json()[0]["engine"] == "live"
-        with client.websocket_connect(f"/sim/stream/{key}") as ws:
-            ws.send_bytes(b"\0\0" * 160)
-            seen = []
-            while True:
-                message = ws.receive()
-                if message.get("text"):
-                    event = json.loads(message["text"])
-                    seen.append(event["type"])
-                    if event["type"] == "ended":
-                        break
-        assert seen[0] == "connected" and "tool" in seen
-        assert client.get("/sim/calls").json() == []  # call left the ringing list
-        with client.websocket_connect("/sim/stream/unknown") as ws:
-            assert ws.receive()["type"] == "websocket.close"
-
-
-def test_twilio_stream_requires_token(tmp_path, fake_live):
-    cfg = settings(tmp_path, role="voice", voice_mode="twilio", voice_base_url="https://v.test")
-    workflow = Workflow(cfg.model_copy(update={"voice_mode": "simulated"}))
-    key = parked(workflow)
-    with TestClient(create_app(cfg, workflow)) as client:
-        with client.websocket_connect("/voice/stream") as ws:
-            ws.send_text(
-                json.dumps(
-                    {
-                        "event": "start",
-                        "start": {"streamSid": "MZ1", "customParameters": {"id": key}},
-                    }
-                )
-            )
+    client = TestClient(create_app(cfg, workflow))  # no lifespan: nothing processes in background
+    assert client.get("/api/config").json()["voice"] == "browser"
+    with client.websocket_connect(f"/api/inquiries/{key}/talk") as ws:
+        ws.send_bytes(b"\0\0" * 160)
+        seen = []
+        while True:
+            message = ws.receive()
+            if message.get("text"):
+                event = json.loads(message["text"])
+                seen.append(event["type"])
+                if event["type"] == "ended":
+                    break
+    assert seen[0] == "connected" and "tool" in seen
+    row = workflow.store.get(key)
+    assert row is not None and row["state"] == "RECEIVED" and row["call"]["answered"]
+    # The session is over (and only one may ever run), so a second connection is refused.
+    for other in (key, "unknown"):
+        with client.websocket_connect(f"/api/inquiries/{other}/talk") as ws:
             closed = ws.receive()
             assert closed["type"] == "websocket.close" and closed["code"] == 1008
-    assert workflow.store.get(key)["state"] == "CALLING"  # pyright: ignore[reportOptionalSubscript]
-
-
-def test_ulaw_and_resampling_round_trip():
-    t = np.arange(8000) / 8000
-    tone = (8000 * np.sin(2 * np.pi * 440 * t)).astype(np.int16)
-    decoded = live.ulaw_decode(live.ulaw_encode(tone))
-    assert np.max(np.abs(decoded.astype(int) - tone)) < 300  # mu-law quantization
-    up = live.resample(tone, 8000, 16000)
-    assert len(up) == 16000
-    assert len(live.model_to_phone(np.zeros(2400, np.int16).tobytes())) == 800  # 100 ms
-    assert len(live.phone_to_model(bytes([0xFF]) * 160)) == 640  # 20 ms at 16 kHz

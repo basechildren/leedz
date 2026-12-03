@@ -69,7 +69,7 @@ are given in `code` so each step can be found quickly.
     out, uses one twice, lacks a "?", quotes text the email does not contain, or adds a number
     or protected characteristic; on a rejection, error or 10 s timeout (and always on the fake
     backend and load runs) a rule puts each fragment back into its email sentence. Rule-held
-    items (instruction, tenant_privacy) are never rewritten. The phone agent's search_handbook
+    items (instruction, tenant_privacy) are never rewritten. The voice agent's search_handbook
     tool calls the same Workflow.analyze().
  8. delivery.messages() builds the prospect reply (greeting, each answer with "per Section N
     (Title) of the <document>, page P", the questions the manager will follow up on, sign-off)
@@ -115,7 +115,7 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | Service | In code | In Terraform | Verified in the cloud (2026-12-02) | Local stack (`make up`) | Tests |
 |---|---|---|---|---|---|
 | Cloud Run API / worker | yes, `api.py` (`ROLE`) | yes | yes: revisions `00001`, traced inquiry, 403 without a token | separate `api` and `worker` containers | `test_workflow.py`, e2e |
-| Cloud Run voice | yes, `voice_routes.py` and `voice.py` (`ROLE=voice`) | yes, only with `twilio_secret` | no | optional `make voice-up` profile | `test_voice.py` (fake dialer) |
+| Talk to an agent (Gemini Live) | yes, `live.py`, `/api/inquiries/{id}/talk` on the API | yes, with `talk_to_agent` (API IAM, timeout, env) | no | `make voice-up` | `test_voice.py`, `test_live.py` (fake Live session) |
 | Pub/Sub tasks topic + push | yes, `workflow.dispatch`, `/tasks` | yes | yes | official emulator, push subscription created by `init` | e2e: push, duplicates |
 | Pub/Sub dead letter | policy only | yes (10 attempts) | topic exists, never triggered | emulator honours the policy | e2e: dead letter after 5 |
 | Push authentication (OIDC) | relies on Cloud Run IAM | yes | yes (403 / 204) | not emulated; workers are only reachable inside Docker | — |
@@ -125,12 +125,11 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | Gmail watch renewal | no (Gmail is polled) | gmail-sync job only with `gmail_secret` | no | `scheduler` polls `/ops/gmail-sync` | e2e: fake Gmail |
 | Cloud Storage lease packets | yes, `retrieval` reads `HANDBOOK_BUCKET` | yes (uploads PDFs + manifests) | yes | fake-gcs-server, same code | e2e (every inquiry) |
 | Cloud Storage indexes | no; BM25 indexes are built in memory per instance | no | n/a | same | unit |
-| Secret Manager | reads mounted files / env | yes (Gmail, Twilio) | no secret created | `.env` | — |
+| Secret Manager | reads mounted files / env | yes (Gmail) | no secret created | `.env` | — |
 | Vertex AI Gemini | yes, `extraction`, `answering` | yes (IAM + env with `gemini_model`) | from a laptop only (7 personas, on the earlier synthetic handbooks), not on Cloud Run | off (`LLM_BACKEND=fake`) | citation-check unit test |
 | Gmail API (send, label sync) | yes, `gmail.py` | secret only | no | `fake-gmail` for intake, Mailpit for sending | e2e: fake Gmail |
 | Gmail watch + history | no | no | no | no | — |
 | Redis | yes, retrieval cache | no (cloud uses the memory cache) | n/a | `redis` container | e2e: outage fallback; unit |
-| Twilio voice | yes, `voice.py` | only with `twilio_secret` | no | no | `test_voice.py` |
 | OpenTelemetry / Cloud Trace | no | no | no | no | — |
 | Cloud Logging | stdout | default | yes | `docker compose logs` | — |
 | Terraform | n/a | foundation + application | applied, validated | n/a | `terraform validate` |

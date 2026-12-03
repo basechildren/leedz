@@ -8,7 +8,7 @@ import logging
 import time
 from functools import cached_property
 
-from leadpulse import profiles, voice
+from leadpulse import profiles
 from leadpulse.answering import analyze, rule_kind
 from leadpulse.config import Settings
 from leadpulse.delivery import follow_up, messages, open_items, send
@@ -124,6 +124,8 @@ class Workflow:
     def sweep(self):
         # Cloud Scheduler calls this every minute. In the cloud it only republishes outbox
         # entries still pending (lost publishes); locally it processes them directly.
+        if self.cfg.voice_mode == "browser":
+            self.expire_calls()
         count = 0
         for row in self.store.pending(100):
             if self.cfg.profile == "gcp":
@@ -403,8 +405,8 @@ class Workflow:
         return updated
 
     def analyze(self, inquiry: Inquiry, cfg: Settings | None = None):
-        """Answer one inquiry or one spoken question: the shared entry point for email, the
-        Twilio speech path and the live phone agent. Load runs never read the profile."""
+        """Answer one inquiry or one spoken question: the shared entry point for email and
+        Talk to an agent. Load runs never read the profile."""
         if inquiry.load_run:
             return analyze(inquiry, cfg or self.cfg, self.book)
         return analyze(inquiry, cfg or self.cfg, self.book, self.profile(inquiry.property_id))
@@ -593,61 +595,51 @@ class Workflow:
         self._change_profile(prop, change)
 
     def call_first(self, record, save):
-        """Phone the prospect before any email; returns the parked record if a call started."""
-        # Like email, a call is placed at most once: PLACING is saved (under the claim) before
-        # dialing. A worker that finds PLACING knows an earlier one died mid-dial, so it never
-        # redials; the inquiry falls back to email.
-        phone = record["input"].get("phone")
-        call = record.get("call")
-        if call is None and voice.allowed(self.cfg, phone):
-            call = {"status": "PLACING", "phone": phone, "turns": []}
-            save({"call": call})
-            try:
-                sid = voice.place_call(self.cfg, record["id"], phone)
-            except Exception as exc:
-                log.warning("call failed inquiry=%s error=%s", record["id"], type(exc).__name__)
-                record["call"] = {**call, "status": "FAILED", "reason": type(exc).__name__}
-                save({"call": record["call"]})
-                return None
-            return save(
-                {
-                    "call": {**call, "status": "DIALING", "sid": sid, "started": time.time()},
-                    "state": "CALLING",
-                    "lease_until": 0,
-                    "outbox": "done",
-                }
-            )
-        if call is None and phone and voice.enabled(self.cfg):
-            # Not on the allowlist (trial accounts reach only verified numbers): reply by email
-            # and tell the manager why nobody called.
-            record["call"] = {
-                "status": "NOT_CALLED",
-                "phone": phone,
-                "reason": "number not on VOICE_ALLOWED_NUMBERS",
-                "turns": [],
-            }
-            save({"call": record["call"]})
+        """Invite the prospect to talk to the agent before any email; returns the parked record.
+
+        With VOICE_MODE=browser, an inquiry that gives a phone number or asks to talk waits in
+        CALLING (call RINGING) until someone answers it in the console. An unanswered session
+        falls back to the email reply after VOICE_RING_SECONDS (expire_calls)."""
+        data = record["input"]
+        if record.get("call") or self.cfg.voice_mode != "browser":
             return None
-        if call and call["status"] == "PLACING":
-            record["call"] = {
-                **call,
-                "status": "UNKNOWN",
-                "reason": "Previous dial outcome unknown",
-            }
-            save({"call": record["call"]})
-        return None
+        if not (data.get("talk") or data.get("phone")):
+            return None
+        call = {
+            "status": "RINGING",
+            "phone": data.get("phone"),
+            "turns": [],
+            "started": time.time(),
+        }
+        return save({"call": call, "state": "CALLING", "lease_until": 0, "outbox": "done"})
 
-    def call_ended(self, key: str, status: str, duration: str = ""):
-        """Twilio status callback: send the inquiry back through the outbox for its emails."""
+    def expire_calls(self, now: float | None = None) -> None:
+        """End sessions nobody answered within VOICE_RING_SECONDS, and answered ones whose
+        server went away (well past the length cap), so their inquiries get the email reply."""
+        now = time.time() if now is None else now
+        for row in self.store.recent(100):
+            call = row.get("call") or {}
+            if row["state"] != "CALLING" or not call:
+                continue
+            started = call.get("started", now)
+            if not call.get("answered") and now - started > self.cfg.voice_ring_seconds:
+                self.call_ended(row["id"], "no-answer", unanswered_only=True)
+            elif call.get("answered") and now - started > self.cfg.voice_max_call_seconds + 120:
+                self.call_ended(row["id"], "completed")
 
-        # Twilio retries status callbacks, and the simulator's ring timeout can race a hang-up.
-        # Only the first final status moves the inquiry back to the outbox and publishes it.
+    def call_ended(self, key: str, status: str, duration: str = "", unanswered_only=False):
+        """The session is over: send the inquiry back through the outbox for its emails."""
+
+        # The ring timeout can race an answer or a hang-up. Only the first end moves the inquiry
+        # back to the outbox and publishes it, and a timeout never ends an answered session.
         ended_now = False
 
         def end(old):
             nonlocal ended_now
             ended_now = False
             if not old or not old.get("call") or old["call"].get("ended"):
+                return None
+            if unanswered_only and old["call"].get("answered"):
                 return None
             ended_now = True
             call = {**old["call"], "status": status.upper(), "ended": time.time()}

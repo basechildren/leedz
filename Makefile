@@ -62,11 +62,10 @@ N ?= 10
 gmail-load: ## Import N persona emails into the Gmail inbox and time their pickup (N=10 PROPERTY=...)
 	uv run python scripts/gmail_load.py --count $(N) $(if $(PROPERTY),--property $(PROPERTY))
 
-voice-up: mailbox ## Start the stack plus the Gemini Live phone at :8030 (USES VERTEX AI CREDITS)
-	VOICE_MODE=simulated docker compose --profile voice up -d --build --remove-orphans
+voice-up: mailbox ## Start the stack with Talk to an agent in the console (USES VERTEX AI CREDITS)
+	docker compose -f docker-compose.yaml -f docker-compose.voice.yaml up -d --build --remove-orphans
 
-voice-down: ## Stop the voice service and turn simulated calling off again
-	docker compose --profile voice stop voice
+voice-down: ## Turn Talk to an agent off again
 	docker compose up -d --remove-orphans
 
 brand: ## Cut the logo mark, favicons and README lockup from documents/brand (needs Pillow via uv)

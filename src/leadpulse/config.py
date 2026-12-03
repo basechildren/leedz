@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    role: Literal["api", "worker", "voice"] = "api"
+    role: Literal["api", "worker"] = "api"
     profile: Literal["local", "gcp"] = "local"
     sqlite_path: Path = Path(".leadpulse/inquiries.sqlite")
     google_cloud_project: str = "leedz-local"
@@ -32,20 +32,16 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     worker_threads: int = Field(default=1, ge=1, le=8)
     local_poll_seconds: float = Field(default=0.25, gt=0)
-    twilio_account_sid: str = ""
-    twilio_auth_token: str = ""
-    twilio_from_number: str = ""
-    voice_base_url: str = ""
-    voice_mode: Literal["twilio", "simulated", "off"] = "twilio"
-    voice_engine: Literal["live", "gather"] = "live"
+    # browser: an inquiry with a phone number (or "talk") waits for the prospect to talk to the
+    # Gemini Live agent from the console before any email is sent.
+    voice_mode: Literal["browser", "off"] = "off"
     voice_model: str = "gemini-live-2.5-flash-native-audio"
     voice_location: str = "us-central1"
     voice_project: str = ""  # Vertex AI project for Gemini Live; defaults to GOOGLE_CLOUD_PROJECT
     voice_name: str = ""
     voice_ring_seconds: float = Field(default=60, gt=0)
-    # Twilio's trial caps calls at 10 minutes, and a Gemini Live connection lasts about 10.
+    # A Gemini Live connection lasts about 10 minutes, so a session wraps up before that.
     voice_max_call_seconds: float = Field(default=540, ge=60, le=570)
-    voice_allowed_numbers: str = ""
     git_sha: str = "dev"
     # Load test worker counts (scaling.py). Cloud: the worker's Cloud Run service and region.
     worker_service: str = "leadpulse-worker"

@@ -60,32 +60,14 @@ variable "gmail_test_recipient" {
   type    = string
   default = ""
 }
-variable "twilio_secret" {
-  type        = string
-  default     = ""
-  description = "Optional existing Secret Manager secret ID holding the Twilio auth token. Enables the voice service."
-}
-variable "twilio_account_sid" {
-  type    = string
-  default = ""
-}
-variable "twilio_from_number" {
-  type    = string
-  default = ""
-}
-variable "voice_allowed_numbers" {
-  type        = string
-  default     = ""
-  description = "Comma-separated E.164 numbers the agent may call (Twilio trial: your verified numbers)."
+variable "talk_to_agent" {
+  type        = bool
+  default     = false
+  description = "Talk to an agent: the API runs Gemini Live voice sessions for the console."
 }
 variable "voice_model" {
   type    = string
   default = "gemini-live-2.5-flash-native-audio"
-}
-variable "voice_min_instances" {
-  type        = number
-  default     = 0
-  description = "Set to 1 while recording a demo so Twilio's webhooks never wait for a cold start."
 }
 provider "google-beta" {
   project = var.project_id
@@ -106,10 +88,7 @@ data "google_project" "course" {
 }
 
 locals {
-  voice = var.twilio_secret != ""
-  roles = toset(local.voice ? ["api", "worker", "voice"] : ["api", "worker"])
-  # Cloud Run's deterministic URL, so the worker can name the voice service without a cycle.
-  voice_url = local.voice ? "https://leadpulse-voice-${data.google_project.course.number}.${var.region}.run.app" : ""
+  roles = toset(["api", "worker"])
   # Every file of every property packet (lease PDFs, application, manifest.json), uploaded under
   # a content-hashed prefix so a rebuilt packet gets a new path.
   dir     = "${path.module}/../../src/leadpulse/packets"
@@ -171,7 +150,7 @@ resource "google_storage_bucket_iam_member" "photos" {
   }
 }
 resource "google_pubsub_topic_iam_member" "publish" {
-  for_each = local.voice ? toset(["api", "voice"]) : toset(["api"])
+  for_each = toset(["api"])
   topic    = google_pubsub_topic.tasks.name
   role     = "roles/pubsub.publisher"
   member   = "serviceAccount:${google_service_account.app[each.key].email}"
@@ -180,24 +159,18 @@ moved {
   from = google_pubsub_topic_iam_member.publish
   to   = google_pubsub_topic_iam_member.publish["api"]
 }
-resource "google_secret_manager_secret_iam_member" "twilio" {
-  for_each  = local.voice ? toset(["worker", "voice"]) : toset([])
-  secret_id = var.twilio_secret
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.app[each.key].email}"
-}
 resource "google_project_iam_member" "inference" {
   count   = var.gemini_model == "" ? 0 : 1
   project = data.google_project.course.project_id
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.app["worker"].email}"
 }
-# The voice service runs the Gemini Live agent on Vertex AI.
+# Talk to an agent: the API runs the Gemini Live agent on Vertex AI.
 resource "google_project_iam_member" "live" {
-  count   = local.voice ? 1 : 0
+  count   = var.talk_to_agent ? 1 : 0
   project = data.google_project.course.project_id
   role    = "roles/aiplatform.user"
-  member  = "serviceAccount:${google_service_account.app["voice"].email}"
+  member  = "serviceAccount:${google_service_account.app["api"].email}"
 }
 resource "google_secret_manager_secret_iam_member" "gmail" {
   for_each  = var.gmail_secret == "" ? toset([]) : local.roles
@@ -218,11 +191,12 @@ resource "google_cloud_run_v2_service" "service" {
     }
   }
   template {
-    service_account                  = google_service_account.app[each.key].email
-    timeout                          = each.key == "voice" ? "900s" : "100s" # a call holds one WebSocket
+    service_account = google_service_account.app[each.key].email
+    # A Talk to an agent session holds one WebSocket on the API for up to 9 minutes.
+    timeout                          = each.key == "api" && var.talk_to_agent ? "900s" : "100s"
     max_instance_request_concurrency = each.key == "worker" ? 1 : 20
     scaling {
-      min_instance_count = each.key == "voice" ? var.voice_min_instances : 0
+      min_instance_count = 0
       max_instance_count = each.key == "worker" ? var.worker_limit : 2
     }
     containers {
@@ -236,26 +210,12 @@ resource "google_cloud_run_v2_service" "service" {
           GMAIL_CREDENTIALS_FILE = var.gmail_secret == "" ? "" : "/secrets/gmail/authorized.json",
           MANAGER_EMAIL          = var.manager_email, GMAIL_TEST_RECIPIENT = var.gmail_test_recipient,
           LLM_BACKEND            = var.gemini_model == "" ? "fake" : "gemini", GEMINI_MODEL = var.gemini_model,
-          TWILIO_ACCOUNT_SID     = var.twilio_account_sid, TWILIO_FROM_NUMBER = var.twilio_from_number,
-          VOICE_BASE_URL         = local.voice_url, VOICE_ALLOWED_NUMBERS = var.voice_allowed_numbers,
-          VOICE_MODE             = local.voice ? "twilio" : "off", VOICE_ENGINE = "live", VOICE_MODEL = var.voice_model,
+          VOICE_MODE             = var.talk_to_agent ? "browser" : "off", VOICE_MODEL = var.voice_model,
           VOICE_PROJECT          = var.project_id
         }
         content {
           name  = env.key
           value = env.value
-        }
-      }
-      dynamic "env" {
-        for_each = local.voice && each.key != "api" ? [1] : []
-        content {
-          name = "TWILIO_AUTH_TOKEN"
-          value_source {
-            secret_key_ref {
-              secret  = var.twilio_secret
-              version = "latest"
-            }
-          }
         }
       }
       dynamic "volume_mounts" {
@@ -280,7 +240,7 @@ resource "google_cloud_run_v2_service" "service" {
       }
     }
   }
-  depends_on = [google_storage_bucket_object.packet, google_secret_manager_secret_iam_member.gmail, google_secret_manager_secret_iam_member.twilio, google_project_iam_member.firestore, google_storage_bucket_iam_member.reader]
+  depends_on = [google_storage_bucket_object.packet, google_secret_manager_secret_iam_member.gmail, google_project_iam_member.firestore, google_storage_bucket_iam_member.reader]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "trigger" {
@@ -289,15 +249,6 @@ resource "google_cloud_run_v2_service_iam_member" "trigger" {
   location = var.region
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.app["trigger"].email}"
-}
-# Twilio cannot present a Google identity, so the voice webhooks are public; every request
-# must carry a valid X-Twilio-Signature or it is rejected with 403.
-resource "google_cloud_run_v2_service_iam_member" "twilio" {
-  count    = local.voice ? 1 : 0
-  name     = google_cloud_run_v2_service.service["voice"].name
-  location = var.region
-  role     = "roles/run.invoker"
-  member   = "allUsers"
 }
 resource "google_cloud_run_v2_service_iam_member" "operator" {
   name     = google_cloud_run_v2_service.service["api"].name
@@ -365,4 +316,3 @@ resource "google_cloud_scheduler_job" "maintenance" {
 }
 output "api_url" { value = google_cloud_run_v2_service.service["api"].uri }
 output "worker_url" { value = google_cloud_run_v2_service.service["worker"].uri }
-output "voice_url" { value = local.voice_url }

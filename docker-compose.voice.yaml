@@ -1,0 +1,15 @@
+# `make voice-up`: Talk to an agent locally. The API runs the Gemini Live agent on REAL Vertex AI
+# with your Application Default Credentials (`gcloud auth application-default login`), so a
+# session costs credits. Plain `make up` never loads this file.
+services:
+  api:
+    environment:
+      VOICE_MODE: browser
+      VOICE_PROJECT: ${VOICE_PROJECT:-leadpulse-cu}
+      GOOGLE_APPLICATION_CREDENTIALS: /home/app/adc.json
+    volumes:
+      - ./samples:/samples:ro
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/home/app/adc.json:ro
+  worker:
+    environment:
+      VOICE_MODE: browser

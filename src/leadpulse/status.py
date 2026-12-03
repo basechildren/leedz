@@ -69,7 +69,7 @@ Check = str | Callable[[], str]
 SERVICES = {
     "api": ("Application", "API", "Intake, console and read API"),
     "worker": ("Application", "Worker", "Processes queued inquiries"),
-    "voice": ("Application", "Voice agent", "Phone callbacks"),
+    "voice": ("Application", "Talk to an agent", "Gemini Live voice sessions in the console"),
     "pubsub": ("Google Cloud", "Pub/Sub", "Task queue with push delivery and dead letters"),
     "firestore": ("Google Cloud", "Firestore", "Inquiries, outbox and worker claims"),
     "gcs": ("Google Cloud", "Cloud Storage", "Lease document packets"),
@@ -333,7 +333,7 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
     The local Compose stack lists URL probes in SYSTEM_CHECKS. In the cloud there is nothing to
     probe by URL without extra IAM, so each service is checked through what LeadPulse itself can
     see: a Firestore read, the packet manifest, the outbox and recent inquiries, and the heartbeat
-    that /ops/sweep writes. Nothing here calls Gemini, Gmail or Twilio.
+    that /ops/sweep writes. Nothing here calls Gemini or Gmail.
     """
     checks: list[tuple[str, Check]] = [("api", lambda: "serving this page")]
     off: list[tuple[str, str]] = []
@@ -471,8 +471,9 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
         off.append(("mail", "Capture mode: emails are stored on the inquiry, not sent"))
     elif cfg.delivery_mode == "gmail" and cfg.gmail_credentials_file:
         checks.append(("mail", gmail_credentials))
-    if cfg.voice_mode == "twilio" and cfg.voice_base_url:
-        checks.append(("voice", cfg.voice_base_url.rstrip("/") + "/health"))
-    elif cfg.voice_mode == "off":
-        off.append(("voice", "Phone callbacks are off"))
+    if cfg.voice_mode == "browser":
+        model = cfg.voice_model
+        checks.append(("voice", lambda: f"{model} on the API (not called by this check)"))
+    else:
+        off.append(("voice", "Talk to an agent is off (VOICE_MODE=off)"))
     return checks, off

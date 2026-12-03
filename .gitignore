@@ -44,5 +44,5 @@ docs/presentation.md
 docs/*.pdf
 docs/*.docx
 
-# Local Compose overrides (e.g. a live Twilio call through a tunnel)
+# Local Compose overrides
 docker-compose.override.yaml

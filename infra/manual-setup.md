@@ -24,8 +24,8 @@ flowchart LR
   tasks -.->|after 10 failed deliveries| dead{{leadpulse-dead}} --> inspect[[leadpulse-inspect]]
   sched[Cloud Scheduler<br/>leadpulse-sweep, every minute] -->|POST /ops/sweep<br/>OIDC as leadpulse-trigger| api
   gmail([Gmail test inbox]) -.->|optional: users.watch| gevents{{leadpulse-gmail-events}} -.->|push, OIDC| api
-  worker -.->|optional: call first| twilio[Twilio] <-->|signed webhooks + media stream| voice[leadpulse-voice<br/>Cloud Run, public]
-  voice -.-> live[Gemini Live]
+  console([Console in the browser]) -.->|optional: Talk to an agent,<br/>WebSocket through the proxy| api
+  api -.-> live[Gemini Live]
 ```
 
 1. The API stores the inquiry and an outbox marker ("this still needs publishing") in one
@@ -42,8 +42,9 @@ flowchart LR
    retrying and you can read it from `leadpulse-inspect`.
 5. Optional: with Gmail configured, a new email triggers a Gmail notification that Pub/Sub pushes
    to the API, which reads the new messages and stores them as inquiries (step 12).
-6. Optional: with Twilio configured, an inquiry with a phone number is called first. The voice
-   service answers Twilio's webhooks and runs the conversation on Gemini Live.
+6. Optional: with Talk to an agent on, an inquiry with a phone number (or sent with "Talk to an
+   agent first") waits for a voice session in the console. The API bridges the browser's
+   microphone to Gemini Live over a WebSocket; nobody answering means the normal email.
 
 ## Concepts you'll meet
 
@@ -101,7 +102,6 @@ SA=iam.gserviceaccount.com
 API_SA=leadpulse-api@$PROJECT_ID.$SA
 WORKER_SA=leadpulse-worker@$PROJECT_ID.$SA
 TRIGGER_SA=leadpulse-trigger@$PROJECT_ID.$SA
-VOICE_SA=leadpulse-voice@$PROJECT_ID.$SA
 PUBSUB_AGENT=service-$PROJECT_NUMBER@gcp-sa-pubsub.$SA
 ```
 
@@ -115,7 +115,7 @@ gcloud projects describe $PROJECT_ID --format='value(projectNumber)'
 
 **What:** each Google Cloud product has an API that must be switched on per project before
 anything can be created in it. **Used for:** everything below; `aiplatform` only matters for
-Gemini and `secretmanager` only for Gmail or Twilio. Enabling is free. **Exists in leadpulse-cu.**
+Gemini and Gemini Live, and `secretmanager` only for Gmail. Enabling is free. **Exists in leadpulse-cu.**
 
 ```bash
 gcloud services enable artifactregistry.googleapis.com cloudbuild.googleapis.com \
@@ -134,7 +134,7 @@ gcloud services list --enabled --format='value(config.name)' \
 ## 2. Artifact Registry, then build and push the image
 
 **What:** Artifact Registry is a private container registry in the project. **Used for:** the one
-LeadPulse image. The API, worker and voice service all run it; the `ROLE` env var decides which
+LeadPulse image. The API and worker both run it; the `ROLE` env var decides which
 routes it serves. **The repository exists in leadpulse-cu; build a new image whenever `main`
 changes.**
 
@@ -283,7 +283,7 @@ gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member=serviceAccou
 - `roles/storage.objectUser` can read, create, overwrite and delete objects. The condition limits
   it to the `properties/` folder, so the API still cannot change the lease packets.
 - Conditions on a bucket need uniform bucket-level access, which step 3 turned on.
-- The worker (and `leadpulse-voice`, step 11) only read photos to attach them to replies; the
+- The worker only reads photos to attach them to replies; the
   `roles/storage.objectViewer` grant above already covers that, so they need nothing new.
 
 The full set of grants, including the ones made in later steps:
@@ -343,8 +343,8 @@ gcloud pubsub topics get-iam-policy leadpulse-tasks
 `leadpulse-worker` only serves Pub/Sub's push endpoint `/tasks`. **Both exist in leadpulse-cu;
 redeploying with these commands replaces their configuration and rolls out `$IMAGE`.**
 
-The env file sets the same variables Terraform sets on every service. `VOICE_MODE` must be `off`
-without the voice service, because the code default is `twilio`.
+The env file sets the same variables Terraform sets on every service. `VOICE_MODE=off` keeps
+Talk to an agent off (step 11 turns it on).
 
 ```bash
 write_env() {
@@ -360,13 +360,8 @@ MANAGER_EMAIL: "$MANAGER_EMAIL"
 LLM_BACKEND: "${LLM_BACKEND:-fake}"
 GEMINI_MODEL: "${GEMINI_MODEL:-}"
 VOICE_MODE: "${VOICE_MODE:-off}"
-VOICE_ENGINE: "live"
 VOICE_MODEL: "gemini-live-2.5-flash-native-audio"
 VOICE_PROJECT: "$PROJECT_ID"
-VOICE_BASE_URL: "${VOICE_BASE_URL:-}"
-VOICE_ALLOWED_NUMBERS: "${VOICE_ALLOWED_NUMBERS:-}"
-TWILIO_ACCOUNT_SID: "${TWILIO_ACCOUNT_SID:-}"
-TWILIO_FROM_NUMBER: "${TWILIO_FROM_NUMBER:-}"
 EOF
 }
 write_env api && write_env worker
@@ -586,161 +581,39 @@ gcloud run services update leadpulse-api --region=$REGION \
   --update-env-vars=LLM_BACKEND=gemini,GEMINI_MODEL=gemini-3.1-flash-lite
 ```
 
-## 11. Optional: voice callbacks over Twilio
+## 11. Optional: Talk to an agent
 
-**What:** a third Cloud Run service running the same image with `ROLE=voice`. **Used for:** when
-an inquiry has a phone number, the worker asks Twilio to call it; Twilio fetches call
-instructions from the voice service, streams the audio to it over a WebSocket, and the agent
-answers from the lease using Gemini Live. **Uses Gemini Live (credits) and Twilio balance. Not set
-up in leadpulse-cu.**
+**What:** a live voice conversation with the Gemini Live agent, in the console. **Used for:** an
+inquiry with a phone number (or sent with **Talk to an agent first**) waits in `CALLING` before
+any email; the console's call orb opens, and **Answer** streams the microphone to the API over a
+WebSocket at `/api/inquiries/<id>/talk`. The agent answers from the property details and lease
+with the same rules as email, saves what the prospect says, records tour requests and flags the
+rest. Nobody answering within `VOICE_RING_SECONDS` (60) or **Decline** sends the normal email.
+**Uses Gemini Live (credits). Not set up in leadpulse-cu.**
 
-1. **Twilio console:** on a trial account, add your cell under *Phone Numbers → Verified Caller
-   IDs*. A trial can only call verified numbers, and each call is capped at 10 minutes.
-
-2. **Variables.** `read -s` reads the token without showing or saving it. `VOICE_BASE_URL` uses
-   Cloud Run's deterministic URL (`<service>-<project number>.<region>.run.app`), which is known
-   before the service exists, so the worker and the voice service can name each other.
-   `VOICE_ALLOWED_NUMBERS` is comma-separated; the agent refuses to call anything else.
-
-   ```bash
-   read -s TWILIO_AUTH_TOKEN
-   TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxx
-   TWILIO_FROM_NUMBER=+1xxxxxxxxxx
-   VOICE_ALLOWED_NUMBERS=+1xxxxxxxxxx
-   VOICE_MIN_INSTANCES=0
-   VOICE_BASE_URL=https://leadpulse-voice-$PROJECT_NUMBER.$REGION.run.app
-   VOICE_MODE=twilio
-   ```
-
-3. **Secret.** Secret Manager keeps the token out of env files and revision history; Cloud Run
-   injects it at start-up. `--data-file=-` reads from stdin, so the token never lands on disk.
-
-   ```bash
-   printf '%s' "$TWILIO_AUTH_TOKEN" | gcloud secrets create twilio-auth-token \
-     --replication-policy=automatic --data-file=-
-   unset TWILIO_AUTH_TOKEN
-   ```
-
-4. **Voice account and roles.** Same Firestore and packet access as the worker, plus publishing
-   (a finished call queues the inquiry for its follow-up email) and Vertex AI for Gemini Live. The
-   worker also reads the token, because it is the one that asks Twilio to place the call.
-
-   ```bash
-   gcloud iam service-accounts create leadpulse-voice --display-name="LeadPulse voice"
-   gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$VOICE_SA \
-     --role=roles/datastore.user --condition=None
-   gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$VOICE_SA \
-     --role=roles/aiplatform.user --condition=None
-   gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
-     --member=serviceAccount:$VOICE_SA --role=roles/storage.objectViewer
-   gcloud pubsub topics add-iam-policy-binding leadpulse-tasks \
-     --member=serviceAccount:$VOICE_SA --role=roles/pubsub.publisher
-   for sa in $VOICE_SA $WORKER_SA; do
-     gcloud secrets add-iam-policy-binding twilio-auth-token \
-       --member=serviceAccount:$sa --role=roles/secretmanager.secretAccessor
-   done
-   ```
-
-5. **Voice service.** This one is public (`--allow-unauthenticated`, an `allUsers` invoker)
-   because Twilio cannot present a Google identity token. Instead, the app checks the
-   `X-Twilio-Signature` header on every webhook: Twilio signs the full URL and parameters with your
-   auth token, and anything unsigned or mis-signed gets 403. The media WebSocket uses a one-time
-   token handed out in a signed response. The signature covers the URL, which is why
-   `VOICE_BASE_URL` must be exactly the URL Twilio calls. `--timeout=900` lets one call hold its
-   WebSocket for up to 15 minutes.
-
-   ```bash
-   write_env voice
-   gcloud run deploy leadpulse-voice --image="$IMAGE" --region=$REGION \
-     --service-account=$VOICE_SA --allow-unauthenticated \
-     --cpu=1 --memory=1Gi --timeout=900 --concurrency=20 \
-     --min-instances=$VOICE_MIN_INSTANCES --max-instances=2 \
-     --env-vars-file=/tmp/leadpulse-voice.env.yaml \
-     --set-secrets=TWILIO_AUTH_TOKEN=twilio-auth-token:latest
-   gcloud run services add-iam-policy-binding leadpulse-voice --region=$REGION \
-     --member=serviceAccount:$TRIGGER_SA --role=roles/run.invoker
-   ```
-
-   `--set-secrets=ENV=secret:version` exposes the secret as an env var.
-
-6. **Point the API and worker at it.** Only the worker and the voice service get the token.
-   `--update-env-vars` changes just these variables. Don't use `write_env` here: its file
-   replaces every plain variable and would put `LLM_BACKEND`, `GEMINI_MODEL` and
-   `DELIVERY_MODE` back to their defaults.
-
-   ```bash
-   VOICE_ENV=VOICE_MODE=twilio,VOICE_BASE_URL=$VOICE_BASE_URL,VOICE_ALLOWED_NUMBERS=$VOICE_ALLOWED_NUMBERS,TWILIO_ACCOUNT_SID=$TWILIO_ACCOUNT_SID,TWILIO_FROM_NUMBER=$TWILIO_FROM_NUMBER
-   gcloud run services update leadpulse-api --region=$REGION --update-env-vars="$VOICE_ENV"
-   gcloud run services update leadpulse-worker --region=$REGION --update-env-vars="$VOICE_ENV" \
-     --update-secrets=TWILIO_AUTH_TOKEN=twilio-auth-token:latest
-   ```
-
-   If you list more than one allowed number, `--update-env-vars` would split on their commas.
-   Write it as `^;^VOICE_MODE=twilio;VOICE_ALLOWED_NUMBERS=+1…,+1…;…` instead: the `^;^`
-   prefix makes `;` the separator.
-
-7. **Recording a demo:** with `--min-instances=0` the first webhook of a call can wait several
-   seconds for a cold start, which the caller hears as silence. Keep one instance warm while
-   recording, and set it back right after, because a warm instance is billed all the time.
-
-   ```bash
-   gcloud run services update leadpulse-voice --region=$REGION --min-instances=1
-   gcloud run services update leadpulse-voice --region=$REGION --min-instances=0
-   ```
-
-**Check:** `/health` answers without a token, and an unsigned webhook gets 403.
+There is no extra service: the console is served by the private API through
+`gcloud run services proxy`, and the WebSocket goes through the same proxy and IAM check. The API
+needs Vertex AI, a request timeout long enough for a session (one session is one request, up to
+9 minutes), and `VOICE_MODE=browser`; the worker needs `VOICE_MODE=browser` so it parks inquiries.
 
 ```bash
-curl -s "$VOICE_BASE_URL/health"
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$VOICE_BASE_URL/voice/status?id=check"
+gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$API_SA \
+  --role=roles/aiplatform.user --condition=None
+gcloud run services update leadpulse-api --region=$REGION --timeout=900 \
+  --update-env-vars=VOICE_MODE=browser,VOICE_PROJECT=$PROJECT_ID
+gcloud run services update leadpulse-worker --region=$REGION --update-env-vars=VOICE_MODE=browser
 ```
 
-### Untested: a live call from your laptop
+**Check:** `infra/verify-cloud.sh --with-voice`, then open the console through the proxy, send a
+**New inquiry** with **Talk to an agent first**, and answer. The Status page lists **Talk to an
+agent** with the model.
 
-This runs the voice service in the local Compose stack and exposes it to Twilio through a
-Cloudflare quick tunnel. Firestore and Pub/Sub stay on the emulators; Gemini Live still runs on
-Vertex AI with your application-default credentials, so it spends credits.
+**Turn it off:**
 
-1. Start the tunnel and copy the `https://….trycloudflare.com` URL it prints. It changes every
-   time the tunnel restarts.
-
-   ```bash
-   brew install cloudflared
-   cloudflared tunnel --url http://localhost:8030
-   ```
-
-2. Add to `.env` (gitignored). `VOICE_BASE_URL` must match the tunnel URL exactly: `https`, no
-   trailing slash. Twilio signs the URL it calls, and the app rebuilds that URL from this value.
-
-   ```sh
-   VOICE_MODE=twilio
-   VOICE_BASE_URL=https://<random-words>.trycloudflare.com
-   TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxx
-   TWILIO_AUTH_TOKEN=<token>
-   TWILIO_FROM_NUMBER=+1xxxxxxxxxx
-   VOICE_ALLOWED_NUMBERS=+1xxxxxxxxxx
-   ```
-
-3. Compose pins the voice container to `VOICE_MODE: simulated`. Override it with a
-   `docker-compose.override.yaml` (gitignored; Compose loads it automatically):
-
-   ```yaml
-   services:
-     voice:
-       environment:
-         VOICE_MODE: twilio
-   ```
-
-4. Start the stack with the voice profile. Do **not** use `make voice-up`; it forces
-   `VOICE_MODE=simulated` on the workers.
-
-   ```bash
-   docker compose --profile voice up -d --build --remove-orphans
-   ```
-
-5. Submit an inquiry with your verified cell as the phone number. When the tunnel URL changes,
-   update `VOICE_BASE_URL` and run step 4 again. Delete the override file afterwards so
-   `make voice-up` goes back to the simulated phone.
+```bash
+gcloud run services update leadpulse-api --region=$REGION --update-env-vars=VOICE_MODE=off
+gcloud run services update leadpulse-worker --region=$REGION --update-env-vars=VOICE_MODE=off
+```
 
 ## 12. Optional: Gmail intake (push)
 
@@ -989,126 +862,30 @@ gcloud run services update leadpulse-api --region=$REGION \
   --update-env-vars=DELIVERY_MODE=gmail,GMAIL_CREDENTIALS_FILE=/secrets/gmail/authorized.json,MANAGER_EMAIL=$MANAGER_EMAIL,GMAIL_TEST_RECIPIENT=you@example.com
 ```
 
-### Live phone call (Twilio)
+### Talk to an agent
 
-**How a call happens:**
+See [step 11](#11-optional-talk-to-an-agent): one IAM grant and two `--update-env-vars`. The
+image must include `live.py`'s `/api/inquiries/<id>/talk` route (2026-12-03 or later).
 
-1. In the console, **New inquiry** has a **Phone (optional)** field. It appears when the API has
-   `VOICE_MODE=twilio` and a `VOICE_BASE_URL`, or locally with `make voice-up`. A US number written in the message also counts. The API stores
-   the number in E.164 form (`+13035550123`).
-2. The worker picks up the inquiry. If the number is in `VOICE_ALLOWED_NUMBERS`, the worker
-   asks Twilio to call it before sending any email. The inquiry shows **Calling**, and the
-   detail pane gets a **Phone call** section.
-3. Twilio fetches `/voice/answer` from `leadpulse-voice`. A signed request gets back a
-   `<Connect><Stream>` pointing at `/voice/stream` with a one-time token. The voice service then
-   bridges the call's audio to Gemini Live. The agent answers from the handbook
-   (`search_handbook`), and flags rent, discounts and anything unanswered for the manager.
-4. When the call ends, Twilio posts `/voice/status`. The inquiry goes back through the outbox,
-   and the worker sends the recap and the manager summary (captured unless real delivery is
-   on). The transcript shows in the **Phone call** section.
-
-Unanswered, busy, failed and not-allowed calls fall back to the normal email reply. The worker
-dials an inquiry at most once.
-
-**State of leadpulse-cu on 2026-12-03:** the `TWILIO_ACCOUNT_SID` and `TWILIO_FROM_NUMBER`
-variables exist on the API and worker, but the Twilio account itself owns no phone number and has
-no verified caller ID yet, so no call can be placed. Before anything else, claim the trial number
-in the Twilio console (it becomes `TWILIO_FROM_NUMBER`; update the variable if it differs) and
-verify the phone you will answer on. `VOICE_MODE=off`, and `VOICE_BASE_URL` and
-`VOICE_ALLOWED_NUMBERS` are empty. There is no `twilio-auth-token` secret, no `leadpulse-voice`
-service account and no `leadpulse-voice` service. The image must be from 2026-12-03 or later for
-the console's phone field.
-
-**In the Twilio console, once:**
-
-- *Phone Numbers → Manage → Buy a number* (on a trial, "Get your first Twilio phone number"
-  on the account dashboard): claim one US number with voice. A trial account gets one for free.
-  This is the `TWILIO_FROM_NUMBER`, in E.164 form.
-- *Phone Numbers → Manage → Verified Caller IDs:* add the phone you will answer on and confirm
-  the code. A trial account can only call verified numbers.
-- The Twilio number needs no voice webhook. The worker passes the answer and status URLs with
-  each call, so leave the number's "A call comes in" setting alone.
-- *Voice → Settings → Geo permissions:* the United States is allowed by default. Calls to
-  other countries need their box ticked.
-- On a trial account, the call starts with a short notice that it comes from a Twilio trial
-  account, and you have to press a key before the agent connects. Each call is capped at
-  10 minutes; the agent wraps up at 9.
-
-**In Google Cloud, once.** Run steps 2 to 6 of [step 11](#11-optional-voice-callbacks-over-twilio)
-from the repository root, with the Prerequisites variables set. They create the secret, the
-`leadpulse-voice` account and roles, and the service, then point the API and worker at it. For
-step 2, the SID and number can be read from the worker instead of typed. `write_env voice`
-(step 11.5) also writes `HANDBOOK_PREFIX`, `LLM_BACKEND`, `GEMINI_MODEL` and `MANAGER_EMAIL`, so
-read those from the worker too; otherwise the voice service starts with an empty prefix (no
-documents to answer from) and the fake backend. Set `IMAGE` to what the API runs now:
+**Removing the earlier Twilio setup.** Phone calls through Twilio were replaced by Talk to an
+agent. If a project still has the Twilio pieces, remove them; nothing reads them any more:
 
 ```bash
-read -s TWILIO_AUTH_TOKEN
-worker_env() { gcloud run services describe leadpulse-worker --region=$REGION --format=json | jq -r --arg k "$1" '.spec.template.spec.containers[0].env[] | select(.name == $k) | .value'; }
-TWILIO_ACCOUNT_SID=$(worker_env TWILIO_ACCOUNT_SID)
-TWILIO_FROM_NUMBER=$(worker_env TWILIO_FROM_NUMBER)  # the number claimed above, if this is empty
-HANDBOOK_PREFIX=$(worker_env HANDBOOK_PREFIX)
-LLM_BACKEND=$(worker_env LLM_BACKEND)
-GEMINI_MODEL=$(worker_env GEMINI_MODEL)
-MANAGER_EMAIL=$(worker_env MANAGER_EMAIL)
-VOICE_ALLOWED_NUMBERS=+1xxxxxxxxxx
-VOICE_BASE_URL=https://leadpulse-voice-$PROJECT_NUMBER.$REGION.run.app
-VOICE_MODE=twilio
-VOICE_MIN_INSTANCES=0
-IMAGE=$(gcloud run services describe leadpulse-api --region=$REGION --format='value(spec.template.spec.containers[0].image)')
+gcloud run services delete leadpulse-voice --region=$REGION
+gcloud iam service-accounts delete leadpulse-voice@$PROJECT_ID.$SA
+gcloud projects remove-iam-policy-binding $PROJECT_ID \
+  --member=serviceAccount:leadpulse-voice@$PROJECT_ID.$SA --role=roles/aiplatform.user
+gcloud projects remove-iam-policy-binding $PROJECT_ID \
+  --member=serviceAccount:leadpulse-voice@$PROJECT_ID.$SA --role=roles/datastore.user
+gcloud run services update leadpulse-worker --region=$REGION --remove-secrets=TWILIO_AUTH_TOKEN \
+  --remove-env-vars=TWILIO_ACCOUNT_SID,TWILIO_FROM_NUMBER,VOICE_BASE_URL,VOICE_ALLOWED_NUMBERS,VOICE_ENGINE
+gcloud run services update leadpulse-api --region=$REGION \
+  --remove-env-vars=TWILIO_ACCOUNT_SID,TWILIO_FROM_NUMBER,VOICE_BASE_URL,VOICE_ALLOWED_NUMBERS,VOICE_ENGINE
+gcloud secrets delete twilio-auth-token
 ```
 
-Service settings and the reasons for them (step 11.5):
-
-- **Public ingress:** `--allow-unauthenticated`, because Twilio cannot send a Google identity
-  token. Every webhook is checked against `X-Twilio-Signature` instead, and the stream needs the
-  one-time token.
-- **WebSocket:** Cloud Run supports WebSockets on the normal URL, with nothing to turn on. One
-  call is one WebSocket and stays on one instance for its whole life. The stream token is kept
-  in Firestore, so `/voice/answer` and `/voice/stream` may land on different instances.
-  Session affinity is not needed.
-- **Timeout and size:** `--timeout=900` keeps the stream open past Twilio's 10-minute trial cap.
-  `--concurrency=20 --max-instances=2` is plenty for a demo. CPU is allocated for the whole
-  call, because the open WebSocket counts as an active request.
-
-**Before the demo (about 10 minutes ahead):**
-
-1. `infra/verify-cloud.sh --with-voice`. Every voice line should PASS: the service is Ready and
-   public, `VOICE_BASE_URL` is its URL, an unsigned webhook gets 403, voice and worker read the
-   same `HANDBOOK_PREFIX`, and the worker has the Twilio variables and token.
-2. Keep one voice instance warm, so the first webhook does not wait on a cold start, which the
-   caller hears as silence:
-   `gcloud run services update leadpulse-voice --region=$REGION --min-instances=1`
-3. Check that the Status page shows **Voice agent** as operational.
-4. Make a test call. Open the console, choose **New inquiry**, enter your verified number under
-   Phone, and use the cat-and-rent sample. Answer, press a key at the trial notice, then ask
-   about pets and for a rent discount. After you hang up, the inquiry should show the transcript,
-   a recap and a manager summary that flags the discount.
-
-**Cost:**
-
-- **Twilio:** the trial balance pays for calls, at about 1 to 2 cents a minute to a US number.
-  A trial number costs nothing extra while the trial lasts.
-- **Gemini Live:** Gemini 2.5 Flash Live is billed per token. Audio input is $3 and audio
-  output $12 per million tokens, at Cloud Billing catalog list prices on 2026-12-03. Audio is
-  about 25 tokens a second, so a minute of conversation is a few cents. The model also re-reads
-  the session context on each turn, so a 3-minute call costs on the order of $0.10.
-- **Warm voice instance:** 1 vCPU and 1 GiB cost about $0.07 an hour at most while
-  `--min-instances=1`.
-- Load tests never place calls.
-
-**Afterwards, turn it off.** With `VOICE_MODE=off` the worker never dials and the console hides
-the phone field. The service can stay, scaled to zero, at no cost:
-
-```bash
-gcloud run services update leadpulse-voice --region=$REGION --min-instances=0
-gcloud run services update leadpulse-worker --region=$REGION --update-env-vars=VOICE_MODE=off
-gcloud run services update leadpulse-api --region=$REGION --update-env-vars=VOICE_MODE=off
-```
-
-To remove it entirely, also run `gcloud run services delete leadpulse-voice --region=$REGION`.
-That leaves the `twilio-auth-token` secret, which is free while unused. Delete it with
-`gcloud secrets delete twilio-auth-token`.
+A `remove-iam-policy-binding` that reports the binding does not exist is fine: deleting the
+account already made it unusable.
 
 ## Open the console against the cloud
 
@@ -1157,7 +934,7 @@ gcloud run services update leadpulse-api --region=$REGION --image="$IMAGE"
 gcloud run services update leadpulse-worker --region=$REGION --image="$IMAGE"
 ```
 
-Add `leadpulse-voice` if it exists. An update keeps each service's scaling as it is: a service
+An update keeps each service's scaling as it is: a service
 paused with `--scaling=0` stays paused on the new image and answers "Service Unavailable" (see
 Troubleshooting). `infra/verify-cloud.sh` then reports
 "running image is the one built from HEAD".
@@ -1165,9 +942,8 @@ Troubleshooting). `infra/verify-cloud.sh` then reports
 Property details (the Properties page) need no new env vars or secrets: the details live in
 Firestore next to the inquiries, and photos go to `$BUCKET` under `properties/`. They do need the
 API's conditional `roles/storage.objectUser` grant from step 5; without it, saving details works
-but uploading a photo fails with a 500 and a `403` in the API log. Update **api, worker and
-voice** together: an older worker does not read the details, and an older voice service does not
-use them on calls.
+but uploading a photo fails with a 500 and a `403` in the API log. Update the **api and worker**
+together: an older worker does not read the details.
 
 The load test page needs no new env vars, secrets or IAM: it uses the same `/api/inquiries`
 route, and `GET /api/load/<run>` reads Firestore with one equality filter on `input.load_run`,
@@ -1305,7 +1081,7 @@ it would cost money or send mail:
 | `--with-gemini` | run the smoke inquiry even though the worker uses Gemini (one extraction call) |
 | `--with-email` | run it even though `DELIVERY_MODE` is not `capture` (sends two real emails) |
 | `--with-gmail` | also check Gmail push: the topic and Gmail's publisher grant, the push subscription, the secret mount, the sync and watch jobs, the watch expiry and the last push; runs one `/ops/gmail-sync`, which only reads |
-| `--with-voice` | also check the voice service, its `allUsers` invoker, `VOICE_BASE_URL`, the Twilio secret and the worker's Twilio settings; never places a call |
+| `--with-voice` | also check Talk to an agent: `VOICE_MODE=browser` on the API and worker, the API's 900 s timeout and its Vertex AI role; never opens a session |
 | `--no-smoke` | skip the smoke inquiry and the load run |
 
 `PROJECT`, `REGION` and `PROJECT_NUMBER` default to the course project and can be overridden from
@@ -1358,8 +1134,7 @@ Cloud Run scales the api and worker to zero, so an idle deployment costs little.
 
 - The sweep calls the API every minute, which wakes an instance and reads Firestore.
 - Images in Artifact Registry and objects in the bucket are billed for storage.
-- `leadpulse-voice` with `--min-instances=1` is billed for the whole time it is set.
-- Gemini and Gemini Live are billed per request; Twilio bills each call.
+- Gemini and Gemini Live are billed per request.
 
 To pause without deleting, stop the sweep and set manual scaling to zero. Every request then
 gets "503 Service is disabled", including Pub/Sub pushes, which retry and then dead-letter, so
@@ -1382,8 +1157,6 @@ Pause, scale down and remove (`gcloud scheduler jobs resume` undoes the pause):
 
 ```bash
 gcloud scheduler jobs pause leadpulse-sweep --location=$REGION
-gcloud run services update leadpulse-voice --region=$REGION --min-instances=0
-gcloud run services delete leadpulse-voice --region=$REGION
 gcloud run services delete leadpulse-worker --region=$REGION
 gcloud run services delete leadpulse-api --region=$REGION
 gcloud artifacts docker images delete "$IMAGE" --delete-tags
@@ -1396,12 +1169,11 @@ Firestore data stays until you delete it. Check Cloud Billing for the real charg
 | Symptom | Cause and fix |
 |---|---|
 | Inquiries stay `RECEIVED`; worker log shows **403** on `POST /tasks` | The push lacks a valid identity. Check the subscription's `--push-auth-service-account` is `$TRIGGER_SA` and the audience is exactly `$WORKER_URL`; `trigger` has `roles/run.invoker` on `leadpulse-worker`; the Pub/Sub agent has `roles/iam.serviceAccountTokenCreator` on `trigger`. |
-| Every request (console proxy, `/health`, Pub/Sub push) gets **"Error: Service Unavailable"** / **"Service is disabled"** (503) | The service uses manual scaling with 0 instances (`--scaling=0`, Cloud Run's pause). A new image keeps that setting. Fix: `gcloud run services update leadpulse-api --region=$REGION --scaling=auto`, the same for `leadpulse-worker` (and `leadpulse-voice`), then `gcloud scheduler jobs resume leadpulse-sweep --location=$REGION` if the sweep was paused too. `verify-cloud.sh` flags it. |
+| Every request (console proxy, `/health`, Pub/Sub push) gets **"Error: Service Unavailable"** / **"Service is disabled"** (503) | The service uses manual scaling with 0 instances (`--scaling=0`, Cloud Run's pause). A new image keeps that setting. Fix: `gcloud run services update leadpulse-api --region=$REGION --scaling=auto`, the same for `leadpulse-worker`, then `gcloud scheduler jobs resume leadpulse-sweep --location=$REGION` if the sweep was paused too. `verify-cloud.sh` flags it. |
 | Scheduler job fails with 401 or 403 | Same as above for `leadpulse-api`: OIDC account, audience `$API_URL`, invoker role. |
 | Worker log: packet or `manifest.json` **not found** | `HANDBOOK_PREFIX` on the service does not match the folder in the bucket. Compare `gcloud storage ls gs://$BUCKET/packets/` with the env var, and redeploy with the right value. Also check `storage.objectViewer` on the bucket. |
-| Worker log: **Permission denied** on `aiplatform` / Vertex AI | The worker (or voice) account lacks `roles/aiplatform.user`, or the API is off. Grant the role; it can take a minute to apply. |
+| Worker or API log: **Permission denied** on `aiplatform` / Vertex AI | The worker account (Gemini) or the API account (Talk to an agent) lacks `roles/aiplatform.user`, or the API is off. Grant the role; it can take a minute to apply. |
 | `curl` to the API returns 403 | You are not in `OPERATOR`, or the token is missing. Use `gcloud auth print-identity-token`. |
-| Twilio webhooks get 403 | `VOICE_BASE_URL` differs from the URL Twilio called (scheme, host or a trailing slash). |
-| `--allow-unauthenticated` is refused | An organization policy blocks `allUsers`. The voice service cannot work in that project. |
+| Talk to an agent: **Answer** does nothing, or the orb closes at once | The WebSocket was refused: the inquiry was already answered or ended, or `VOICE_MODE` is not `browser` on the API. A session cut off after about 100 s means the API timeout is still the default; set `--timeout=900`. |
 | `gcloud run deploy` fails with an exec format error | The image was built for arm64. Rebuild with `--platform linux/amd64`. |
 | A pasted command fails with `command not found: #` | Interactive zsh does not treat `#` as a comment. Run `setopt interactivecomments` or drop the comment. |

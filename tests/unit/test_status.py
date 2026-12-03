@@ -149,7 +149,7 @@ def test_gemini_gmail_and_voice_show_when_configured(tmp_path):
         llm_backend="gemini",
         gemini_model="gemini-x",
         gmail_credentials_file=str(creds),
-    ).model_copy(update={"voice_mode": "twilio", "voice_base_url": "https://voice.example"})
+    ).model_copy(update={"voice_mode": "browser"})
     from types import SimpleNamespace
 
     from leadpulse.inbox import KEY
@@ -159,7 +159,7 @@ def test_gemini_gmail_and_voice_show_when_configured(tmp_path):
     app = SimpleNamespace(store=store)
     checks, off = status.deployment_checks(cfg, lambda: app)
     named = dict(checks)
-    assert named["voice"] == "https://voice.example/health"
+    assert "on the API" in named["voice"]()  # pyright: ignore[reportCallIssue]
     assert "gemini-x" in named["gemini"]()  # pyright: ignore[reportCallIssue]
     with pytest.raises(status.Slow, match="push not started"):
         named["gmail"]()  # pyright: ignore[reportCallIssue]

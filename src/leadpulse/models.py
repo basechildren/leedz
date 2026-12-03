@@ -25,6 +25,8 @@ class Inquiry(BaseModel):
     message: str = Field(min_length=1, max_length=6000)
     reply_to: str = Field(max_length=254, default="prospect@example.test")
     phone: str | None = Field(default=None, max_length=20)
+    # Ask the prospect to talk to the agent first (as an inquiry with a phone number does).
+    talk: bool = False
     # Marks an inquiry as part of a load test run (see loadtest.py); None for real inquiries.
     load_run: str | None = Field(default=None, pattern=r"^[a-z0-9]{4,16}$")
 

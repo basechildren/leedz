@@ -1,5 +1,5 @@
-"""HTTP entry point. ROLE=api serves the console, /api and /ops; ROLE=worker only the Pub/Sub push
-endpoint; ROLE=voice the call webhooks.
+"""HTTP entry point. ROLE=api serves the console, /api (including the Talk to an agent WebSocket)
+and /ops; ROLE=worker only the Pub/Sub push endpoint.
 """
 
 import asyncio
@@ -8,16 +8,15 @@ import json
 import logging
 import os
 import threading
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import get_args
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request, WebSocket
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from leadpulse import __version__, loadtest, scaling
+from leadpulse import __version__, live, loadtest, scaling
 from leadpulse import status as service_status
 from leadpulse.config import Settings, get_settings
 from leadpulse.email_intake import read_eml
@@ -75,6 +74,8 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
                             svc().process(row["id"])
                         except Busy:
                             continue
+                    if cfg.voice_mode == "browser":
+                        svc().expire_calls()  # in the cloud, /ops/sweep does this
                 except Exception:
                     log.exception("local worker cycle failed")
                 stop.wait(cfg.local_poll_seconds)
@@ -89,26 +90,8 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
 
         threads = []
 
-        def unanswered():
-            # A simulated phone rings for voice_ring_seconds, then counts as no-answer.
-            while not stop.wait(2):
-                try:
-                    cutoff = time.time() - cfg.voice_ring_seconds
-                    for row in svc().store.recent(100):
-                        call = row.get("call") or {}
-                        if (
-                            row["state"] == "CALLING"
-                            and not call.get("answered")
-                            and call.get("started", time.time()) < cutoff
-                        ):
-                            svc().call_ended(row["id"], "no-answer")
-                except Exception:
-                    log.exception("simulated ring timeout failed")
-
-        if cfg.role == "voice":
+        if cfg.role == "api" and cfg.voice_mode == "browser":
             threading.Thread(target=warm, daemon=True).start()
-            if cfg.voice_mode == "simulated":
-                threading.Thread(target=unanswered, daemon=True).start()
         if cfg.profile == "local" and cfg.role == "api":
             for _ in range(cfg.worker_threads):
                 t = threading.Thread(target=loop, daemon=True)
@@ -135,12 +118,6 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.get("/health")
     def health_check():
         return {"status": "ok", "version": __version__, "git_sha": cfg.git_sha}
-
-    if cfg.role == "voice":
-        from leadpulse.voice_routes import register_voice_routes
-
-        register_voice_routes(app, cfg, svc)
-        return app
 
     if cfg.role == "worker":
         # Pub/Sub acks a 2xx and redelivers anything else with backoff, dead-lettering after
@@ -174,11 +151,8 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             "emulators": bool(os.environ.get("FIRESTORE_EMULATOR_HOST")),
             "gmail": gmail_configured,
             "load": {"max": loadtest.MAX_RUN, "questions": loadtest.QUESTIONS},
-            # The worker places calls; the API's voice settings should match it (manual-setup.md).
-            # Twilio mode without a voice service URL cannot call anyone, so it reads as off.
-            "voice": "off"
-            if cfg.voice_mode == "twilio" and not cfg.voice_base_url
-            else cfg.voice_mode,
+            # The worker parks inquiries for a session; the API's setting should match it.
+            "voice": cfg.voice_mode,
         }
 
     @app.get("/api/status")
@@ -465,6 +439,38 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         except KeyError as exc:
             raise HTTPException(404, "Unknown document") from exc
         return Response(data, media_type="application/pdf")
+
+    @app.websocket("/api/inquiries/{key}/talk")
+    async def talk(ws: WebSocket, key: str):
+        """Talk to an agent: the console streams the mic here and plays the agent's audio. Only
+        one session per inquiry, and only while it is waiting (state CALLING, not answered)."""
+        await ws.accept()
+        claimed = False
+
+        def answer(old):
+            nonlocal claimed
+            claimed = False
+            call = (old or {}).get("call") or {}
+            if not old or old["state"] != "CALLING" or not call or call.get("answered"):
+                return None
+            if call.get("ended") or not old.get("result"):
+                return None
+            claimed = True
+            return {**old, "call": {**call, "answered": True, "status": "IN_PROGRESS"}}
+
+        if cfg.voice_mode == "browser":
+            await asyncio.to_thread(svc().store.mutate, key, answer)
+        if not claimed:
+            return await ws.close(code=1008)
+        await live.Call(cfg, svc(), key, live.BrowserTransport(ws)).run()
+
+    @app.post("/api/inquiries/{key}/decline")
+    def decline(key: str):
+        """The prospect declined the session: send the email reply now."""
+        row = svc().call_ended(key, "declined", unanswered_only=True)
+        if row is None:
+            raise HTTPException(404, "No session waiting for this inquiry")
+        return {"state": row["state"], "call": row["call"]["status"]}
 
     @app.post("/ops/sweep")
     def sweep():

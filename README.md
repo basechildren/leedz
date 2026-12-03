@@ -36,7 +36,7 @@ For Python and console development, install Python 3.15, uv, Node 26 and pnpm 12
 |---|---|---|
 | `make dev` | SQLite in `.leadpulse/`, worker threads, captured email | Edit the API or console with minimal setup |
 | `make up` | Firestore and Pub/Sub emulators, separate workers, fake Cloud Storage, Redis and Mailpit | Exercise the same service boundaries as the cloud deployment |
-| `make voice-up` | Compose plus the simulated phone on port 8030 | Rehearse a voice callback. Gemini Live uses Vertex AI credits. See the [voice setup](docs/voice-agent.md). |
+| `make voice-up` | Compose with Talk to an agent in the console | Talk to the Gemini Live agent from the browser. Uses Vertex AI credits. See [Talk to an agent](docs/talk-to-an-agent.md). |
 
 Use `make logs` to follow an inquiry through the API and worker. `make down` stops Compose
 and discards in-memory emulator state. `make help` lists the other commands.
@@ -80,7 +80,7 @@ payload returns HTTP 409. Use `leadpulse --help` for the status and maintenance 
 | Property details (Properties page), photos, the fair-housing rule | [Property details](src/leadpulse/profiles.py), [console page](console/src/components/PropertyProfiles.tsx) |
 | A property or lease packet | Edit [property inputs](documents/properties/) and run `make packets`. The generator builds the PDFs and manifests in [packets](src/leadpulse/packets/). |
 | Inbox, documents or service status UI | [Console development guide](console/README.md) |
-| Phone callbacks | [Voice HTTP routes](src/leadpulse/voice_routes.py), [voice service guide](docs/voice-agent.md) |
+| Talk to an agent | [Gemini Live agent](src/leadpulse/live.py), [console audio](console/src/agent.ts), [guide](docs/talk-to-an-agent.md) |
 | Runtime settings | [Settings and defaults](src/leadpulse/config.py), [local environment example](.env.example), [Compose overrides](docker-compose.yaml) |
 
 Follow an inquiry from acceptance to acknowledgement in the [architecture guide](docs/architecture.md).
