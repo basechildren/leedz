@@ -1,10 +1,14 @@
 # Service icons
 
-Used by the system map on the Load test page.
+Used by the system map on the Load test page. They match Figure 1 of the project proposal.
 
-- `cloud-run`, `cloud-storage`, `vertex-ai`: Google Cloud core product icons, and `pubsub`,
-  `firestore`, `cloud-scheduler`: Google Cloud product icons (legacy set), both from
-  https://cloud.google.com/icons. Google provides them for architecture diagrams that refer to
-  its products.
-- `gmail`, `twilio`, `redis`: marks from Simple Icons (https://simpleicons.org, CC0-1.0), filled
-  with each brand's colour. The logos remain trademarks of their owners.
+- `cloud-run.svg`, `cloud-storage.svg`: Google Cloud core product icons, from
+  https://cloud.google.com/icons.
+- `firestore.svg` (Databases), `pubsub.svg` (Data Analytics), `cloud-scheduler.svg` (Integration
+  Services), `gemini.svg` (Agents): Google Cloud category icons, from the same page, as used in
+  the proposal's diagram.
+- `gmail.png`: the Gmail product icon served by Google (ssl.gstatic.com/images/branding/product).
+- `redis.svg`: the Redis cube logo, from Devicon (MIT).
+- `twilio.svg`: the Twilio mark, from Simple Icons (CC0-1.0), in Twilio red.
+
+The logos remain trademarks of their owners; Google provides its icons for architecture diagrams.

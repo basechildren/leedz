@@ -40,58 +40,58 @@ const NODES: Record<NodeId, Node> = {
     sub: "Prospect email",
     x: 9,
     y: 64,
-    icon: "gmail",
+    icon: "gmail.png",
     service: ["fake-gmail", "gmail"],
   },
-  api: { name: "API service", sub: "Cloud Run · FastAPI", x: 29, y: 40, icon: "cloud-run", service: ["api"] },
+  api: { name: "API service", sub: "Cloud Run · FastAPI", x: 29, y: 40, icon: "cloud-run.svg", service: ["api"] },
   firestore: {
     name: "Firestore",
     sub: "Inquiries · outbox · claims",
     x: 50,
     y: 13,
-    icon: "firestore",
+    icon: "firestore.svg",
     service: ["firestore"],
   },
-  gemini: { name: "Gemini API", sub: "Vertex AI", x: 71, y: 13, icon: "vertex-ai", service: ["gemini"] },
-  tasks: { name: "Pub/Sub", sub: "lead-tasks · auth push", x: 50, y: 40, icon: "pubsub", service: ["pubsub"] },
+  gemini: { name: "Gemini API", sub: "Vertex AI", x: 71, y: 13, icon: "gemini.svg", service: ["gemini"] },
+  tasks: { name: "Pub/Sub", sub: "lead-tasks · auth push", x: 50, y: 40, icon: "pubsub.svg", service: ["pubsub"] },
   worker: {
     name: "Inquiry worker",
     sub: "Cloud Run · Python",
     x: 71,
     y: 40,
-    icon: "cloud-run",
+    icon: "cloud-run.svg",
     service: ["worker"],
   },
-  events: { name: "Pub/Sub", sub: "gmail-events", x: 29, y: 64, icon: "pubsub", service: ["gmail"] },
+  events: { name: "Pub/Sub", sub: "gmail-events", x: 29, y: 64, icon: "pubsub.svg", service: ["gmail"] },
   dead: {
     name: "Dead-letter topic",
     sub: "Inspection subscription",
     x: 50,
     y: 64,
-    icon: "pubsub",
+    icon: "pubsub.svg",
     service: ["pubsub"],
     tone: "danger",
   },
-  voice: { name: "Voice agent", sub: "Cloud Run · Gemini Live", x: 71, y: 64, icon: "cloud-run", service: ["voice"] },
+  voice: { name: "Voice agent", sub: "Cloud Run · Gemini Live", x: 71, y: 64, icon: "cloud-run.svg", service: ["voice"] },
   scheduler: {
     name: "Cloud Scheduler",
     sub: "Watch + recovery",
     x: 29,
     y: 88,
-    icon: "cloud-scheduler",
+    icon: "cloud-scheduler.svg",
     service: ["scheduler"],
   },
-  redis: { name: "Redis", sub: "Retrieval cache", x: 50, y: 88, icon: "redis", service: ["redis"] },
-  gcs: { name: "Cloud Storage", sub: "PDFs · chunks · BM25S", x: 71, y: 88, icon: "cloud-storage", service: ["gcs"] },
+  redis: { name: "Redis", sub: "Retrieval cache", x: 50, y: 88, icon: "redis.svg", service: ["redis"] },
+  gcs: { name: "Cloud Storage", sub: "PDFs · chunks · BM25S", x: 71, y: 88, icon: "cloud-storage.svg", service: ["gcs"] },
   gmail: {
     name: "Gmail API",
     sub: "Summary · prospect reply",
     x: 91,
     y: 40,
-    icon: "gmail",
+    icon: "gmail.png",
     service: ["mail", "mailpit"],
   },
-  twilio: { name: "Twilio", sub: "Programmable Voice", x: 91, y: 64, icon: "twilio" },
+  twilio: { name: "Twilio", sub: "Programmable Voice", x: 91, y: 64, icon: "twilio.svg" },
 };
 
 type Edge = {
@@ -167,7 +167,7 @@ function Icon({ icon }: { icon?: string }) {
       </svg>
     );
   }
-  return <img className="node-icon" src={`/icons/${icon}.svg`} alt="" onError={() => setMissing(true)} />;
+  return <img className="node-icon" src={`/icons/${icon}`} alt="" onError={() => setMissing(true)} />;
 }
 
 /** Live counts per node, from the inquiries the console already polls and the running load
