@@ -304,6 +304,23 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         info = next((r for r in registered() if r["run"] == run), None)
         return {**loadtest.metrics(run, rows), "info": info}
 
+    @app.delete("/api/load/{run}")
+    def delete_load_run(run: str):
+        """Delete a finished (or stalled) load run: its tagged inquiries and its record.
+
+        Only documents whose input.load_run equals this run id are deleted; real inquiries have
+        no load tag and are never touched. Deleting a run that is already gone succeeds.
+        """
+        key = run_id(run)
+        info = next((r for r in registered() if r["run"] == key), None)
+        rows = svc().store.by_load_run(key, loadtest.MAX_RUN + 10)
+        if loadtest.still_running(rows, info):
+            raise HTTPException(409, "This run is still in progress; delete it when it finishes")
+        deleted = svc().store.delete_load_run(key)
+        svc().store.mutate_meta(loadtest.REGISTRY, lambda old: loadtest.unregister(old, key))
+        log.info("deleted load run %s: %d inquiries", key, deleted)
+        return {"run": key, "deleted": deleted, "record": info is not None}
+
     @app.post("/api/load/{run}/gmail")
     def load_from_gmail(run: str, body: dict):
         """Import a run's emails into the Gmail test inbox, then sync it. Bounded; sends nothing."""

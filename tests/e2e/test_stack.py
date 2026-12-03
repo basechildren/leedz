@@ -382,3 +382,42 @@ def test_status_page_names_unused_services_once_at_the_end():
         assert "API" in listed and not set(off) & set(listed)
         assert page.get_by_text("Not configured").count() == 0
         browser.close()
+
+
+def test_deleting_a_run_from_compare_runs_removes_only_its_load_inquiries():
+    """Delete a finished run from the console; Firestore keeps every other inquiry."""
+    from playwright.sync_api import sync_playwright
+
+    run = uuid.uuid4().hex[:8]
+    call(f"/api/load/{run}", {"size": 3, "source": "api"})
+    tagged = [submit(f"load-{run}-{n}", load_run=run)[0] for n in range(3)]
+    real, _ = submit("keep-real")
+    for row in tagged:
+        wait(row["id"])
+    wait(real["id"])
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(API)
+        page.get_by_role("button", name="Load test", exact=True).click()
+        page.get_by_role("tab", name="Compare runs").click()
+        button = page.locator('button[aria-label^="Delete run"][aria-label*="N=3 · API"]').first
+        button.wait_for(state="attached", timeout=15_000)
+        button.hover()
+        button.click()
+        dialog = page.get_by_role("dialog")
+        assert "This removes its 3 load-test inquiries" in dialog.inner_text()
+        assert "can't be undone" in dialog.inner_text()
+        dialog.get_by_role("button", name="Delete run").click()
+        dialog.wait_for(state="detached")
+        browser.close()
+
+    _, runs = call("/api/load")
+    assert run not in [r["run"] for r in runs]
+    _, metrics = call(f"/api/load/{run}")
+    assert metrics["accepted"] == 0
+    _, kept = call(f"/api/inquiries/{real['id']}")
+    assert kept["id"] == real["id"]
+    status, again = call(f"/api/load/{run}", method="DELETE")
+    assert status == 200 and again["deleted"] == 0

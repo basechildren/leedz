@@ -17,6 +17,7 @@ class Store(Protocol):
     def recent(self, limit: int) -> list[Record]: ...
     def pending(self, limit: int) -> list[Record]: ...
     def by_load_run(self, run: str, limit: int) -> list[Record]: ...
+    def delete_load_run(self, run: str) -> int: ...
     def beat(self, name: str) -> None: ...
     def meta(self, name: str) -> Record | None: ...
     def mutate_meta(self, name: str, change: Change) -> Record | None: ...
@@ -82,6 +83,16 @@ class SQLiteStore:
                 (run, limit),
             )
             return [json.loads(s[0]) for s in rows]
+
+    def delete_load_run(self, run: str) -> int:
+        """Delete the inquiries tagged with this load run, and nothing else."""
+        if not run:
+            return 0
+        with self.connect() as db:
+            cursor = db.execute(
+                "DELETE FROM leads WHERE json_extract(data,'$.input.load_run')=?", (run,)
+            )
+            return cursor.rowcount
 
     def beat(self, name: str) -> None:
         with self.connect() as db:
@@ -151,6 +162,29 @@ class FirestoreStore:
 
         query = self.collection.where(filter=FieldFilter("input.load_run", "==", run)).limit(limit)
         return [d for s in query.stream() if (d := s.to_dict()) is not None]
+
+    def delete_load_run(self, run: str, batch: int = 400) -> int:
+        """Delete the inquiries tagged with this load run, in batches. Each document's tag is
+        checked again before it is deleted, so an untagged (real) inquiry is never touched."""
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        if not run:
+            return 0
+        deleted = 0
+        while True:
+            query = self.collection.where(filter=FieldFilter("input.load_run", "==", run))
+            snaps = [
+                s
+                for s in query.limit(batch).stream()
+                if ((s.to_dict() or {}).get("input") or {}).get("load_run") == run
+            ]
+            if not snaps:
+                return deleted
+            writes = self.db.batch()
+            for snap in snaps:
+                writes.delete(snap.reference)
+            writes.commit()
+            deleted += len(snaps)
 
     def beat(self, name: str) -> None:
         self.beats.document(name).set({"t": time.time()})

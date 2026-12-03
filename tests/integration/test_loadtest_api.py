@@ -122,3 +122,51 @@ def test_the_registry_keeps_recent_runs_once():
     runs = registry["runs"]
     assert len(runs) == loadtest.KEEP_RUNS and runs[0] == {**runs[0], "run": "r0104", "size": 2}
     assert [r["run"] for r in runs].count("r0104") == 1
+
+
+def test_deleting_a_run_removes_only_its_tagged_inquiries(cfg):
+    workflow = Workflow(cfg)
+    client = TestClient(create_app(cfg, workflow))  # no lifespan: nothing processes by itself
+    real = workflow.accept(
+        Inquiry(property_id="aspen-court", source_id="real-9", message="Is parking included?")
+    )
+    other = workflow.accept(
+        Inquiry(property_id="aspen-court", source_id="load-keep1-0", message="Pets?",
+                load_run="keep1")
+    )  # fmt: skip
+    client.post("/api/load/del1", json={"size": 3, "workers": 2})
+    keys = [
+        workflow.accept(
+            Inquiry(property_id="pine-court", source_id=f"load-del1-{n}",
+                    message="Is parking included?", load_run="del1")
+        )["id"]
+        for n in range(3)
+    ]  # fmt: skip
+
+    # Still in flight: refused, and nothing is deleted.
+    refused = client.delete("/api/load/del1")
+    assert refused.status_code == 409 and len(workflow.store.by_load_run("del1", 10)) == 3
+
+    for key in keys:
+        workflow.process(key)
+    gone = client.delete("/api/load/del1").json()
+    assert gone == {"run": "del1", "deleted": 3, "record": True}
+    assert workflow.store.by_load_run("del1", 10) == []
+    assert [r["run"] for r in client.get("/api/load").json()] == []
+    # Real inquiries and other runs are untouched; deleting again is fine.
+    assert workflow.store.get(real["id"]) and workflow.store.get(other["id"])
+    assert client.delete("/api/load/del1").json() == {"run": "del1", "deleted": 0, "record": False}
+    assert client.delete("/api/load/Bad!").status_code == 400
+
+
+def test_a_stalled_run_can_be_deleted():
+    from leadpulse import loadtest
+
+    now = 10_000.0
+    stuck = [{"state": "PROCESSING", "created": now - 3600, "claimed": now - 3500}]
+    fresh = [{"state": "PROCESSING", "created": now - 5}]
+    info = {"size": 2, "started": now - 30}
+    assert not loadtest.still_running(stuck, None, now)
+    assert loadtest.still_running(fresh, None, now)
+    assert loadtest.still_running([], info, now)  # registered, still being sent
+    assert not loadtest.still_running([], {**info, "started": now - 3600}, now)

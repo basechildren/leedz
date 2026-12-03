@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request } from "../api";
-import { runDetails, runTime, workersShort, workersText } from "../runLabel";
+import { runDetails, runTime, runTitle, workersShort, workersText } from "../runLabel";
 import type { LoadMetrics, LoadRunInfo } from "../types";
 import { usePoll } from "../usePoll";
 
@@ -90,6 +90,56 @@ function LatencyChart({ rows }: { rows: Row[] }) {
   );
 }
 
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M6 2h4M2.5 4h11M4 4l.7 9.2a1 1 0 0 0 1 .8h4.6a1 1 0 0 0 1-.8L12 4M6.5 6.5v5M9.5 6.5v5"
+        fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** "Delete run 2 workers · N=100…?" with what it removes; nothing else in the inbox is touched. */
+function ConfirmDelete({ runs, busy, error, onCancel, onConfirm }: {
+  runs: LoadRunInfo[];
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = dialog.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+  const total = runs.reduce((n, r) => n + r.size, 0);
+  const one = runs.length === 1;
+  return (
+    <dialog ref={dialog} onClose={onCancel} aria-labelledby="delete-title" className="confirm">
+      <form method="dialog" onSubmit={(e) => { e.preventDefault(); onConfirm(); }}>
+        <h2 id="delete-title">{one ? `Delete run ${runTitle(runs[0])}?` : `Delete ${runs.length} runs?`}</h2>
+        <p>
+          This removes {one ? "its" : "their"} {total} load-test inquir{total === 1 ? "y" : "ies"} and{" "}
+          {one ? "its" : "their"} numbers. Other inquiries are not affected. This can't be undone.
+        </p>
+        {!one && (
+          <ul className="confirm-list muted">
+            {runs.slice(0, 8).map((r) => <li key={r.run}>{runTitle(r)}</li>)}
+            {runs.length > 8 && <li>and {runs.length - 8} more</li>}
+          </ul>
+        )}
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="button danger" disabled={busy} autoFocus>
+            {busy ? "Deleting…" : one ? "Delete run" : `Delete ${runs.length} runs`}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 type Section = { key: string; title: string; detail: string; runs: LoadRunInfo[] };
 
 /** Sweeps first (newest first), then the runs that belong to no sweep. */
@@ -117,7 +167,35 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
   const [runs, setRuns] = useState<LoadRunInfo[] | null>(null);
   const [picked, setPicked] = useState<string[] | null>(null); // null until the first list loads
   const [metrics, setMetrics] = useState<Record<string, LoadMetrics>>({});
+  const [doomed, setDoomed] = useState<LoadRunInfo[] | null>(null); // runs awaiting confirmation
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const chosen = picked ?? [];
+
+  async function remove(list: LoadRunInfo[]) {
+    setDeleting(true);
+    setDeleteError("");
+    const gone: string[] = [];
+    try {
+      for (const r of list) {
+        await request(`/api/load/${r.run}`, { method: "DELETE" });
+        gone.push(r.run);
+      }
+      setDoomed(null);
+    } catch (e) {
+      const left = list.length - gone.length;
+      setDeleteError(`${String(e).replace(/^Error: /, "")}${left > 1 ? ` (${left} runs not deleted)` : ""}`);
+      setDoomed(list.filter((r) => !gone.includes(r.run)));
+    } finally {
+      setRuns((old) => (old ?? []).filter((r) => !gone.includes(r.run)));
+      setPicked((old) => (old ?? []).filter((id) => !gone.includes(id)));
+      setDeleting(false);
+    }
+  }
+  const ask = (list: LoadRunInfo[]) => {
+    setDeleteError("");
+    setDoomed(list);
+  };
 
   usePoll(async () => {
     const list = await request<LoadRunInfo[]>("/api/load").catch(() => null);
@@ -172,7 +250,13 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
         <div className="picker-head">
           <span className="tabular" aria-live="polite"><strong>{chosen.length}</strong> of {MAX_PICK} selected</span>
           {chosen.length > 0 && (
-            <button className="button text" onClick={() => setPicked([])}>Clear</button>
+            <span className="picker-actions">
+              <button className="button text danger-text"
+                onClick={() => ask((runs ?? []).filter((r) => chosen.includes(r.run)))}>
+                Delete selected
+              </button>
+              <button className="button text" onClick={() => setPicked([])}>Clear</button>
+            </span>
           )}
         </div>
         <div className="picker-list" role="group" aria-label="Runs to compare">
@@ -181,13 +265,21 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
             const on = ids.filter((id) => chosen.includes(id)).length;
             return (
               <div className="picker-group" key={sec.key}>
-                <label className="picker-group-head">
-                  <input type="checkbox" checked={on === ids.length} aria-label={`Select all of ${sec.title.toLowerCase()} ${sec.detail}`}
-                    ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length; }}
-                    disabled={!on && full} onChange={() => toggleSection(sec)} />
-                  <span className="picker-title">{sec.title}</span>
-                  <span className="muted tabular">{sec.detail}</span>
-                </label>
+                <div className="picker-group-head">
+                  <label>
+                    <input type="checkbox" checked={on === ids.length} aria-label={`Select all of ${sec.title.toLowerCase()} ${sec.detail}`}
+                      ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length; }}
+                      disabled={!on && full} onChange={() => toggleSection(sec)} />
+                    <span className="picker-title">{sec.title}</span>
+                    <span className="muted tabular">{sec.detail}</span>
+                  </label>
+                  {sec.key !== "single" && (
+                    <button className="icon-button" onClick={() => ask(sec.runs)}
+                      aria-label={`Delete sweep ${sec.detail}`} title="Delete this sweep">
+                      <TrashIcon />
+                    </button>
+                  )}
+                </div>
                 <ul>
                   {sec.runs.map((r) => {
                     const checked = chosen.includes(r.run);
@@ -199,6 +291,10 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
                           <span className="picker-run">{workersText(r)}</span>
                           <span className="muted tabular">{runDetails(r)}</span>
                         </label>
+                        <button className="icon-button" onClick={() => ask([r])}
+                          aria-label={`Delete run ${runTitle(r)}`} title="Delete this run">
+                          <TrashIcon />
+                        </button>
                       </li>
                     );
                   })}
@@ -209,6 +305,10 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
         </div>
         {full && <p className="muted footnote">That is the most a comparison shows; clear one to add another.</p>}
       </div>
+      {doomed && doomed.length > 0 && (
+        <ConfirmDelete runs={doomed} busy={deleting} error={deleteError}
+          onCancel={() => !deleting && setDoomed(null)} onConfirm={() => void remove(doomed)} />
+      )}
 
       {rows.length === 0 ? (
         <p className="muted compare-none">Select runs above to compare them.</p>

@@ -157,6 +157,28 @@ def run_info(run_id: str, body: dict, now: float | None = None) -> dict:
     }
 
 
+STALE_SECONDS = 10 * 60  # a run with no progress for this long may be deleted even if unfinished
+
+
+def still_running(rows: list[dict], info: dict | None, now: float | None = None) -> bool:
+    """True while a run is in progress: inquiries still being sent or processed recently."""
+    now = time.time() if now is None else now
+    recent = now - STALE_SECONDS
+    for r in rows:
+        if r["state"] in TERMINAL:
+            continue
+        touched = max(r.get("created") or 0, r.get("dispatched") or 0, r.get("claimed") or 0)
+        if touched > recent:
+            return True
+    # Registered but not all of its inquiries have arrived yet (the browser is still sending).
+    return bool(info) and len(rows) < info["size"] and info["started"] > recent
+
+
+def unregister(registry: dict | None, run_id: str) -> dict:
+    """The registry without this run."""
+    return {"runs": [r for r in (registry or {}).get("runs", []) if r["run"] != run_id]}
+
+
 def register(registry: dict | None, info: dict) -> dict:
     """The registry with this run first (replacing an earlier entry for the same id)."""
     runs = [r for r in (registry or {}).get("runs", []) if r["run"] != info["run"]]
