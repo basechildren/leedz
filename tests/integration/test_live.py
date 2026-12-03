@@ -185,9 +185,12 @@ def test_live_call_uses_handbook_and_flags(tmp_path, fake_live):
     assert "Caller: Can I have a cat? Can you lower the rent?" in summary
     needs = summary.split("Needs your answer", 1)[1]
     assert ". Can you give me a discount on rent?\n   Why:" in needs
-    assert ". Tour on Saturday (scheduling)\n" in needs
+    assert ". Tour on Saturday\n   Why: Asked on the call." in needs
     # The caller's own rent request is flagged by code even though the model searched instead.
-    assert ". Can you lower the rent? (asked on the call)\n" in needs
+    assert ". Can you lower the rent?\n   Why: Asked on the call. Rent" in needs
+    recap = final["deliveries"]["prospect"]["body"]
+    assert "Your question about the rent, fees or discounts" in recap
+    assert "lower the rent" not in recap  # negotiation is not repeated back word for word
     assert final["deliveries"]["prospect"]["subject"].startswith("Recap of our call")
 
 
@@ -264,10 +267,13 @@ def test_deep_call_gathers_details_tour_and_negotiation(tmp_path, fake_live):
     assert "Learned on the call: Move-in: March 1; Occupants: 2 adults; Pets: one dog" in summary
     assert "Tour requested: Saturday 11 am (or Sunday afternoon), to confirm" in summary
     needs = summary.split("Needs your answer", 1)[1]
-    assert ". Tour requested for Saturday 11 am; confirm the time" in needs
+    assert ". Tour request for Saturday 11 am (to confirm)\n" in needs
     assert ". Waive the deposit for signing today\n" in needs
     # The caller's own words are flagged too, in code.
-    assert ". Can you waive the deposit if I sign today? (asked on the call)\n" in needs
+    assert ". Can you waive the deposit if I sign today?\n" in needs
+    recap = final["deliveries"]["prospect"]["body"]
+    assert "- Tour request for Saturday 11 am (to confirm)" in recap
+    assert "waive" not in recap.lower()
 
 
 def test_long_call_is_told_to_wrap_up(tmp_path, fake_live):

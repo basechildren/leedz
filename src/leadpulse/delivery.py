@@ -1,6 +1,7 @@
 """Build the prospect reply and the manager summary, and send them (capture, SMTP or Gmail)."""
 
 import base64
+import re
 import smtplib
 from email.message import EmailMessage
 
@@ -85,7 +86,19 @@ def call_lines(call: dict) -> tuple[list[str], list[dict], list[str]]:
     if spoken:
         names = {"agent": "Agent", "caller": "Caller"}
         transcript = [f"{names.get(t['who'], t['who'])}: {t['text']}" for t in spoken]
-    return transcript, answered, list(dict.fromkeys(flagged))
+    return transcript, answered, distinct(flagged)
+
+
+def distinct(questions: list[str]) -> list[str]:
+    """Drop repeats that differ only in case, punctuation or spacing (the agent may flag what a
+    handbook search already flagged)."""
+    out, seen = [], set()
+    for q in questions:
+        key = " ".join(re.sub(r"[^\w$]+", " ", q.lower()).split())
+        if key and key not in seen:
+            seen.add(key)
+            out.append(q)
+    return out
 
 
 def open_questions(result: dict) -> list[dict]:
@@ -141,7 +154,10 @@ def follow_up_list(questions: list[str]) -> list[str]:
 def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged: list[str]):
     name = PROPERTIES[record["input"]["property_id"]]
     talked = bool((record.get("call") or {}).get("answered"))
-    pending = pending_for_prospect(result) + flagged
+    pending = pending_for_prospect(result) + [
+        FOR_PROSPECT.get(rule_kind(q) or "", q) for q in flagged
+    ]
+    pending = distinct([q for q in pending if q])
     answers = list(result["answers"]) + call_answers
     lines = [greeting(result.get("fields") or {}), ""]
     if talked:

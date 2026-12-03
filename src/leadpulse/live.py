@@ -96,7 +96,8 @@ TOOLS = [
     {
         "name": "flag_for_manager",
         "description": (
-            "Record something only the property manager can handle: rent negotiation,"
+            "Record something the caller actually asked that only the property manager can"
+            " handle: rent negotiation,"
             " discounts, deposit waivers, exceptions, sending photos, questions about other"
             " tenants, a request to speak with a person, or anything the handbook did not answer."
         ),
@@ -301,12 +302,15 @@ class Call:
             }
 
     def flag(self, question: str, reason: str = ""):
+        """The question alone goes into the emails (the recap repeats it to the prospect); the
+        model's reason is kept on the turn for the record."""
         self.add_turn(
             {
                 "at": time.time(),
                 "question": question,
                 "answers": [],
-                "review": [question + (f" ({reason})" if reason else "")],
+                "review": [question],
+                "reason": reason,
             }
         )
 
@@ -352,7 +356,7 @@ class Call:
             self.update_call(lambda call: {**call, "tour": tour})
             if same("tour " + when) not in self.flagged:
                 self.flagged.add(same("tour " + when))
-                self.flag(f"Tour requested for {when}; confirm the time with the prospect", notes)
+                self.flag(f"Tour request for {when} (to confirm)", notes)
             await self.transport.event({"type": "tool", "name": name, "args": tour})
             return {"recorded": True, "say": "The manager will confirm the tour time."}
         if name == "end_call":
