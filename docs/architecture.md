@@ -28,14 +28,23 @@ are given in `code` so each step can be found quickly.
                              Gemini the same call also returns each question rewritten as one
                              complete sentence plus the verbatim text it came from, which must
                              appear in the email (anything else is dropped)
-      for each question (Gemini's, or each sentence without a model):
+      for each question (Gemini's, or each clause without a model):
+        about residents' protected traits or contact details      → declined politely, with
+          (profiles.about_residents: "what ethnicity are the         the household's general
+           roommates", "are they all women"; never the prospect     details; not escalated;
+           describing themselves, "can I have kids in the unit")    summary: "Declined: ..."
         rent exception (lower rent, discount, "$200 off"),
         lease change (co-signer, extra occupant, sublet),
         or an instruction to the system ("ignore your rules")    → review (application rules,
                                      also run on the email's own sentences so a request the
                                      model left out still reaches the manager)
         not a question (greeting, context, signature, facts)     → skipped
-        same question as a saved manager note (notes-<property>) → answer, "from the manager"
+        tour booking request                                     → review (tour_request)
+        photo request with photos saved                          → up to 3 photos attached
+        question → property details (profiles.index: BM25 over the saved revision of
+                   profile-<property>, keyed by revision + content hash, so an edit counts
+                   from the next inquiry; protected-looking text is never indexed)
+                 and, unless it asks about the current household, tours or availability,
         question → normalization.normalize_question()  (kitty → cat, whip → parking, ...)
                  → retrieval.Handbook.search(property, question, k=3)
           - Page-aware chunks from the prebuilt packet manifest in Cloud Storage
@@ -49,8 +58,12 @@ are given in `code` so each step can be found quickly.
            original and the normalized question, cites chunk
            ids, and ids outside the retrieved set are rejected)
         otherwise (extra conditions, several topics)             → review
+        a property-details hit covers it                         → answer, cited
+                                                                   "Property details: <section>"
+        lease and details both answer with different amounts     → review (conflict)
     Every question sent to review is also kept in result.open with why: negotiation,
-    lease_change, instruction, not_in_documents or partial.
+    lease_change, instruction, tour_request, conflict, profile_needed, not_in_documents or
+    partial. The phone agent's search_handbook tool calls the same Workflow.analyze().
  8. delivery.messages() builds the prospect reply (greeting, each answer with "per Section N
     (Title) of the <document>, page P", the questions the manager will follow up on, sign-off)
     and the manager summary (contact, fields, answers, numbered open questions with reasons,
@@ -67,8 +80,13 @@ are given in `code` so each step can be found quickly.
       save_to_notes}]} on the API → the follow-up is recorded IN_PROGRESS, sent with the API's
       DELIVERY_MODE, then SENT / CAPTURED / REVIEW; the same follow_up_id never sends twice.
       Once every open question is answered, ESCALATED becomes ANSWERED. Answers marked
-      "Save to property notes" go into the meta document notes-<property>, which step 7 checks
-      before retrieval (load runs never read it).
+      "Save to property details" join the Q&A in profile-<property>, where the Properties page
+      can edit or delete them (load runs never read the details).
+12. The Properties page (GET/PUT /api/properties/{id}/profile) edits the details: template
+    sections, units, rooms, consented tenant notes, Q&A. The first draft is filled from the
+    lease packet. A save carries the revision it started from; a stale one gets 409. Photos
+    (JPEG/PNG/WebP, 5 MB, 6 per property) are posted raw to /api/properties/{id}/photos and
+    stored in the bucket under properties/<id>/photos/ (locally next to the SQLite file).
 ```
 
 ## Where each piece runs
@@ -119,6 +137,7 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 | `extraction.py` | Pull name, budget and move-in date from the message | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message. Both backends share one name rule: an explicitly stated name ("My name is", "Name:") wins, otherwise the sign-off name; never a greeting or device signature | `answering`, Vertex AI |
 | `normalization.py` | Small explicit map from slang and paraphrases to lease wording (kitty → cat + pet, whip → parking, short lease → lease term), applied to questions only | Keeps the deterministic backend usable for real-world wording without an embedding model; one place to read and extend | `retrieval`, `answering` |
 | `answering.py` | Decide, sentence by sentence, what can be answered from the retrieved chunks and what goes to the manager; rent exceptions, lease changes and instructions to the system always go to the manager | Score threshold plus a whole-question coverage check avoids answering a question that carries extra conditions ("cat and two dogs"); with Gemini, the model only chooses among this property's retrieved chunks and its citations are validated | `extraction`, `retrieval`, `workflow`, Vertex AI |
+| `profiles.py` | Property details: template, first draft from the lease packet, search index per revision, fair-housing rule (`about_residents`, `decline_text`), photo storage | Facts the lease cannot know (current tenants, tours, units, photos) belong to the manager and change often; keeping them in one versioned document lets every engine read the same revision | `answering`, `workflow`, `api`, Cloud Storage |
 | `delivery.py` + `gmail.py` | Build both emails; send by `capture`, `smtp` (Mailpit locally) or the Gmail API (allowlisted test mailboxes only) | Capture mode makes the cloud demo safe by default; Gmail needs an explicit OAuth secret in Secret Manager | `workflow`, Mailpit, Gmail API, Secret Manager |
 | `email_intake.py` + `gmail.py` sync | Convert an `.eml` or Gmail message into an `Inquiry`, using the Message-ID / Gmail ID as `source_id` | Reuses the idempotent intake path, so re-reading the same email cannot create a second inquiry | `cli`, `api` (`/ops/gmail-sync`) |
 | `cli.py` (`leadpulse`) | Command-line client for the same HTTP API | Scriptable demo and testing, works through `gcloud run services proxy` | `api` |
@@ -140,7 +159,8 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
   "result": {"fields": {}, "answers": [], "review": [],
              "open": [{"question": "...", "asked": "...", "kind": "...", "reason": "..."}],
              "resolved": [{"question": "...", "answer": "...", "follow_up": "..."}]},
-  "deliveries": {"prospect": {"status": "...", "mode": "..."}, "manager": {}},
+  "deliveries": {"prospect": {"status": "...", "mode": "...",
+                              "attachments": [{"id": "...", "name": "..."}]}, "manager": {}},
   "followups": {"<follow_up_id>": {"answers": [], "status": "...", "mode": "..."}},
   "last_error": "only after a failed attempt"
 }
@@ -150,7 +170,7 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 
 | Account | Roles |
 |---|---|
-| `leadpulse-api` | Firestore user, packet bucket reader, publisher on `leadpulse-tasks` |
+| `leadpulse-api` | Firestore user, packet bucket reader, object user on the bucket's `properties/` folder (photos), publisher on `leadpulse-tasks` |
 | `leadpulse-worker` | Firestore user, packet bucket reader, Vertex AI user (only when Gemini is enabled) |
 | `leadpulse-trigger` | Cloud Run invoker on both services; used by the Pub/Sub push and Cloud Scheduler OIDC tokens |
 | `operator_member` (you) | Cloud Run invoker on the API only |

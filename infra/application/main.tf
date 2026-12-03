@@ -160,6 +160,16 @@ resource "google_storage_bucket_iam_member" "reader" {
   role     = "roles/storage.objectViewer"
   member   = "serviceAccount:${google_service_account.app[each.key].email}"
 }
+# Property photos: the API uploads and deletes them under properties/ and nowhere else.
+resource "google_storage_bucket_iam_member" "photos" {
+  bucket = google_storage_bucket.docs.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.app["api"].email}"
+  condition {
+    title      = "property-photos"
+    expression = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.docs.name}/objects/properties/\")"
+  }
+}
 resource "google_pubsub_topic_iam_member" "publish" {
   for_each = local.voice ? toset(["api", "voice"]) : toset(["api"])
   topic    = google_pubsub_topic.tasks.name

@@ -77,6 +77,7 @@ payload returns HTTP 409. Use `leadpulse --help` for the status and maintenance 
 | Intake, status or HTTP routes | [API](src/leadpulse/api.py), [request models](src/leadpulse/models.py) |
 | Duplicate handling, retries or email outcomes | [Workflow](src/leadpulse/workflow.py), [storage](src/leadpulse/storage.py), [delivery](src/leadpulse/delivery.py) |
 | How a question gets answered | [Answer selection](src/leadpulse/answering.py), [retrieval](src/leadpulse/retrieval.py), [field extraction](src/leadpulse/extraction.py) |
+| Property details (Properties page), photos, the fair-housing rule | [Property details](src/leadpulse/profiles.py), [console page](console/src/components/PropertyProfiles.tsx) |
 | A property or lease packet | Edit [property inputs](documents/properties/) and run `make packets`. The generator builds the PDFs and manifests in [packets](src/leadpulse/packets/). |
 | Inbox, documents or service status UI | [Console development guide](console/README.md) |
 | Phone callbacks | [Voice HTTP routes](src/leadpulse/voice_routes.py), [voice service guide](docs/voice-agent.md) |

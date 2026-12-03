@@ -456,3 +456,73 @@ def test_manager_answers_an_open_question_and_the_prospect_gets_one_follow_up():
     assert follow_up["status"] == "SENT" and follow_up["recipient"] == address
     subjects = sorted(m["Subject"] for m in mail_to(address))
     assert subjects == ["Re: Your inquiry about Aspen Court", "Your inquiry about Aspen Court"]
+
+
+def test_an_edit_on_the_properties_page_answers_the_next_inquiry():
+    """Fill in Laundry and upload a photo in the console; the next inquiry is answered from
+    the property details and its reply carries the photo."""
+    import struct
+    import tempfile
+    import zlib
+
+    from playwright.sync_api import sync_playwright
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + crc
+
+    image = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(bytes([0, 120, 160, 200])))
+        + chunk(b"IEND", b"")
+    )
+    question = "Is there laundry in the building? Could you send me some photos?"
+    row, _ = submit("details-before", message=f"Hello,\n\n{question}\n\nThanks,\nSam")
+    assert wait(row["id"])["state"] == "ESCALATED"
+
+    screens = os.environ.get("E2E_SCREENS")
+    with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
+        photo = Path(folder) / "laundry-room.png"
+        photo.write_bytes(image)
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(API)
+        page.get_by_role("button", name="Properties", exact=True).click()
+        page.locator(".profile-property select").select_option("aspen-court")
+        form = page.locator(".profile-form")
+        laundry = form.get_by_label("Laundry", exact=True)
+        laundry.fill("Free washers and dryers in the basement, open 7 am to 10 pm.")
+        form.get_by_label("Current tenants or roommates").fill("Two tenants share the house.")
+        page.get_by_role("button", name="Save", exact=True).click()
+        page.get_by_text("Saved. The next inquiry uses these details.").wait_for()
+        page.locator("input[type=file]").set_input_files(str(photo))
+        page.get_by_text("Photo added.").wait_for()
+        page.locator(".photo-card img").first.wait_for()
+        page.get_by_text("Last edited").wait_for()
+        if screens:
+            page.screenshot(path=screens + "/properties-page.png", full_page=True)
+        browser.close()
+
+    row, address = submit("details-after", message=f"Hello,\n\n{question}\n\nThanks,\nSam")
+    done = wait(row["id"])
+    assert done["state"] == "ANSWERED", done["result"]
+    answer = done["result"]["answers"][0]
+    assert answer["citation"] == "Property details: Laundry"
+    prospect = done["deliveries"]["prospect"]
+    assert [a["name"] for a in prospect["attachments"]] == ["laundry-room.png"]
+    [mail] = mail_to(address)
+    assert mail["Attachments"] == 1
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(API)
+        page.get_by_role("button", name="Inbox", exact=True).click()
+        page.locator(".row").first.click()  # the newest inquiry: the one just answered
+        page.get_by_text(prospect["subject"]).first.wait_for(state="attached")
+        page.get_by_text("Deliveries (2)").click()
+        page.get_by_text("Attached: laundry-room.png").wait_for()
+        if screens:
+            page.screenshot(path=screens + "/inquiry-answered-from-details.png", full_page=True)
+        browser.close()

@@ -270,12 +270,29 @@ done
   read the packets and nothing else in Cloud Storage.
 - `--condition=None` avoids an interactive prompt when the project policy already has conditions.
 
+The API also stores property photos (uploaded on the console's Properties page) in the same
+bucket, under `properties/<property>/photos/`. It needs to create and delete objects there, and
+only there:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member=serviceAccount:$API_SA \
+  --role=roles/storage.objectUser \
+  --condition="title=property-photos,expression=resource.name.startsWith(\"projects/_/buckets/$BUCKET/objects/properties/\")"
+```
+
+- `roles/storage.objectUser` can read, create, overwrite and delete objects. The condition limits
+  it to the `properties/` folder, so the API still cannot change the lease packets.
+- Conditions on a bucket need uniform bucket-level access, which step 3 turned on.
+- The worker (and `leadpulse-voice`, step 11) only read photos to attach them to replies; the
+  `roles/storage.objectViewer` grant above already covers that, so they need nothing new.
+
 The full set of grants, including the ones made in later steps:
 
 | Account | Role | On | Why |
 |---|---|---|---|
 | api, worker | `roles/datastore.user` | project | read and write inquiries |
-| api, worker | `roles/storage.objectViewer` | the bucket | read lease packets |
+| api, worker | `roles/storage.objectViewer` | the bucket | read lease packets and property photos |
+| api | `roles/storage.objectUser`, condition `properties/` | the bucket | upload and delete property photos |
 | api | `roles/pubsub.publisher` | topic `leadpulse-tasks` | publish new inquiries (step 6) |
 | trigger | `roles/run.invoker` | api and worker | Scheduler and Pub/Sub may call them (step 7) |
 | Pub/Sub service agent | `roles/iam.serviceAccountTokenCreator` | the trigger account | sign push tokens as trigger (step 8) |
@@ -291,7 +308,8 @@ gcloud storage buckets get-iam-policy gs://$BUCKET
 ```
 
 Expect `roles/datastore.user` for api and worker in the second command, and
-`roles/storage.objectViewer` for both in the third.
+`roles/storage.objectViewer` for both plus the conditional `roles/storage.objectUser` for the API
+in the third.
 
 ## 6. Pub/Sub topics
 
@@ -1128,6 +1146,13 @@ gcloud run services update leadpulse-worker --region=$REGION --image="$IMAGE"
 
 Add `leadpulse-voice` if it exists. `infra/verify-cloud.sh` then reports
 "running image is the one built from HEAD".
+
+Property details (the Properties page) need no new env vars or secrets: the details live in
+Firestore next to the inquiries, and photos go to `$BUCKET` under `properties/`. They do need the
+API's conditional `roles/storage.objectUser` grant from step 5; without it, saving details works
+but uploading a photo fails with a 500 and a `403` in the API log. Update **api, worker and
+voice** together: an older worker does not read the details, and an older voice service does not
+use them on calls.
 
 The load test page needs no new env vars, secrets or IAM: it uses the same `/api/inquiries`
 route, and `GET /api/load/<run>` reads Firestore with one equality filter on `input.load_run`,
