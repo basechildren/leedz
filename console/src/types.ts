@@ -5,6 +5,7 @@ export type Input = {
   message: string;
   source_id: string;
   reply_to: string;
+  phone?: string;
   load_run?: string;
 };
 export type Answer = {
@@ -48,7 +49,13 @@ export type Inquiry = {
   state: string;
   deliveries: Record<string, Delivery>;
   result: Result | null;
-  call?: { status?: string; phone?: string; transcript?: { role: string; text: string }[] };
+  call?: {
+    status?: string;
+    phone?: string;
+    reason?: string;
+    duration?: string;
+    transcript?: { who: string; text: string; at?: number }[];
+  };
   intake?: { via: "push" | "poll"; received: number | null; noticed: number };
 };
 export type Config = {
@@ -59,6 +66,7 @@ export type Config = {
   emulators?: boolean;
   gmail?: boolean;
   load?: { max: number; questions: string[] };
+  voice?: "twilio" | "simulated" | "off";
 };
 export type Sample = {
   file: string;

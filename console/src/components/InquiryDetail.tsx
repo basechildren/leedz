@@ -95,6 +95,28 @@ export function InquiryDetail({
           </>
         )}
 
+        {inquiry.call && (
+          <details className="fold" open={inquiry.state === "CALLING" || undefined}>
+            <summary>
+              Phone call {inquiry.call.phone ? `to ${inquiry.call.phone}` : ""} ·{" "}
+              {(inquiry.call.status ?? "").toLowerCase()}
+            </summary>
+            {inquiry.call.transcript?.length ? (
+              <ol className="transcript">
+                {inquiry.call.transcript.map((line, i) => (
+                  <li key={i} className={line.who === "caller" ? "caller" : "agent"}>
+                    <span className="muted">{line.who === "caller" ? "Caller" : "Agent"}</span> {line.text}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="muted">
+                {inquiry.state === "CALLING" ? "The transcript appears when the call ends." : "No transcript."}
+              </p>
+            )}
+          </details>
+        )}
+
         <details className="fold">
           <summary>Pipeline</summary>
           <Timeline inquiry={inquiry} />
@@ -150,7 +172,11 @@ export function InquiryDetail({
             {inquiry.call?.status && (
               <div>
                 <dt>Call</dt>
-                <dd>{inquiry.call.status}</dd>
+                <dd>
+                  {inquiry.call.status}
+                  {inquiry.call.duration ? ` · ${inquiry.call.duration} s` : ""}
+                  {inquiry.call.reason ? ` · ${inquiry.call.reason}` : ""}
+                </dd>
               </div>
             )}
           </dl>

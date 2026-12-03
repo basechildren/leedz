@@ -7,6 +7,7 @@ export function NewInquiryDialog({
   open,
   properties,
   example,
+  voice,
   busy,
   error,
   onClose,
@@ -15,6 +16,7 @@ export function NewInquiryDialog({
   open: boolean;
   properties: Record<string, string>;
   example: string;
+  voice?: string;
   busy: boolean;
   error: string;
   onClose: () => void;
@@ -26,6 +28,7 @@ export function NewInquiryDialog({
   const [property, setProperty] = useState("aspen-court");
   const [reply, setReply] = useState("prospect@example.test");
   const [message, setMessage] = useState("");
+  const [phone, setPhone] = useState("");
 
   useEffect(() => {
     request<Sample[]>("/api/samples")
@@ -38,6 +41,7 @@ export function NewInquiryDialog({
     if (open && !el.open) {
       setSample("");
       setMessage("");
+      setPhone("");
       el.showModal();
     }
     if (!open && el.open) el.close();
@@ -56,7 +60,9 @@ export function NewInquiryDialog({
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    onSubmit({ property_id: property, reply_to: reply, message, source_id: crypto.randomUUID() });
+    const input: Input = { property_id: property, reply_to: reply, message, source_id: crypto.randomUUID() };
+    if (phone.trim()) input.phone = phone.trim();
+    onSubmit(input);
   }
 
   return (
@@ -91,6 +97,26 @@ export function NewInquiryDialog({
             <input type="email" required value={reply} onChange={(e) => setReply(e.target.value)} />
           </label>
         </div>
+        {voice && voice !== "off" && (
+          <label>
+            Phone (optional)
+            <input
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              placeholder="+1 303 555 0123"
+              maxLength={20}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              aria-describedby="phone-hint"
+            />
+            <span id="phone-hint" className="muted field-hint">
+              {voice === "twilio"
+                ? "The agent calls this number first, if it is on the allowed list, then emails a recap."
+                : "The call rings in the local phone simulator, then a recap is emailed."}
+            </span>
+          </label>
+        )}
         <label>
           Message
           <textarea

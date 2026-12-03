@@ -632,18 +632,21 @@ up in leadpulse-cu.**
 
    `--set-secrets=ENV=secret:version` exposes the secret as an env var.
 
-6. **Point the API and worker at it.** Terraform gives every service the same voice variables;
-   only the worker and the voice service get the token. `--env-vars-file` replaces all plain
-   variables; secrets are kept separately and are not touched.
+6. **Point the API and worker at it.** Only the worker and the voice service get the token.
+   `--update-env-vars` changes just these variables. Don't use `write_env` here: its file
+   replaces every plain variable and would put `LLM_BACKEND`, `GEMINI_MODEL` and
+   `DELIVERY_MODE` back to their defaults.
 
    ```bash
-   write_env api && write_env worker
-   gcloud run services update leadpulse-api --region=$REGION \
-     --env-vars-file=/tmp/leadpulse-api.env.yaml
-   gcloud run services update leadpulse-worker --region=$REGION \
-     --env-vars-file=/tmp/leadpulse-worker.env.yaml \
+   VOICE_ENV=VOICE_MODE=twilio,VOICE_BASE_URL=$VOICE_BASE_URL,VOICE_ALLOWED_NUMBERS=$VOICE_ALLOWED_NUMBERS,TWILIO_ACCOUNT_SID=$TWILIO_ACCOUNT_SID,TWILIO_FROM_NUMBER=$TWILIO_FROM_NUMBER
+   gcloud run services update leadpulse-api --region=$REGION --update-env-vars="$VOICE_ENV"
+   gcloud run services update leadpulse-worker --region=$REGION --update-env-vars="$VOICE_ENV" \
      --update-secrets=TWILIO_AUTH_TOKEN=twilio-auth-token:latest
    ```
+
+   If you list more than one allowed number, `--update-env-vars` would split on their commas.
+   Write it as `^;^VOICE_MODE=twilio;VOICE_ALLOWED_NUMBERS=+1…,+1…;…` instead: the `^;^`
+   prefix makes `;` the separator.
 
 7. **Recording a demo:** with `--min-instances=0` the first webhook of a call can wait several
    seconds for a cold start, which the caller hears as silence. Keep one instance warm while
@@ -941,6 +944,115 @@ delivery row reads "Gmail API, to the manager and the test recipient only". Then
 with `reply_to` set to `GMAIL_TEST_RECIPIENT`, and look for both emails in Gmail's Sent folder.
 `verify-cloud.sh` skips its smoke inquiry when delivery is not `capture`; pass `--with-email` to
 let it send its two emails. To turn sending off: `--update-env-vars=DELIVERY_MODE=capture`.
+
+### Live phone call (Twilio)
+
+**How a call happens:**
+
+1. In the console, **New inquiry** has a **Phone (optional)** field. It appears when the API has
+   `VOICE_MODE=twilio` and a `VOICE_BASE_URL`, or locally with `make voice-up`. A US number written in the message also counts. The API stores
+   the number in E.164 form (`+13035550123`).
+2. The worker picks up the inquiry. If the number is in `VOICE_ALLOWED_NUMBERS`, the worker
+   asks Twilio to call it before sending any email. The inquiry shows **Calling**, and the
+   detail pane gets a **Phone call** section.
+3. Twilio fetches `/voice/answer` from `leadpulse-voice`. A signed request gets back a
+   `<Connect><Stream>` pointing at `/voice/stream` with a one-time token. The voice service then
+   bridges the call's audio to Gemini Live. The agent answers from the handbook
+   (`search_handbook`), and flags rent, discounts and anything unanswered for the manager.
+4. When the call ends, Twilio posts `/voice/status`. The inquiry goes back through the outbox,
+   and the worker sends the recap and the manager summary (captured unless real delivery is
+   on). The transcript shows in the **Phone call** section.
+
+Unanswered, busy, failed and not-allowed calls fall back to the normal email reply. The worker
+dials an inquiry at most once.
+
+**State of leadpulse-cu on 2026-12-03:** `TWILIO_ACCOUNT_SID` and `TWILIO_FROM_NUMBER` are already
+set on the API and worker. `VOICE_MODE=off`, and `VOICE_BASE_URL` and `VOICE_ALLOWED_NUMBERS`
+are empty. There is no `twilio-auth-token` secret, no `leadpulse-voice` service account and no
+`leadpulse-voice` service. The image must be from 2026-12-03 or later for the console's phone
+field.
+
+**In the Twilio console, once:**
+
+- *Phone Numbers → Manage → Verified Caller IDs:* add the phone you will answer on and confirm
+  the code. A trial account can only call verified numbers.
+- The Twilio number needs no voice webhook. The worker passes the answer and status URLs with
+  each call, so leave the number's "A call comes in" setting alone.
+- *Voice → Settings → Geo permissions:* the United States is allowed by default. Calls to
+  other countries need their box ticked.
+- On a trial account, the call starts with a short notice that it comes from a Twilio trial
+  account, and you have to press a key before the agent connects. Each call is capped at
+  10 minutes; the agent wraps up at 9.
+
+**In Google Cloud, once.** Run steps 2 to 6 of [step 11](#11-optional-voice-callbacks-over-twilio)
+from the repository root, with the Prerequisites variables set. They create the secret, the
+`leadpulse-voice` account and roles, and the service, then point the API and worker at it. For
+step 2, the SID and number can be read from the worker instead of typed. Set `IMAGE` to what
+the API runs now:
+
+```bash
+read -s TWILIO_AUTH_TOKEN
+worker_env() { gcloud run services describe leadpulse-worker --region=$REGION --format=json | jq -r --arg k "$1" '.spec.template.spec.containers[0].env[] | select(.name == $k) | .value'; }
+TWILIO_ACCOUNT_SID=$(worker_env TWILIO_ACCOUNT_SID)
+TWILIO_FROM_NUMBER=$(worker_env TWILIO_FROM_NUMBER)
+VOICE_ALLOWED_NUMBERS=+1xxxxxxxxxx
+VOICE_BASE_URL=https://leadpulse-voice-$PROJECT_NUMBER.$REGION.run.app
+VOICE_MODE=twilio
+VOICE_MIN_INSTANCES=0
+IMAGE=$(gcloud run services describe leadpulse-api --region=$REGION --format='value(spec.template.spec.containers[0].image)')
+```
+
+Service settings and the reasons for them (step 11.5):
+
+- **Public ingress:** `--allow-unauthenticated`, because Twilio cannot send a Google identity
+  token. Every webhook is checked against `X-Twilio-Signature` instead, and the stream needs the
+  one-time token.
+- **WebSocket:** Cloud Run supports WebSockets on the normal URL, with nothing to turn on. One
+  call is one WebSocket and stays on one instance for its whole life. The stream token is kept
+  in Firestore, so `/voice/answer` and `/voice/stream` may land on different instances.
+  Session affinity is not needed.
+- **Timeout and size:** `--timeout=900` keeps the stream open past Twilio's 10-minute trial cap.
+  `--concurrency=20 --max-instances=2` is plenty for a demo. CPU is allocated for the whole
+  call, because the open WebSocket counts as an active request.
+
+**Before the demo (about 10 minutes ahead):**
+
+1. `infra/verify-cloud.sh --with-voice`. Every voice line should PASS: the service is Ready and
+   public, `VOICE_BASE_URL` is its URL, an unsigned webhook gets 403, and the worker has the
+   Twilio variables and token.
+2. Keep one voice instance warm, so the first webhook does not wait on a cold start, which the
+   caller hears as silence:
+   `gcloud run services update leadpulse-voice --region=$REGION --min-instances=1`
+3. Check that the Status page shows **Voice agent** as operational.
+4. Make a test call. Open the console, choose **New inquiry**, enter your verified number under
+   Phone, and use the cat-and-rent sample. Answer, press a key at the trial notice, then ask
+   about pets and for a rent discount. After you hang up, the inquiry should show the transcript,
+   a recap and a manager summary that flags the discount.
+
+**Cost:**
+
+- **Twilio:** the trial balance pays for calls, at about 1 to 2 cents a minute to a US number.
+  A trial number costs nothing extra while the trial lasts.
+- **Gemini Live:** Gemini 2.5 Flash Live is billed per token. Audio input is $3 and audio
+  output $12 per million tokens, at Cloud Billing catalog list prices on 2026-12-03. Audio is
+  about 25 tokens a second, so a minute of conversation is a few cents. The model also re-reads
+  the session context on each turn, so a 3-minute call costs on the order of $0.10.
+- **Warm voice instance:** 1 vCPU and 1 GiB cost about $0.07 an hour at most while
+  `--min-instances=1`.
+- Load tests never place calls.
+
+**Afterwards, turn it off.** With `VOICE_MODE=off` the worker never dials and the console hides
+the phone field. The service can stay, scaled to zero, at no cost:
+
+```bash
+gcloud run services update leadpulse-voice --region=$REGION --min-instances=0
+gcloud run services update leadpulse-worker --region=$REGION --update-env-vars=VOICE_MODE=off
+gcloud run services update leadpulse-api --region=$REGION --update-env-vars=VOICE_MODE=off
+```
+
+To remove it entirely, also run `gcloud run services delete leadpulse-voice --region=$REGION`.
+That leaves the `twilio-auth-token` secret, which is free while unused. Delete it with
+`gcloud secrets delete twilio-auth-token`.
 
 ## Open the console against the cloud
 

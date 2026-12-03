@@ -474,6 +474,13 @@ if [ "$WITH_VOICE" = 1 ]; then
   check "worker VOICE_MODE=twilio" "redeploy the worker with VOICE_MODE=twilio" test "$(env_of "$WORKER_JSON" VOICE_MODE)" = twilio
   check "worker VOICE_BASE_URL matches the voice service" "use the same VOICE_BASE_URL on every service" \
     is_one_of "$(env_of "$WORKER_JSON" VOICE_BASE_URL)" "${VOICE_URLS:-none}"
+  check "API VOICE_MODE=twilio (the console shows the phone field)" \
+    "gcloud run services update leadpulse-api --region $REGION --update-env-vars=VOICE_MODE=twilio" \
+    test "$(env_of "$API_JSON" VOICE_MODE)" = twilio
+  VOICE_SA="leadpulse-voice@$PROJECT.iam.gserviceaccount.com"
+  check "leadpulse-voice may use Vertex AI (Gemini Live)" \
+    "gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$VOICE_SA --role=roles/aiplatform.user --condition=None" \
+    has_binding "$PROJECT_POLICY" roles/aiplatform.user "serviceAccount:$VOICE_SA"
 fi
 
 # --- summary ----------------------------------------------------------------------------------

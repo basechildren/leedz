@@ -164,6 +164,11 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             "emulators": bool(os.environ.get("FIRESTORE_EMULATOR_HOST")),
             "gmail": gmail_configured,
             "load": {"max": loadtest.MAX_RUN, "questions": loadtest.QUESTIONS},
+            # The worker places calls; the API's voice settings should match it (manual-setup.md).
+            # Twilio mode without a voice service URL cannot call anyone, so it reads as off.
+            "voice": "off"
+            if cfg.voice_mode == "twilio" and not cfg.voice_base_url
+            else cfg.voice_mode,
         }
 
     @app.get("/api/status")

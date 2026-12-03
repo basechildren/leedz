@@ -117,6 +117,39 @@ def test_call_first_then_recap(tmp_path, dialed):
     assert "Review: Can you give me a discount on the rent?" in summary
 
 
+def test_console_phone_field_starts_a_simulated_call(tmp_path):
+    """The New inquiry dialog sends `phone` as typed; the API normalizes it and the worker calls."""
+    cfg = settings(tmp_path, voice_mode="simulated")
+    workflow = Workflow(cfg)
+    client = TestClient(create_app(cfg, workflow))  # no lifespan: nothing processes in background
+    assert client.get("/api/config").json()["voice"] == "simulated"
+    body = {
+        "property_id": "aspen-court",
+        "source_id": "console-1",
+        "reply_to": "prospect@example.test",
+        "message": EXAMPLE,
+        "phone": "(303) 555-0123",
+    }
+    created = client.post("/api/inquiries", json=body)
+    assert created.status_code == 202 and created.json()["input"]["phone"] == PHONE
+    parked = run(workflow, created.json()["id"])
+    assert parked["state"] == "CALLING" and parked["call"]["phone"] == PHONE
+    assert parked["call"]["sid"].startswith("SIM")
+    bad = client.post("/api/inquiries", json={**body, "source_id": "console-2", "phone": "12"})
+    assert bad.status_code == 422
+    off = settings(tmp_path / "off", voice_mode="off")
+    assert TestClient(create_app(off, Workflow(off))).get("/api/config").json()["voice"] == "off"
+    unset = settings(tmp_path / "unset", voice_base_url="")  # code default twilio, no service
+    assert (
+        TestClient(create_app(unset, Workflow(unset))).get("/api/config").json()["voice"] == "off"
+    )
+    cloud = settings(tmp_path / "cloud", twilio_auth_token="")  # the API has no token
+    assert (
+        TestClient(create_app(cloud, Workflow(cloud))).get("/api/config").json()["voice"]
+        == "twilio"
+    )
+
+
 def test_no_answer_falls_back_to_email(tmp_path, dialed):
     cfg = settings(tmp_path)
     workflow = Workflow(cfg)

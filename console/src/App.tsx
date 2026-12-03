@@ -185,6 +185,7 @@ function App() {
         open={composing}
         properties={properties}
         example={config?.example ?? ""}
+        voice={config?.voice}
         busy={busy}
         error={composing ? error : ""}
         onClose={() => setComposing(false)}
