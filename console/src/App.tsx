@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { request } from "./api";
-import { DocumentList } from "./components/DocumentList";
 import { InquiryDetail } from "./components/InquiryDetail";
 import { InquiryList } from "./components/InquiryList";
 import { LoadTestPage } from "./components/LoadTestPage";
@@ -8,17 +7,17 @@ import { NewInquiryDialog } from "./components/NewInquiryDialog";
 import { PropertyProfiles } from "./components/PropertyProfiles";
 import { StatusPage } from "./components/StatusPage";
 import { StatusPill } from "./components/StatusPill";
+import { waiting } from "./format";
 import type { Config, Inquiry, Input, StatusReport } from "./types";
 import { usePoll } from "./usePoll";
 
-const views = [
-  ["inbox", "Inbox"],
-  ["properties", "Properties"],
-  ["status", "Status"],
-  ["load", "Load test"],
-  ["documents", "Documents"],
+// Two groups: the leasing work a manager does every day, and the system pages used to run and
+// measure the service. Lease documents live with their property on the Properties page.
+const sections = [
+  { label: "Leasing", views: [["inbox", "Inbox"], ["properties", "Properties"]] },
+  { label: "System", views: [["status", "Status"], ["load", "Load test"]] },
 ] as const;
-type View = (typeof views)[number][0];
+type View = (typeof sections)[number]["views"][number][0];
 
 function environmentLabel(config: Config | null) {
   if (!config) return "";
@@ -108,35 +107,47 @@ function App() {
 
   const properties = config?.properties ?? {};
   const current = rows.find((r) => r.id === selected) ?? rows[0];
+  const needsYou = rows.filter((r) => r.state === "ESCALATED" && waiting(r).length).length;
   return (
-    <>
-      <header className="appbar">
+    <div className="shell">
+      <aside className="sidebar">
         <div className="brand">
           <img src="/brand/logo-mark.png" alt="" width={41} height={28} />
           <span>LeadPulse</span>
         </div>
-        <nav className="tabs" aria-label="Views">
-          {views.map(([id, label]) => (
-            <button
-              key={id}
-              className={view === id ? "tab active" : "tab"}
-              aria-current={view === id ? "page" : undefined}
-              onClick={() => {
-                setProfileFromInquiry(false);
-                setView(id);
-              }}
-            >
-              {label}
-            </button>
+        <button className="button primary new-inquiry" onClick={() => setComposing(true)} disabled={!config}>
+          New inquiry
+        </button>
+        <nav className="nav" aria-label="Views">
+          {sections.map((section) => (
+            <div className="nav-group" key={section.label}>
+              <p className="nav-label">{section.label}</p>
+              {section.views.map(([id, label]) => (
+                <button
+                  key={id}
+                  className={view === id ? "nav-item active" : "nav-item"}
+                  aria-current={view === id ? "page" : undefined}
+                  onClick={() => {
+                    setProfileFromInquiry(false);
+                    setView(id);
+                  }}
+                >
+                  {label}
+                  {id === "inbox" && needsYou > 0 && (
+                    <span className="nav-count" aria-hidden="true">
+                      {needsYou}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
-        <div className="appbar-end">
+        <div className="sidebar-foot">
           <StatusPill report={report} onOpen={() => setView("status")} />
-          <button className="button primary" onClick={() => setComposing(true)} disabled={!config}>
-            New inquiry
-          </button>
+          {config && <p className="muted small">{environmentLabel(config)}</p>}
         </div>
-      </header>
+      </aside>
 
       {(notice || (error && !composing)) && (
         <div className={error && !composing ? "toast error" : "toast"} role="status">
@@ -187,20 +198,18 @@ function App() {
         />
       </main>
       {view !== "inbox" && (
-        <main className="page">
+        <main className={`page page-${view}`}>
           {view === "status" ? (
             <StatusPage report={report} environment={environmentLabel(config)} />
           ) : view === "load" ? (
             <LoadTestPage config={config} report={report} />
-          ) : view === "properties" ? (
+          ) : (
             <PropertyProfiles
               properties={properties}
               property={property}
               onPropertyChange={setProperty}
               onBack={profileFromInquiry ? () => setView("inbox") : undefined}
             />
-          ) : (
-            <DocumentList properties={properties} />
           )}
         </main>
       )}
@@ -215,7 +224,7 @@ function App() {
         onClose={() => setComposing(false)}
         onSubmit={(input) => void submit(input)}
       />
-    </>
+    </div>
   );
 }
 

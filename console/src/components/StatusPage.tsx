@@ -52,9 +52,10 @@ export function StatusPage({ report, environment }: { report: StatusReport | nul
   return (
     <div className="content">
       <h1>Status</h1>
-      <p className="overall">
+      <p className={"overall " + tone}>
         <span className={"dot large " + tone} aria-hidden="true" />
         {headline}
+        <span className="overall-note">Checked every {report.interval} s</span>
       </p>
 
       {groups.map((group) => (
@@ -75,6 +76,11 @@ export function StatusPage({ report, environment }: { report: StatusReport | nul
                 </div>
                 {s.detail && s.detail !== "ok" && <p className="muted service-detail">{s.detail}</p>}
                 <History service={s} window={report.window} />
+                <p className="bar-legend muted" aria-hidden="true">
+                  <span>{minutes} min ago</span>
+                  <span>{s.uptime !== null ? `${s.uptime}% uptime` : ""}</span>
+                  <span>Now</span>
+                </p>
               </li>
             ))}
           </ul>

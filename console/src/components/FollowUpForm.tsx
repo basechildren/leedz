@@ -68,8 +68,8 @@ export function FollowUpForm({
 
   if (!open.length && !sent.length) return null;
   return (
-    <section className="block">
-      <h3>{open.length ? "Needs manager" : "Manager follow-up"}</h3>
+    <section className={open.length ? "block needs" : "block"}>
+      <h3>{open.length ? `Needs your answer (${open.length})` : "Your follow-up"}</h3>
       {!!open.length && (
         <>
           <ol className="open-questions">

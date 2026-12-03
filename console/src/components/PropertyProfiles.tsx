@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { request } from "../api";
 import { clock } from "../format";
+import type { DocumentInfo } from "../types";
 
 type Field = { key: string; label: string; group: string; hint: string };
 type Unit = {
@@ -70,8 +71,8 @@ export function PropertyProfiles({
         <div>
           <h1>Properties</h1>
           <p className="muted">
-            What you save here answers prospects by email and on calls, starting
-            with the next inquiry. Replies cite it as "Property details".
+            Everything a prospect asks before they tour. What you save here answers
+            email and calls from the next inquiry on, cited as "Property details".
           </p>
         </div>
         {onBack && (
@@ -291,7 +292,7 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
     >
       {field.label}
       <textarea
-        rows={2}
+        rows={1}
         maxLength={2000}
         placeholder={field.hint}
         value={profile.details[field.key] ?? ""}
@@ -300,402 +301,405 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
     </label>
   );
 
-  return (
-    <form className="profile-form" onSubmit={(event) => void save(event)}>
-      <p className="muted profile-meta">
-        {profile.updated
-          ? `Last edited ${clock(profile.updated)} · version ${profile.revision}`
-          : "Not saved yet."}
-        {view.seeded &&
-          " This first draft is filled in from the lease documents: check it, then save."}
-      </p>
-      {stale && (
-        <p role="alert" className="profile-warning">
-          Someone else saved {name} since you opened it.{" "}
-          <button type="button" className="button text" onClick={reload}>
-            Load the latest version
-          </button>{" "}
-          (your unsaved changes will be lost).
-        </p>
-      )}
-      {flagged.length > 0 && (
-        <div role="alert" className="profile-warning">
-          <strong>This looks like a protected characteristic:</strong>{" "}
-          {flagged.join(", ")}. It is never used in replies. Remove it unless it
-          describes the property itself.
-        </div>
-      )}
-
-      {groups.map((group) => (
-        <fieldset key={group} disabled={busy}>
-          <legend>{group}</legend>
-          {group === "Current household" && (
-            <p className="muted fair-housing">
-              Under the US Fair Housing Act, never describe tenants by race,
-              colour, religion, sex, national origin, disability or family
-              status (children). Share counts, rooms, shared spaces and house
-              norms. Add a tenant's lifestyle note only with their consent, and
-              never a name. Questions about residents' characteristics are
-              declined automatically.
-            </p>
-          )}
-          <div className="profile-grid">
-            {view.fields
-              .filter((field) => field.group === group)
-              .map(textField)}
-          </div>
-          {group === "Listing" && (
-            <Table
-              title="Available units"
-              empty={{
-                unit: "",
-                beds: "",
-                baths: "",
-                price: "",
-                available: "",
-              }}
-              rows={profile.units}
-              max={50}
-              columns={[
-                ["unit", "Unit"],
-                ["beds", "Beds"],
-                ["baths", "Baths"],
-                ["price", "Price"],
-                ["available", "Available"],
-              ]}
-              onChange={(units) => edit({ ...profile, units })}
+  const rooms = (
+    <>
+      <h3 className="profile-sub">Rooms</h3>
+      {profile.rooms.map((room, index) => (
+        <div className="profile-row rooms" key={index}>
+          <label>
+            Room
+            <input
+              maxLength={60}
+              value={room.room}
+              onChange={(e) =>
+                edit({ ...profile, rooms: replace(profile.rooms, index, { ...room, room: e.target.value }) })
+              }
             />
-          )}
-          {group === "Current household" && (
-            <>
-              <h3 className="profile-sub">Rooms</h3>
-              {profile.rooms.map((room, index) => (
-                <div className="profile-row rooms" key={index}>
-                  <label>
-                    Room
-                    <input
-                      maxLength={60}
-                      value={room.room}
-                      onChange={(e) =>
-                        edit({
-                          ...profile,
-                          rooms: replace(profile.rooms, index, {
-                            ...room,
-                            room: e.target.value,
-                          }),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Status
-                    <select
-                      value={room.status}
-                      onChange={(e) =>
-                        edit({
-                          ...profile,
-                          rooms: replace(profile.rooms, index, {
-                            ...room,
-                            status: e.target.value as Room["status"],
-                          }),
-                        })
-                      }
-                    >
-                      <option value="available">Available</option>
-                      <option value="occupied">Occupied</option>
-                    </select>
-                  </label>
-                  <label
-                    className={looksProtected(room.notes) ? "flagged" : ""}
-                  >
-                    Notes
-                    <input
-                      maxLength={300}
-                      placeholder="Size, private bath, furnished"
-                      value={room.notes}
-                      onChange={(e) =>
-                        edit({
-                          ...profile,
-                          rooms: replace(profile.rooms, index, {
-                            ...room,
-                            notes: e.target.value,
-                          }),
-                        })
-                      }
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="button"
-                    aria-label={`Remove room ${index + 1}`}
-                    onClick={() =>
-                      edit({
-                        ...profile,
-                        rooms: profile.rooms.filter((_, i) => i !== index),
-                      })
-                    }
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="button"
-                disabled={profile.rooms.length >= 20}
-                onClick={() =>
-                  edit({
-                    ...profile,
-                    rooms: [
-                      ...profile.rooms,
-                      { room: "", status: "available", notes: "" },
-                    ],
-                  })
-                }
-              >
-                Add room
-              </button>
-
-              <h3 className="profile-sub">Tenant lifestyle notes</h3>
-              {profile.tenants.map((tenant, index) => (
-                <div className="profile-row tenants" key={index}>
-                  <label>
-                    Label
-                    <input
-                      maxLength={60}
-                      placeholder="Room 2 (never a name)"
-                      value={tenant.label}
-                      onChange={(e) =>
-                        edit({
-                          ...profile,
-                          tenants: replace(profile.tenants, index, {
-                            ...tenant,
-                            label: e.target.value,
-                          }),
-                        })
-                      }
-                    />
-                  </label>
-                  <label
-                    className={looksProtected(tenant.notes) ? "flagged" : ""}
-                  >
-                    Lifestyle note
-                    <input
-                      maxLength={300}
-                      placeholder="Works nights, quiet during the day"
-                      value={tenant.notes}
-                      onChange={(e) =>
-                        edit({
-                          ...profile,
-                          tenants: replace(profile.tenants, index, {
-                            ...tenant,
-                            notes: e.target.value,
-                          }),
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="toggle small">
-                    <input
-                      type="checkbox"
-                      checked={tenant.consent}
-                      onChange={(e) =>
-                        edit({
-                          ...profile,
-                          tenants: replace(profile.tenants, index, {
-                            ...tenant,
-                            consent: e.target.checked,
-                          }),
-                        })
-                      }
-                    />
-                    Shared with consent
-                  </label>
-                  <button
-                    type="button"
-                    className="button"
-                    aria-label={`Remove tenant note ${index + 1}`}
-                    onClick={() =>
-                      edit({
-                        ...profile,
-                        tenants: profile.tenants.filter((_, i) => i !== index),
-                      })
-                    }
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <p className="muted small">
-                Only notes marked "Shared with consent" are ever used in
-                replies.
-              </p>
-              <button
-                type="button"
-                className="button"
-                disabled={profile.tenants.length >= 20}
-                onClick={() =>
-                  edit({
-                    ...profile,
-                    tenants: [
-                      ...profile.tenants,
-                      { label: "", notes: "", consent: false },
-                    ],
-                  })
-                }
-              >
-                Add tenant note
-              </button>
-            </>
-          )}
-        </fieldset>
-      ))}
-
-      <fieldset disabled={busy}>
-        <legend>Photos</legend>
-        <p className="muted">
-          JPEG, PNG or WebP, up to 5 MB each, at most {view.limits.photos} per
-          property. When a prospect asks for photos, the first three are
-          attached to the reply.
-        </p>
-        <div className="photo-grid">
-          {profile.photos.map((photo, index) => (
-            <figure key={photo.id} className="photo-card">
-              <img
-                src={`/api/properties/${property}/photos/${photo.id}`}
-                alt={photo.caption || photo.name}
-              />
-              <figcaption>
-                <input
-                  aria-label={`Caption for ${photo.name || "photo " + (index + 1)}`}
-                  maxLength={120}
-                  placeholder="Caption"
-                  value={photo.caption}
-                  onChange={(e) =>
-                    edit({
-                      ...profile,
-                      photos: replace(profile.photos, index, {
-                        ...photo,
-                        caption: e.target.value,
-                      }),
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => void removePhoto(photo)}
-                >
-                  Delete
-                </button>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-        <label className="button upload">
-          {uploading ? "Uploading…" : "Upload photos"}
-          <input
-            ref={fileInput}
-            type="file"
-            accept={PHOTO_TYPES.join(",")}
-            multiple
-            hidden
-            disabled={busy || profile.photos.length >= view.limits.photos}
-            onChange={(e) => void upload(e.target.files)}
-          />
-        </label>
-      </fieldset>
-
-      <fieldset disabled={busy}>
-        <legend>Q&amp;A</legend>
-        <p className="muted">
-          Answers you saved from inquiries, and any others you add. Each one
-          answers later questions like it.
-        </p>
-        {profile.questions.map((entry, index) => (
-          <div className="profile-question" key={entry.id ?? `new-${index}`}>
-            <label>
-              Question
-              <input
-                required
-                minLength={2}
-                maxLength={240}
-                value={entry.question}
-                onChange={(e) =>
-                  edit({
-                    ...profile,
-                    questions: replace(profile.questions, index, {
-                      ...entry,
-                      question: e.target.value,
-                    }),
-                  })
-                }
-              />
-            </label>
-            <label className={looksProtected(entry.answer) ? "flagged" : ""}>
-              Answer
-              <textarea
-                required
-                rows={2}
-                maxLength={2000}
-                value={entry.answer}
-                onChange={(e) =>
-                  edit({
-                    ...profile,
-                    questions: replace(profile.questions, index, {
-                      ...entry,
-                      answer: e.target.value,
-                    }),
-                  })
-                }
-              />
-              {entry.at ? (
-                <span className="muted small">Saved {clock(entry.at)}</span>
-              ) : null}
-            </label>
-            <button
-              type="button"
-              className="button"
-              aria-label={`Delete question ${index + 1}`}
-              onClick={() =>
+          </label>
+          <label>
+            Status
+            <select
+              value={room.status}
+              onChange={(e) =>
                 edit({
                   ...profile,
-                  questions: profile.questions.filter((_, i) => i !== index),
+                  rooms: replace(profile.rooms, index, { ...room, status: e.target.value as Room["status"] }),
                 })
               }
             >
-              Delete
-            </button>
-          </div>
+              <option value="available">Available</option>
+              <option value="occupied">Occupied</option>
+            </select>
+          </label>
+          <label className={looksProtected(room.notes) ? "flagged" : ""}>
+            Notes
+            <input
+              maxLength={300}
+              placeholder="Size, private bath, furnished"
+              value={room.notes}
+              onChange={(e) =>
+                edit({ ...profile, rooms: replace(profile.rooms, index, { ...room, notes: e.target.value }) })
+              }
+            />
+          </label>
+          <button
+            type="button"
+            className="button"
+            aria-label={`Remove room ${index + 1}`}
+            onClick={() => edit({ ...profile, rooms: profile.rooms.filter((_, i) => i !== index) })}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="button"
+        disabled={profile.rooms.length >= 20}
+        onClick={() =>
+          edit({ ...profile, rooms: [...profile.rooms, { room: "", status: "available", notes: "" }] })
+        }
+      >
+        Add room
+      </button>
+
+      <h3 className="profile-sub">Tenant lifestyle notes</h3>
+      <p className="muted small">Only notes marked "Shared with consent" are ever used in replies.</p>
+      {profile.tenants.map((tenant, index) => (
+        <div className="profile-row tenants" key={index}>
+          <label>
+            Label
+            <input
+              maxLength={60}
+              placeholder="Room 2 (never a name)"
+              value={tenant.label}
+              onChange={(e) =>
+                edit({
+                  ...profile,
+                  tenants: replace(profile.tenants, index, { ...tenant, label: e.target.value }),
+                })
+              }
+            />
+          </label>
+          <label className={looksProtected(tenant.notes) ? "flagged" : ""}>
+            Lifestyle note
+            <input
+              maxLength={300}
+              placeholder="Works nights, quiet during the day"
+              value={tenant.notes}
+              onChange={(e) =>
+                edit({
+                  ...profile,
+                  tenants: replace(profile.tenants, index, { ...tenant, notes: e.target.value }),
+                })
+              }
+            />
+          </label>
+          <label className="toggle small">
+            <input
+              type="checkbox"
+              checked={tenant.consent}
+              onChange={(e) =>
+                edit({
+                  ...profile,
+                  tenants: replace(profile.tenants, index, { ...tenant, consent: e.target.checked }),
+                })
+              }
+            />
+            Shared with consent
+          </label>
+          <button
+            type="button"
+            className="button"
+            aria-label={`Remove tenant note ${index + 1}`}
+            onClick={() => edit({ ...profile, tenants: profile.tenants.filter((_, i) => i !== index) })}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="button"
+        disabled={profile.tenants.length >= 20}
+        onClick={() =>
+          edit({ ...profile, tenants: [...profile.tenants, { label: "", notes: "", consent: false }] })
+        }
+      >
+        Add tenant note
+      </button>
+    </>
+  );
+
+  const units = (
+    <Table
+      title="Open units"
+      empty={{ unit: "", beds: "", baths: "", price: "", available: "" }}
+      rows={profile.units}
+      max={50}
+      columns={[
+        ["unit", "Unit or room"],
+        ["beds", "Beds"],
+        ["baths", "Baths"],
+        ["price", "Price"],
+        ["available", "Available from"],
+      ]}
+      onChange={(units) => edit({ ...profile, units })}
+    />
+  );
+
+  const photos = (
+    <>
+      <div className="photo-grid">
+        {profile.photos.map((photo, index) => (
+          <figure key={photo.id} className="photo-card">
+            <img src={`/api/properties/${property}/photos/${photo.id}`} alt={photo.caption || photo.name} />
+            <figcaption>
+              <input
+                aria-label={`Caption for ${photo.name || "photo " + (index + 1)}`}
+                maxLength={120}
+                placeholder="Caption"
+                value={photo.caption}
+                onChange={(e) =>
+                  edit({
+                    ...profile,
+                    photos: replace(profile.photos, index, { ...photo, caption: e.target.value }),
+                  })
+                }
+              />
+              <button type="button" className="button" onClick={() => void removePhoto(photo)}>
+                Delete
+              </button>
+            </figcaption>
+          </figure>
         ))}
-        <button
-          type="button"
-          className="button"
-          disabled={profile.questions.length >= 200}
-          onClick={() =>
-            edit({
-              ...profile,
-              questions: [...profile.questions, { question: "", answer: "" }],
-            })
-          }
-        >
-          Add question
-        </button>
-      </fieldset>
+      </div>
+      <label className="button upload">
+        {uploading ? "Uploading…" : "Upload photos"}
+        <input
+          ref={fileInput}
+          type="file"
+          accept={PHOTO_TYPES.join(",")}
+          multiple
+          hidden
+          disabled={busy || profile.photos.length >= view.limits.photos}
+          onChange={(e) => void upload(e.target.files)}
+        />
+      </label>
+    </>
+  );
+
+  const questions = (
+    <>
+      {profile.questions.map((entry, index) => (
+        <div className="profile-question" key={entry.id ?? `new-${index}`}>
+          <label>
+            Question
+            <input
+              required
+              minLength={2}
+              maxLength={240}
+              value={entry.question}
+              onChange={(e) =>
+                edit({
+                  ...profile,
+                  questions: replace(profile.questions, index, { ...entry, question: e.target.value }),
+                })
+              }
+            />
+          </label>
+          <label className={looksProtected(entry.answer) ? "flagged" : ""}>
+            Answer
+            <textarea
+              required
+              rows={2}
+              maxLength={2000}
+              value={entry.answer}
+              onChange={(e) =>
+                edit({
+                  ...profile,
+                  questions: replace(profile.questions, index, { ...entry, answer: e.target.value }),
+                })
+              }
+            />
+            {entry.at ? <span className="muted small">Saved {clock(entry.at)}</span> : null}
+          </label>
+          <button
+            type="button"
+            className="button"
+            aria-label={`Delete question ${index + 1}`}
+            onClick={() => edit({ ...profile, questions: profile.questions.filter((_, i) => i !== index) })}
+          >
+            Delete
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="button"
+        disabled={profile.questions.length >= 200}
+        onClick={() => edit({ ...profile, questions: [...profile.questions, { question: "", answer: "" }] })}
+      >
+        Add question
+      </button>
+    </>
+  );
+
+  // One section per question a prospect asks, in the order they ask it. The server owns the
+  // text fields and their groups; the lists (units, rooms, photos) slot in where they belong.
+  const filled = (keys: string[]) => keys.filter((k) => profile.details[k]?.trim()).length;
+  const sections: Section[] = groups.map((group) => {
+    const keys = view.fields.filter((f) => f.group === group).map((f) => f.key);
+    const extra = group === MOVE_IN ? [profile.units.length > 0] : group === HOUSEHOLD ? [profile.rooms.length > 0] : [];
+    return {
+      id: slug(group),
+      title: group,
+      intro: INTRO[group] ?? "",
+      progress: `${filled(keys) + extra.filter(Boolean).length} of ${keys.length + extra.length}`,
+      body: (
+        <>
+          {group === HOUSEHOLD && <p className="fair-housing">{FAIR_HOUSING}</p>}
+          <div className="profile-grid">{view.fields.filter((f) => f.group === group).map(textField)}</div>
+          {group === MOVE_IN && units}
+          {group === HOUSEHOLD && rooms}
+        </>
+      ),
+    };
+  });
+  const photoSection: Section = {
+    id: "photos",
+    title: "Photos",
+    intro: `When a prospect asks for photos, the first three are attached to the reply. JPEG, PNG or WebP, up to 5 MB each, at most ${view.limits.photos}.`,
+    progress: `${profile.photos.length} of ${view.limits.photos}`,
+    body: photos,
+  };
+  const at = sections.findIndex((s) => s.title === HOME);
+  sections.splice(at < 0 ? sections.length : at + 1, 0, photoSection);
+  sections.push(
+    {
+      id: "saved-answers",
+      title: "Saved answers",
+      intro: "Answers you saved from inquiries, and any you add. Each one answers later questions like it.",
+      progress: String(profile.questions.length),
+      body: questions,
+    },
+    {
+      id: "lease-documents",
+      title: "Lease documents",
+      intro: "Replies quote these and link to the cited page.",
+      progress: "",
+      body: <LeaseDocuments property={property} />,
+      readOnly: true,
+    },
+  );
+
+  return (
+    <form className="profile-form" onSubmit={(event) => void save(event)}>
+      <div className="profile-layout">
+        <nav className="profile-index" aria-label="Sections">
+          {sections.map((s) => (
+            <a key={s.id} href={`#${s.id}`}>
+              <span>{s.title}</span>
+              <span className="muted tabular">{s.progress}</span>
+            </a>
+          ))}
+        </nav>
+        <div className="profile-sections">
+          <p className="muted profile-meta">
+            {profile.updated
+              ? `Last edited ${clock(profile.updated)} · version ${profile.revision}`
+              : "Not saved yet."}
+            {view.seeded && " This first draft is filled in from the lease documents: check it, then save."}
+          </p>
+          {stale && (
+            <p role="alert" className="profile-warning">
+              Someone else saved {name} since you opened it.{" "}
+              <button type="button" className="button text" onClick={reload}>
+                Load the latest version
+              </button>{" "}
+              (your unsaved changes will be lost).
+            </p>
+          )}
+          {flagged.length > 0 && (
+            <div role="alert" className="profile-warning">
+              <strong>This looks like a protected characteristic:</strong> {flagged.join(", ")}. It is never
+              used in replies. Remove it unless it describes the property itself.
+            </div>
+          )}
+          {sections.map((s) => (
+            <section key={s.id} id={s.id} className="profile-section" aria-labelledby={`${s.id}-title`}>
+              <header>
+                <h2 id={`${s.id}-title`}>{s.title}</h2>
+                {s.intro && <p className="muted">{s.intro}</p>}
+              </header>
+              {s.readOnly ? s.body : <fieldset disabled={busy}>{s.body}</fieldset>}
+            </section>
+          ))}
+        </div>
+      </div>
 
       <footer className="profile-actions">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={(!dirty && !view.seeded) || busy}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-        {dirty && <span className="muted small">Unsaved changes</span>}
+        {dirty ? <span className="muted small">Unsaved changes</span> : <span />}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
+        <button type="submit" className="button primary" disabled={(!dirty && !view.seeded) || busy}>
+          {saving ? "Saving…" : "Save"}
+        </button>
       </footer>
     </form>
+  );
+}
+
+type Section = {
+  id: string;
+  title: string;
+  intro: string;
+  progress: string;
+  body: ReactNode;
+  readOnly?: boolean;
+};
+
+// Group names the server sends (profiles.TOPICS); the lists attach to these sections.
+const MOVE_IN = "Availability and lease";
+const HOME = "The home";
+const HOUSEHOLD = "Household and house rules";
+const INTRO: Record<string, string> = {
+  "Price and fees": "Usually the first question. Give the full monthly cost, not only the base rent.",
+  [MOVE_IN]: "When they can move in and for how long. Keep the open units current.",
+  [HOME]: "Location, parking, laundry and pets decide most shortlists.",
+  "Tours and applying": "How to see the place, and what an application needs.",
+  "Contact and other": "How to reach you, and anything else prospects ask about.",
+};
+const FAIR_HOUSING =
+  "Under the US Fair Housing Act, never describe tenants by race, colour, religion, sex, national " +
+  "origin, disability or family status (children). Share counts, rooms, shared spaces and house " +
+  "norms. Add a tenant's lifestyle note only with their consent, and never a name. Questions " +
+  "about residents' characteristics are declined automatically.";
+
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+function LeaseDocuments({ property }: { property: string }) {
+  const [docs, setDocs] = useState<DocumentInfo[] | null>(null);
+  useEffect(() => {
+    request<DocumentInfo[]>(`/api/documents/${property}`)
+      .then(setDocs)
+      .catch(() => setDocs([]));
+  }, [property]);
+  if (!docs) return <p className="muted">Loading…</p>;
+  if (!docs.length) return <p className="muted">No documents.</p>;
+  return (
+    <ul className="plain-list">
+      {docs.map((d) => (
+        <li key={d.slug}>
+          <a href={d.url} target="_blank" rel="noreferrer">
+            {d.title}
+          </a>
+          <span className="muted tabular">
+            {d.pages} {d.pages === 1 ? "page" : "pages"}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -6,7 +6,7 @@ export const states: Record<string, string> = {
   PROCESSING: "Processing",
   CALLING: "Calling",
   ANSWERED: "Answered",
-  ESCALATED: "Needs manager",
+  ESCALATED: "Needs you",
   FAILED: "Failed",
 };
 
@@ -47,4 +47,11 @@ export function waiting(inquiry: Inquiry): OpenQuestion[] {
   }
   const done = new Set((result.resolved ?? []).map((r) => r.question));
   return open.filter((o) => !done.has(o.question));
+}
+
+const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+/** The time for today's inquiries, the date for older ones. */
+export function when(timestamp: number) {
+  const date = new Date(timestamp * 1000);
+  return date.toDateString() === new Date().toDateString() ? clock(timestamp) : day.format(date);
 }

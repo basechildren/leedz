@@ -162,43 +162,101 @@ class Topic:
     hint: str = ""
 
 
+# The sections follow the order a prospect asks: what it costs, when they can move in, what
+# the home has, who they would live with, then how to see it and apply.
+COST, MOVE_IN, HOME, HOUSEHOLD, TOURS, OTHER = (
+    "Price and fees",
+    "Availability and lease",
+    "The home",
+    "Household and house rules",
+    "Tours and applying",
+    "Contact and other",
+)
 TOPICS = (
     Topic(
-        "rent", "Rent and what's included", "Listing", r"rent|monthly (?:price|cost)|total price"
+        "rent",
+        "Rent and what's included",
+        COST,
+        r"rent|monthly (?:price|cost)|total price",
+        "$1,450 a month per room, water and trash included",
     ),
-    Topic("deposits", "Deposit", "Listing", r"(?:security |pet )?deposits?"),
-    Topic("fees", "Fees", "Listing", r"fees?"),
+    Topic(
+        "deposits",
+        "Deposit",
+        COST,
+        r"(?:security |pet )?deposits?",
+        "One month's rent, refunded within 30 days of move-out",
+    ),
+    Topic("fees", "Fees", COST, r"fees?", "$45 application fee, $250 pet fee, no admin fee"),
     Topic(
         "utilities",
         "Utilities and internet",
-        "Listing",
+        COST,
         r"utilit(?:y|ies)|bills|electricity|water bill|internet|wi-?fi|covered in (?:the )?rent",
+        "Electricity split between rooms (about $40 each), 1 Gbps Wi-Fi included",
     ),
     Topic(
         "availability",
         "Move-in dates",
-        "Listing",
+        MOVE_IN,
         r"move[- ]in|available (?:rooms?|units?)|(?:rooms?|units?) (?:are |is )?(?:available|open)"
         r"|(?:is|still) (?:it )?available",
         "Earliest and usual move-in dates. List open units below.",
     ),
-    Topic("lease_term", "Lease terms", "Listing", r"lease (?:length|terms?)|month[- ]to[- ]month"),
-    Topic("parking", "Parking", "Amenities", r"park(?:ing)?|garages?|carports?|driveway"),
-    Topic("laundry", "Laundry", "Amenities", r"laundry|washers?|dryers?"),
-    Topic("pets", "Pets", "Amenities", r"pets?|dogs?|cats?|kitten|kitty|pupp(?:y|ies)"),
-    Topic("furnishings", "Furnishings", "Amenities", r"(?:un)?furnished|furnishings|furniture"),
-    Topic("amenities", "Other amenities", "Amenities", r"amenities|air conditioning|storage|gym"),
     Topic(
-        "tour_times",
-        "Tours and how to book",
-        "Tours",
-        r"tours?|showings?|viewings?|see (?:the )?(?:place|property|unit|room)",
+        "lease_term",
+        "Lease terms",
+        MOVE_IN,
+        r"lease (?:length|terms?)|month[- ]to[- ]month",
+        "12-month lease; 6 months for a $100 a month premium",
     ),
-    Topic("application", "How to apply", "Tours", r"apply|applying|application process"),
+    Topic(
+        "location",
+        "Location and transit",
+        HOME,
+        r"neighbou?rhood|location|located|transit|commute|bus (?:stop|line|route)s?"
+        r"|walk(?:ing|able)? (?:distance|to)|close to|near(?:by)? (?:campus|downtown|transit)",
+        "10-minute walk to campus, bus stop on the corner, grocery store two blocks away",
+    ),
+    Topic(
+        "parking",
+        "Parking",
+        HOME,
+        r"park(?:ing)?|garages?|carports?|driveway",
+        "Free street parking; one driveway spot for $50 a month",
+    ),
+    Topic(
+        "laundry",
+        "Laundry",
+        HOME,
+        r"laundry|washers?|dryers?",
+        "Free washer and dryer in the basement",
+    ),
+    Topic(
+        "pets",
+        "Pets",
+        HOME,
+        r"pets?|dogs?|cats?|kitten|kitty|pupp(?:y|ies)",
+        "Cats and dogs under 40 lb, $250 pet fee, service animals always welcome",
+    ),
+    Topic(
+        "furnishings",
+        "Furnishings",
+        HOME,
+        r"(?:un)?furnished|furnishings|furniture",
+        "Bedrooms unfurnished; kitchen and living room furnished",
+    ),
+    Topic(
+        "amenities",
+        "Other amenities",
+        HOME,
+        r"amenities|air conditioning|storage|gym",
+        "Central air, dishwasher, backyard, bike storage",
+    ),
     Topic(
         "occupancy",
         "Current tenants or roommates",
-        "Current household",
+        HOUSEHOLD,
         r"(?:other|current|existing) (?:tenants?|roommates?|residents?|occupants?)"
         r"|(?:any|many) (?:people|tenants?|roommates?|residents?|occupants?)"
         r"|(?:people|roommates?|tenants?|residents?) (?:are |currently )?(?:live|living|share)"
@@ -208,22 +266,54 @@ TOPICS = (
     Topic(
         "shared_spaces",
         "Shared spaces",
-        "Current household",
+        HOUSEHOLD,
         r"shared (?:spaces?|areas?|kitchens?|bathrooms?|living rooms?)|share (?:a |the )?\w+",
         "Kitchen, bathrooms, living room, yard",
     ),
-    Topic("quiet_hours", "Quiet hours", "Current household", r"quiet hours|noise|quiet"),
-    Topic("smoking", "Smoking", "Current household", r"smok\w*|vap(?:e|ing)"),
-    Topic("guests", "Guests", "Current household", r"guests?|visitors?|overnight"),
+    Topic(
+        "quiet_hours",
+        "Quiet hours",
+        HOUSEHOLD,
+        r"quiet hours|noise|quiet",
+        "10 pm to 7 am on weeknights",
+    ),
+    Topic("smoking", "Smoking", HOUSEHOLD, r"smok\w*|vap(?:e|ing)", "No smoking or vaping indoors"),
+    Topic(
+        "guests",
+        "Guests",
+        HOUSEHOLD,
+        r"guests?|visitors?|overnight",
+        "Overnight guests up to 3 nights a week",
+    ),
     Topic(
         "house_rules",
         "Other house norms",
-        "Current household",
+        HOUSEHOLD,
         r"house rules|chores|clean\w*",
         "Pets in the home, cleaning, other norms",
-    ),  # fmt: skip
-    Topic("contact", "Contact", "Contact and other", r"contact|reach|call|phone|email"),
-    Topic("other", "Other details", "Contact and other", r"", "Anything else prospects ask about"),
+    ),
+    Topic(
+        "tour_times",
+        "Tours and how to book",
+        TOURS,
+        r"tours?|showings?|viewings?|see (?:the )?(?:place|property|unit|room)",
+        "Weekdays 4-7 pm and Saturdays; reply with a time or book at example.com/tour",
+    ),
+    Topic(
+        "application",
+        "How to apply",
+        TOURS,
+        r"apply|applying|application process|requirements|credit (?:check|score)|income",
+        "Online form, photo ID, proof of income of 3x rent, credit check",
+    ),
+    Topic(
+        "contact",
+        "Contact",
+        OTHER,
+        r"contact|reach|call|phone|email",
+        "Best way and hours to reach the manager",
+    ),
+    Topic("other", "Other details", OTHER, r"", "Anything else prospects ask about"),
 )
 FIELD_KEYS = {topic.key for topic in TOPICS}
 LABELS = {topic.key: topic.label for topic in TOPICS}

@@ -61,7 +61,8 @@ def test_first_draft_is_seeded_from_the_lease_packet(app):
     assert "$1,850" in view["profile"]["details"]["rent"]
     keys = {f["key"] for f in view["fields"]}
     assert {"rent", "utilities", "parking", "laundry", "pets", "tour_times", "contact"} <= keys
-    assert {f["group"] for f in view["fields"]} >= {"Current household", "Tours"}
+    groups = {f["group"] for f in view["fields"]}
+    assert groups >= {"Household and house rules", "Tours and applying"}
     assert view["limits"] == {"photos": 6, "photo_bytes": 5 * 1024 * 1024}
 
 

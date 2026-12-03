@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { clock, sender } from "../format";
+import { clock, sender, waiting } from "../format";
 import type { Inquiry, Input } from "../types";
 import { FollowUpForm } from "./FollowUpForm";
 import { StatusBadge } from "./StatusBadge";
@@ -35,6 +35,16 @@ export function InquiryDetail({
   const result = inquiry.result;
   const fields = Object.entries(result?.fields ?? {}).filter(([, v]) => v);
   const deliveries = Object.entries(inquiry.deliveries);
+  const open = waiting(inquiry).length > 0;
+  const followUp = (
+    <FollowUpForm
+      key={inquiry.id}
+      inquiry={inquiry}
+      onSent={onNotice}
+      onError={onError}
+      onEditProfile={() => onEditProfile(inquiry.input.property_id)}
+    />
+  );
   return (
     <section className="pane detail-pane" aria-label="Inquiry">
       <div className="detail">
@@ -42,31 +52,45 @@ export function InquiryDetail({
           <div>
             <h2>{sender(result?.fields.name, inquiry.input.reply_to)}</h2>
             <p className="muted">
-              {properties[inquiry.input.property_id]} · {inquiry.input.reply_to} ·{" "}
-              {clock(inquiry.created)}
+              {inquiry.input.reply_to} · {clock(inquiry.created)}
             </p>
           </div>
           <StatusBadge state={inquiry.state} />
         </header>
+        <p className="detail-property">
+          <span>{properties[inquiry.input.property_id]}</span>
+          <button className="button text" onClick={() => onEditProfile(inquiry.input.property_id)}>
+            Property details
+          </button>
+        </p>
 
-        <p className="message">{inquiry.input.message}</p>
-        {!!fields.length && (
-          <dl className="facts">
-            {fields.map(([k, v]) => (
-              <div key={k}>
-                <dt>{FIELD_LABEL[k] ?? k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        {/* What needs the manager comes first; the message and answers are context for it. */}
+        {result && open && followUp}
+
+        <section className="block">
+          <h3>Message</h3>
+          <p className="message">{inquiry.input.message}</p>
+          {!!fields.length && (
+            <dl className="facts">
+              {fields.map(([k, v]) => (
+                <div key={k}>
+                  <dt>{FIELD_LABEL[k] ?? k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
 
         {!result ? (
           <p className="muted">Processing…</p>
         ) : (
           <>
             <section className="block">
-              <h3>Answered</h3>
+              <h3>
+                Answered automatically{" "}
+                <span className="muted">({result.answers.length})</span>
+              </h3>
               {result.answers.length ? (
                 <ul className="answers">
                   {result.answers.map((a, i) => (
@@ -92,14 +116,7 @@ export function InquiryDetail({
                 <p className="muted">None.</p>
               )}
             </section>
-
-            <FollowUpForm
-              key={inquiry.id}
-              inquiry={inquiry}
-              onSent={onNotice}
-              onError={onError}
-              onEditProfile={() => onEditProfile(inquiry.input.property_id)}
-            />
+            {!open && followUp}
           </>
         )}
 

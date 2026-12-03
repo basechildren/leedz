@@ -326,7 +326,7 @@ def test_every_view_scrolls_to_its_end_in_a_short_window():
 
         page.get_by_role("button", name="Inbox", exact=True).click()
         page.locator(".row").first.wait_for()
-        page.mouse.move(160, 400)  # over the list pane
+        page.mouse.move(380, 400)  # over the list pane, right of the sidebar
         for _ in range(40):
             page.mouse.wheel(0, 400)
         page.mouse.move(800, 400)  # over the detail pane
