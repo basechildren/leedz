@@ -850,6 +850,98 @@ uv run python scripts/gmail_load.py --count 10 --property maple-flats \
   --credentials .leadpulse/authorized.json --api-url "$API_URL"
 ```
 
+## Turning on optional features
+
+Gemini, Gmail intake and real email are each off until you turn them on, and each is a setting
+on the **worker**: the worker extracts, answers and sends, and the API only accepts and
+publishes. The Status page reads the worker's settings, which the worker records in Firestore
+when it starts (images from 2026-12-03 on). An older worker image records nothing, so the page
+falls back to the API's own env and can show Gemini as off while the worker uses it.
+
+See what each service runs with (secret values are never printed; secrets show only their name):
+
+```bash
+for svc in leadpulse-api leadpulse-worker; do
+  echo "== $svc"
+  gcloud run services describe $svc --region=$REGION --format=json \
+    | jq -r '.spec.template.spec.containers[0].env[] | select(.name|test("LLM|GEMINI|DELIVERY|GMAIL|MANAGER|SMTP")) | "\(.name)=\(.value // (if .valueFrom then "<secret " + .valueFrom.secretKeyRef.name + ">" else "" end))"'
+done
+```
+
+On 2026-12-03 leadpulse-cu had `LLM_BACKEND=gemini` and `GEMINI_MODEL=gemini-3.1-flash-lite` on
+the worker and `LLM_BACKEND=fake` on the API, `DELIVERY_MODE=capture` on both and no Gmail
+credentials. So Gemini was already on; the Status page was wrong about it until the worker began
+reporting its settings.
+
+### Gemini on Vertex AI
+
+What it needs: the Vertex AI API, `roles/aiplatform.user` for the worker's service account, and
+two env vars. The code calls the model on the `global` endpoint with the project from
+`GOOGLE_CLOUD_PROJECT`, so no key or secret is involved. It spends credits: about $0.41 per
+1,000 inquiries in tokens ([cost](../docs/evidence/cost.md)).
+
+```bash
+gcloud services enable aiplatform.googleapis.com
+gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$WORKER_SA \
+  --role=roles/aiplatform.user --condition=None
+gcloud run services update leadpulse-worker --region=$REGION \
+  --update-env-vars=LLM_BACKEND=gemini,GEMINI_MODEL=gemini-3.1-flash-lite
+gcloud run services update leadpulse-api --region=$REGION \
+  --update-env-vars=LLM_BACKEND=gemini,GEMINI_MODEL=gemini-3.1-flash-lite
+```
+
+The API does not call Gemini for emailed or posted inquiries; setting it there too keeps
+`/api/config` and the console's model label consistent with the worker. The first three commands
+are already done in leadpulse-cu (step 1, step 10). **Check:** the Status page shows
+"gemini-3.1-flash-lite on the worker". To turn it off, set `LLM_BACKEND=fake` on both. Load tests
+never call Gemini either way.
+
+### Gmail intake
+
+Follow [step 12](#12-optional-gmail-intake-push). In short:
+
+1. Create an OAuth client (Desktop app) in the consent screen's Testing mode with
+   `leadpulse.cu@gmail.com` as a test user and the `gmail.modify` scope.
+2. Run `scripts/gmail_auth.py` once to get `.leadpulse/authorized.json` (a refresh token).
+   In Testing mode it expires after 7 days; rerun and add a new secret version.
+3. Store it as the secret `gmail-authorized` and let both service accounts read it.
+4. Mount it at `/secrets/gmail/authorized.json` on the API and worker with
+   `GMAIL_CREDENTIALS_FILE` pointing at it.
+5. Create the topic `leadpulse-gmail-events`, let `gmail-api-push@system.gserviceaccount.com`
+   publish to it, and create the push subscription to `/gmail/push`.
+6. Create the Scheduler jobs `leadpulse-gmail-sync` (every 5 minutes) and
+   `leadpulse-gmail-watch` (daily), then run the watch job once.
+
+**Check:** `infra/verify-cloud.sh --with-gmail`, and the Status page's Gmail intake row reads
+"Push active, expires …".
+
+### Real email delivery
+
+The code supports three `DELIVERY_MODE`s:
+
+| Mode | What it does | Needs |
+|---|---|---|
+| `capture` (default) | Builds both emails and stores them on the inquiry; sends nothing | nothing |
+| `gmail` | Sends through the Gmail API (`users.messages.send`) as `leadpulse.cu@gmail.com`, and only to `MANAGER_EMAIL` and `GMAIL_TEST_RECIPIENT`. Any other recipient fails the delivery, on purpose, so a test deployment cannot email strangers | the same `authorized.json` as Gmail intake, mounted on the worker |
+| `smtp` | Plain SMTP to `SMTP_HOST:SMTP_PORT` without login or TLS | a relay that accepts that, such as Mailpit locally; not Gmail's SMTP, which needs both |
+
+For the cloud, use `gmail`. The `gmail.modify` scope that `scripts/gmail_auth.py` requests already
+covers sending, so no extra scope or new token is needed. If you have done Gmail intake, the
+secret and service-account access already exist:
+
+```bash
+gcloud run services update leadpulse-worker --region=$REGION \
+  --update-secrets=/secrets/gmail/authorized.json=gmail-authorized:latest \
+  --update-env-vars=DELIVERY_MODE=gmail,GMAIL_CREDENTIALS_FILE=/secrets/gmail/authorized.json,MANAGER_EMAIL=$MANAGER_EMAIL,GMAIL_TEST_RECIPIENT=you@example.com
+```
+
+Without Gmail intake, first do steps 1 to 3 of step 12 (OAuth client, `gmail_auth.py`, secret
+and `roles/secretmanager.secretAccessor` for `$WORKER_SA`). **Check:** the Status page's Email
+delivery row reads "Gmail API, to the manager and the test recipient only". Then send one inquiry
+with `reply_to` set to `GMAIL_TEST_RECIPIENT`, and look for both emails in Gmail's Sent folder.
+`verify-cloud.sh` skips its smoke inquiry when delivery is not `capture`; pass `--with-email` to
+let it send its two emails. To turn sending off: `--update-env-vars=DELIVERY_MODE=capture`.
+
 ## Open the console against the cloud
 
 The console is served by the private API, so open it through a local proxy that adds your
