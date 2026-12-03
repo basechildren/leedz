@@ -466,6 +466,11 @@ if [ "$WITH_VOICE" = 1 ]; then
     check "an unsigned webhook is rejected (403)" "the voice service must verify X-Twilio-Signature" \
       test "$(http_code -X POST "$base/voice/status")" = 403
     check "VOICE_MODE=twilio on leadpulse-voice" "redeploy with VOICE_MODE=twilio" test "$(env_of "$VOICE_JSON" VOICE_MODE)" = twilio
+    # The call agent answers from the same packets as the email reply.
+    vprefix=$(env_of "$VOICE_JSON" HANDBOOK_PREFIX)
+    check "voice and worker use the same HANDBOOK_PREFIX (${vprefix:-empty})" \
+      "redeploy leadpulse-voice with HANDBOOK_PREFIX=$PREFIX (manual-setup.md, Live phone call)" \
+      test -n "$vprefix" -a "$vprefix" = "$PREFIX"
   fi
   check "secret twilio-auth-token exists" "create it (step 11.3)" gc secrets describe twilio-auth-token
   for var in TWILIO_ACCOUNT_SID TWILIO_FROM_NUMBER TWILIO_AUTH_TOKEN VOICE_ALLOWED_NUMBERS; do

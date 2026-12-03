@@ -966,14 +966,20 @@ let it send its two emails. To turn sending off: `--update-env-vars=DELIVERY_MOD
 Unanswered, busy, failed and not-allowed calls fall back to the normal email reply. The worker
 dials an inquiry at most once.
 
-**State of leadpulse-cu on 2026-12-03:** `TWILIO_ACCOUNT_SID` and `TWILIO_FROM_NUMBER` are already
-set on the API and worker. `VOICE_MODE=off`, and `VOICE_BASE_URL` and `VOICE_ALLOWED_NUMBERS`
-are empty. There is no `twilio-auth-token` secret, no `leadpulse-voice` service account and no
-`leadpulse-voice` service. The image must be from 2026-12-03 or later for the console's phone
-field.
+**State of leadpulse-cu on 2026-12-03:** the `TWILIO_ACCOUNT_SID` and `TWILIO_FROM_NUMBER`
+variables exist on the API and worker, but the Twilio account itself owns no phone number and has
+no verified caller ID yet, so no call can be placed. Before anything else, claim the trial number
+in the Twilio console (it becomes `TWILIO_FROM_NUMBER`; update the variable if it differs) and
+verify the phone you will answer on. `VOICE_MODE=off`, and `VOICE_BASE_URL` and
+`VOICE_ALLOWED_NUMBERS` are empty. There is no `twilio-auth-token` secret, no `leadpulse-voice`
+service account and no `leadpulse-voice` service. The image must be from 2026-12-03 or later for
+the console's phone field.
 
 **In the Twilio console, once:**
 
+- *Phone Numbers → Manage → Buy a number* (on a trial, "Get your first Twilio phone number"
+  on the account dashboard): claim one US number with voice. A trial account gets one for free.
+  This is the `TWILIO_FROM_NUMBER`, in E.164 form.
 - *Phone Numbers → Manage → Verified Caller IDs:* add the phone you will answer on and confirm
   the code. A trial account can only call verified numbers.
 - The Twilio number needs no voice webhook. The worker passes the answer and status URLs with
@@ -987,14 +993,20 @@ field.
 **In Google Cloud, once.** Run steps 2 to 6 of [step 11](#11-optional-voice-callbacks-over-twilio)
 from the repository root, with the Prerequisites variables set. They create the secret, the
 `leadpulse-voice` account and roles, and the service, then point the API and worker at it. For
-step 2, the SID and number can be read from the worker instead of typed. Set `IMAGE` to what
-the API runs now:
+step 2, the SID and number can be read from the worker instead of typed. `write_env voice`
+(step 11.5) also writes `HANDBOOK_PREFIX`, `LLM_BACKEND`, `GEMINI_MODEL` and `MANAGER_EMAIL`, so
+read those from the worker too; otherwise the voice service starts with an empty prefix (no
+documents to answer from) and the fake backend. Set `IMAGE` to what the API runs now:
 
 ```bash
 read -s TWILIO_AUTH_TOKEN
 worker_env() { gcloud run services describe leadpulse-worker --region=$REGION --format=json | jq -r --arg k "$1" '.spec.template.spec.containers[0].env[] | select(.name == $k) | .value'; }
 TWILIO_ACCOUNT_SID=$(worker_env TWILIO_ACCOUNT_SID)
-TWILIO_FROM_NUMBER=$(worker_env TWILIO_FROM_NUMBER)
+TWILIO_FROM_NUMBER=$(worker_env TWILIO_FROM_NUMBER)  # the number claimed above, if this is empty
+HANDBOOK_PREFIX=$(worker_env HANDBOOK_PREFIX)
+LLM_BACKEND=$(worker_env LLM_BACKEND)
+GEMINI_MODEL=$(worker_env GEMINI_MODEL)
+MANAGER_EMAIL=$(worker_env MANAGER_EMAIL)
 VOICE_ALLOWED_NUMBERS=+1xxxxxxxxxx
 VOICE_BASE_URL=https://leadpulse-voice-$PROJECT_NUMBER.$REGION.run.app
 VOICE_MODE=twilio
@@ -1018,8 +1030,8 @@ Service settings and the reasons for them (step 11.5):
 **Before the demo (about 10 minutes ahead):**
 
 1. `infra/verify-cloud.sh --with-voice`. Every voice line should PASS: the service is Ready and
-   public, `VOICE_BASE_URL` is its URL, an unsigned webhook gets 403, and the worker has the
-   Twilio variables and token.
+   public, `VOICE_BASE_URL` is its URL, an unsigned webhook gets 403, voice and worker read the
+   same `HANDBOOK_PREFIX`, and the worker has the Twilio variables and token.
 2. Keep one voice instance warm, so the first webhook does not wait on a cold start, which the
    caller hears as silence:
    `gcloud run services update leadpulse-voice --region=$REGION --min-instances=1`
