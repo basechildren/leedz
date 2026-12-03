@@ -15,6 +15,7 @@ export function InquiryDetail({
   onNotice,
   onError,
   onEditProfile,
+  onTrace,
 }: {
   inquiry: Inquiry | undefined;
   properties: Record<string, string>;
@@ -23,6 +24,7 @@ export function InquiryDetail({
   onNotice: (message: string) => void;
   onError: (message: string) => void;
   onEditProfile: (id: string) => void;
+  onTrace: (id: string) => void;
 }) {
   const [details, setDetails] = useState(false);
   if (!inquiry) {
@@ -226,9 +228,14 @@ export function InquiryDetail({
           <button className="button text" onClick={() => setDetails((v) => !v)} aria-pressed={details}>
             {details ? "Hide details" : "Show details"}
           </button>
-          <button className="button" disabled={busy} onClick={() => onReplay(inquiry.input)}>
-            Replay as duplicate
-          </button>
+          <span className="detail-actions">
+            <button className="button" onClick={() => onTrace(inquiry.id)}>
+              Trace on system map
+            </button>
+            <button className="button" disabled={busy} onClick={() => onReplay(inquiry.input)}>
+              Replay as duplicate
+            </button>
+          </span>
         </footer>
       </div>
     </section>

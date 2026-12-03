@@ -51,6 +51,12 @@ function App() {
   const [call, setCall] = useState<{ id: string; ended: boolean } | null>(null);
   const [minimized, setMinimized] = useState("");
   const callRef = useRef(call);
+  // A manual inquiry opens Load test and is traced through the system map, stage by stage.
+  const [traced, setTraced] = useState("");
+  const tracedRef = useRef(traced);
+  useEffect(() => {
+    tracedRef.current = traced;
+  }, [traced]);
   const track = useCallback((items: Inquiry[]) => {
     const active = items.find((r) => r.state === "CALLING");
     const current = callRef.current;
@@ -67,7 +73,8 @@ function App() {
         set(null);
         setSelected(current.id);
         setFilter("all");
-        setView("inbox");
+        // A traced inquiry goes back to the map to finish its trip; any other to the inbox.
+        setView(tracedRef.current === current.id ? "load" : "inbox");
       }, 2500);
     }
   }, []);
@@ -88,7 +95,8 @@ function App() {
       setLoading(false);
     }
   }, [hideLoad, track]);
-  usePoll(refresh, call && !call.ended ? 400 : 2000);
+  const tracing = rows.find((r) => r.id === traced);
+  usePoll(refresh, call && !call.ended ? 400 : tracing && !tracing.completed ? 500 : 2000);
 
   async function syncInbox() {
     setSyncing(true);
@@ -122,8 +130,14 @@ function App() {
       setComposing(false);
       setSelected(row.id);
       setFilter("all");
-      setView("inbox");
-      setNotice(replay ? "Same inquiry returned. Nothing was sent again." : "Inquiry received.");
+      if (replay) {
+        setView("inbox");
+        setNotice("Same inquiry returned. Nothing was sent again.");
+      } else {
+        setTraced(row.id);
+        setView("load");
+        setNotice("Inquiry received. Follow it on the system map.");
+      }
       await refresh();
     } catch (e) {
       setError(String(e));
@@ -221,6 +235,10 @@ function App() {
             setProfileFromInquiry(true);
             setView("properties");
           }}
+          onTrace={(id) => {
+            setTraced(id);
+            setView("load");
+          }}
         />
       </main>
       {view !== "inbox" && (
@@ -228,7 +246,13 @@ function App() {
           {view === "status" ? (
             <StatusPage report={report} environment={environmentLabel(config)} />
           ) : view === "load" ? (
-            <LoadTestPage config={config} report={report} rows={rows} />
+            <LoadTestPage
+              config={config}
+              report={report}
+              rows={rows}
+              trace={tracing}
+              onStopTrace={() => setTraced("")}
+            />
           ) : (
             <PropertyProfiles
               properties={properties}

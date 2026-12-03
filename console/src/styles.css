@@ -1846,3 +1846,100 @@ dialog.confirm h2 {
     animation: none;
   }
 }
+
+/* Trace: one inquiry followed through the system map, stage by stage */
+.detail-actions {
+  display: flex;
+  gap: 8px;
+}
+.trace {
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.trace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.trace-head p {
+  margin: 0;
+}
+.trace-steps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trace-steps li {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 3px solid var(--line);
+  font-size: 12px;
+  transition: border-color 200ms ease;
+}
+.trace-steps li.done {
+  border-top-color: var(--accent);
+}
+.trace-steps li.now {
+  border-top-color: var(--accent);
+  animation: trace-now 900ms ease-in-out infinite alternate;
+}
+.trace-steps li.bad {
+  border-top-color: var(--bad);
+  animation: none;
+}
+.trace-steps li.next {
+  color: var(--muted);
+}
+.trace-dot {
+  display: none;
+}
+.trace-label {
+  font-weight: 600;
+}
+.trace-steps li.bad .trace-label {
+  color: var(--bad);
+}
+.trace-detail {
+  color: var(--muted);
+}
+@keyframes trace-now {
+  from {
+    border-top-color: var(--accent-tint);
+  }
+}
+.system-map.tracing .map-node.faded {
+  opacity: 0.4;
+}
+.system-map.tracing .map-node.visited {
+  border-color: var(--accent);
+}
+.map-node.failed {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 3px #fde3e4;
+}
+.edge.faded {
+  opacity: 0.35;
+}
+.edge.traced:not(.flowing) {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.edge.danger.traced {
+  stroke: var(--bad);
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-steps li.now {
+    animation: none;
+  }
+}

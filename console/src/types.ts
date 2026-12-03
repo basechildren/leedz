@@ -66,6 +66,7 @@ export type Delivery = {
   mode: string;
   provider_id?: string;
   reason?: string;
+  started?: number;
   attachments?: { id: string; name: string }[];
 };
 export type Inquiry = {

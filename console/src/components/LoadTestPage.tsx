@@ -65,10 +65,14 @@ export function LoadTestPage({
   config,
   report,
   rows,
+  trace,
+  onStopTrace,
 }: {
   config: Config | null;
   report: StatusReport | null;
   rows: Inquiry[];
+  trace?: Inquiry;
+  onStopTrace?: () => void;
 }) {
   const properties = config?.properties ?? {};
   const questions = config?.load?.questions ?? [];
@@ -215,6 +219,8 @@ export function LoadTestPage({
         metrics={running ? metrics : null}
         workers={tier?.current.workers ?? null}
         config={config}
+        trace={trace}
+        onStopTrace={onStopTrace}
       />
       <div className="segmented" role="tablist" aria-label="Load test view">
         <button role="tab" aria-selected={view === "run"} className={view === "run" ? "active" : ""}

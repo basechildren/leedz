@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { clockSeconds, sender } from "../format";
+import { reachedCount, traceStages, type Stage } from "../trace";
 import type { Config, Inquiry, LoadMetrics, ServiceState, StatusReport } from "../types";
 
 // The architecture from the project proposal (Figure 1), plus the voice callback service that
@@ -207,6 +209,85 @@ function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: number 
   return result;
 }
 
+// A stage stays on screen at least this long, so a pipeline that finishes in half a second
+// can still be followed by eye. Stages are never shown before the inquiry reaches them.
+const STEP_MS = 900;
+
+/** Plays an inquiry's stages one by one as it reaches them. Returns the stage on screen. */
+function usePlayback(id: string | undefined, reached: number) {
+  const [play, setPlay] = useState({ id, shown: 0 });
+  const shown = play.id === id ? play.shown : 0;
+  useEffect(() => {
+    if (!id) return;
+    const timer = setInterval(() => {
+      setPlay((p) => {
+        const at = p.id === id ? p.shown : 0;
+        return { id, shown: at < reached - 1 ? at + 1 : at };
+      });
+    }, STEP_MS);
+    return () => clearInterval(timer);
+  }, [id, reached]);
+  return Math.min(shown, Math.max(0, reached - 1));
+}
+
+const touches = (stage: Stage, from: string, to: string) =>
+  stage.edges.some(([a, b]) => (a === from && b === to) || (a === to && b === from));
+
+/** The traced inquiry's stages as a strip above the map. */
+function TraceStrip({
+  inquiry,
+  stages,
+  shown,
+  onStop,
+}: {
+  inquiry: Inquiry;
+  stages: Stage[];
+  shown: number;
+  onStop?: () => void;
+}) {
+  const start = stages[0]?.at ?? inquiry.created;
+  const done = shown === stages.length - 1 && stages[shown].reached;
+  return (
+    <section className="trace" aria-label="Inquiry trace">
+      <div className="trace-head">
+        <p>
+          <strong>Tracing {sender(inquiry.result?.fields.name, inquiry.input.reply_to)}</strong>
+          <span className="muted">
+            {" "}
+            · {done ? stages[shown].label : `${stages[shown].label}…`}
+          </span>
+        </p>
+        {onStop && (
+          <button className="button" onClick={onStop}>
+            Stop tracing
+          </button>
+        )}
+      </div>
+      <ol className="trace-steps">
+        {stages.map((stage, i) => {
+          const state = i < shown || (i === shown && done) ? "done" : i === shown ? "now" : "next";
+          return (
+            <li key={stage.label} className={`${state}${stage.bad && state !== "next" ? " bad" : ""}`}>
+              <span className="trace-dot" aria-hidden="true" />
+              <span className="trace-label">{stage.label}</span>
+              <span className="muted tabular small">
+                {state === "next"
+                  ? ""
+                  : stage.at
+                    ? stage.at === start
+                      ? clockSeconds(stage.at)
+                      : `+${Math.max(0, Math.round((stage.at - start) * 1000))} ms`
+                    : ""}
+              </span>
+              {stage.detail && state !== "next" && <span className="trace-detail small">{stage.detail}</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 const px = ([x, y]: [number, number]) => `${(x / 100) * W},${(y / 100) * H}`;
 
 /** The proposal's architecture as a live map: each service with its health and what it is
@@ -217,13 +298,21 @@ export function SystemMap({
   metrics,
   workers,
   config,
+  trace,
+  onStopTrace,
 }: {
   report: StatusReport | null;
   rows: Inquiry[];
   metrics: LoadMetrics | null;
   workers: number | null;
   config: Config | null;
+  trace?: Inquiry; // one inquiry to follow through the map, stage by stage
+  onStopTrace?: () => void;
 }) {
+  const stages = trace ? traceStages(trace) : [];
+  const shown = usePlayback(trace?.id, reachedCount(stages));
+  const current = trace ? stages[shown] : undefined;
+  const visited = new Set(stages.slice(0, shown).flatMap((s) => s.nodes));
   const services = new Map((report?.groups ?? []).flatMap((g) => g.services).map((s) => [s.id, s]));
   const live = activity(rows, metrics, workers, config);
   const state = (id: NodeId) => {
@@ -236,8 +325,10 @@ export function SystemMap({
   };
 
   return (
+    <>
+    {trace && <TraceStrip inquiry={trace} stages={stages} shown={shown} onStop={onStopTrace} />}
     <div className="map-scroll">
-      <section className="system-map" aria-label="System architecture, live">
+      <section className={trace ? "system-map tracing" : "system-map"} aria-label="System architecture, live">
         <div className="map-cloud" style={{ left: "19.5%", top: "2%", width: "64%", height: "96%" }}>
           <span>Google Cloud project</span>
           <span className="muted">API / worker: us-central1</span>
@@ -267,14 +358,21 @@ export function SystemMap({
             ))}
           </defs>
           {EDGES.map((e) => {
-            const flowing =
-              live[e.from][1] > 0 && live[e.to][1] > 0 && state(e.from) !== "off" && state(e.to) !== "off";
-            const kind = e.style === "danger" ? "danger" : flowing ? "live" : "idle";
+            // While tracing, only the traced inquiry's path lights up: done stages solid, the
+            // current one moving. Otherwise a line moves when both ends are busy.
+            const now = current ? touches(current, e.from, e.to) : false;
+            const past = current ? stages.slice(0, shown).some((s) => touches(s, e.from, e.to)) : false;
+            const flowing = current
+              ? now && !(shown === stages.length - 1 && current.reached && !current.bad)
+              : live[e.from][1] > 0 && live[e.to][1] > 0 && state(e.from) !== "off" && state(e.to) !== "off";
+            const kind =
+              e.style === "danger" || (now && current?.bad) ? "danger" : flowing || now || past ? "live" : "idle";
+            const traced = current ? (now || past ? " traced" : " faded") : "";
             return (
               <polyline
                 key={e.from + e.to}
                 points={e.points.map(px).join(" ")}
-                className={`edge ${kind}${e.style === "dashed" ? " dashed" : ""}${flowing ? " flowing" : ""}`}
+                className={`edge ${kind}${e.style === "dashed" ? " dashed" : ""}${flowing ? " flowing" : ""}${traced}`}
                 markerEnd={`url(#arrow-${kind})`}
                 markerStart={e.both ? `url(#arrow-${kind})` : undefined}
               />
@@ -295,7 +393,15 @@ export function SystemMap({
           const node = NODES[id];
           const [detail, count] = live[id];
           const tone = state(id);
-          const classes = ["map-node", tone, node.tone ?? "", count > 0 && tone !== "off" ? "busy" : ""];
+          const here = !!current?.nodes.includes(id);
+          const classes = current
+            ? [
+                "map-node",
+                tone,
+                node.tone ?? "",
+                here ? (current.bad ? "busy failed" : "busy") : visited.has(id) ? "visited" : "faded",
+              ]
+            : ["map-node", tone, node.tone ?? "", count > 0 && tone !== "off" ? "busy" : ""];
           return (
             <div
               key={id}
@@ -317,5 +423,6 @@ export function SystemMap({
         })}
       </section>
     </div>
+    </>
   );
 }

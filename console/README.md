@@ -12,6 +12,7 @@ src/
   usePoll.ts                  run a request now and every N ms
   types.ts                    API response types
   format.ts                   labels and time formatting
+  trace.ts                    an inquiry's stages (API, Pub/Sub, worker, call, email) from its record
   styles.css                  the one stylesheet (tokens, then components)
   components/
     InquiryList.tsx           search, state filters, rows: sender, property, state, preview
@@ -24,7 +25,8 @@ src/
     Orb.tsx                   WebGL 3D Fibonacci particle orb and Gemini gradient stage backdrop
     orbShaders.ts             GLSL shaders, Fibonacci sphere geometry, and 3D drift math
     LoadTestPage.tsx          load-test runs; CompareRuns.tsx compares them
-    SystemMap.tsx             live architecture map at the top of Load test (icons in public/icons/)
+    SystemMap.tsx             live architecture map at the top of Load test (icons in public/icons/);
+                              traces one inquiry stage by stage after New inquiry or "Trace on system map"
     StatusBadge.tsx           inquiry state label
 ```
 
