@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { hangUp, onTalk, startTalk, talkSnapshot } from "../agent";
+import { request } from "../api";
 import { sender } from "../format";
 import type { Inquiry } from "../types";
 import { Orb, type OrbState, type OrbTheme } from "./Orb";
@@ -25,7 +27,12 @@ function useElapsed(started: number | undefined) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Full-screen view of a phone call in progress. It opens by itself when a call starts. */
+function useTalk(id: string) {
+  const talk = useSyncExternalStore(onTalk, talkSnapshot);
+  return talk.id === id ? talk : { id, state: "idle" as const, error: "" };
+}
+
+/** Full-screen view of Talk to an agent. It opens by itself when an inquiry waits for a session. */
 export function CallStage({
   inquiry,
   ended,
@@ -38,7 +45,10 @@ export function CallStage({
   onMinimize: () => void;
 }) {
   const [theme, setTheme] = useState<OrbTheme>(readCallTheme);
+  const [declining, setDeclining] = useState(false);
+  const talk = useTalk(inquiry.id);
   const live = LIVE(inquiry) && !ended;
+  const mine = talk.state === "connecting" || talk.state === "live";
   const elapsed = useElapsed(inquiry.call?.started);
   const activity = inquiry.call?.activity;
   const last = inquiry.call?.transcript?.at(-1);
@@ -58,18 +68,28 @@ export function CallStage({
             : "agent";
 
   const status = ended
-    ? "Call ended"
-    : !live
-      ? inquiry.call?.status === "DIALING"
-        ? "Ringing"
-        : "Placing call"
-      : orbState === "processing"
-        ? "Checking details"
-        : orbState === "caller"
-          ? "Caller speaking"
-          : last || activity === "agent"
-            ? "Agent speaking"
-            : "Live";
+    ? "Conversation ended"
+    : talk.state === "connecting"
+      ? "Connecting"
+      : !live
+        ? "Waiting for you to answer"
+        : !mine
+          ? "Answered in another tab"
+          : orbState === "processing"
+            ? "Checking details"
+            : orbState === "caller"
+              ? "Prospect speaking"
+              : last || activity === "agent"
+                ? "Agent speaking"
+                : "Live";
+
+  const answer = () => void startTalk(inquiry.id);
+  const decline = () => {
+    setDeclining(true);
+    request(`/api/inquiries/${encodeURIComponent(inquiry.id)}/decline`, { method: "POST" })
+      .catch(() => undefined)
+      .finally(() => setDeclining(false));
+  };
 
   const toggleTheme = () => {
     const next: OrbTheme = theme === "dark" ? "light" : "dark";
@@ -90,7 +110,7 @@ export function CallStage({
     .join(" ");
 
   return (
-    <div className={stageClass} role="dialog" aria-modal="true" aria-label="Phone call">
+    <div className={stageClass} role="dialog" aria-modal="true" aria-label="Talk to an agent">
       <Orb state={orbState} theme={theme} />
       <div className="call-actions">
         <button
@@ -112,26 +132,47 @@ export function CallStage({
           {elapsed && !ended ? ` · ${elapsed}` : ""}
         </p>
         <h2>{sender(inquiry.result?.fields.name, inquiry.input.reply_to)}</h2>
-        <p className="call-sub">
-          {inquiry.call?.phone} · {properties[inquiry.input.property_id]}
-        </p>
+        <p className="call-sub">{properties[inquiry.input.property_id]}</p>
         {last && (
           <p className="call-line">
-            <span>{last.who === "caller" ? "Caller" : "Agent"}</span> {last.text}
+            <span>{last.who === "caller" ? "Prospect" : "Agent"}</span> {last.text}
           </p>
+        )}
+        {talk.error && (
+          <p role="alert" className="call-error">
+            {talk.error}
+          </p>
+        )}
+        {!ended && (
+          <div className="call-controls">
+            {!live && talk.state !== "connecting" ? (
+              <>
+                <button type="button" className="call-button answer" onClick={answer}>
+                  Answer
+                </button>
+                <button type="button" className="call-button" onClick={decline} disabled={declining}>
+                  Decline
+                </button>
+              </>
+            ) : mine ? (
+              <button type="button" className="call-button hangup" onClick={hangUp}>
+                Hang up
+              </button>
+            ) : null}
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-/** The call, minimized: a small pill in the corner that reopens the full view. */
+/** The conversation, minimized: a small pill in the corner that reopens the full view. */
 export function CallPill({ inquiry, onOpen }: { inquiry: Inquiry; onOpen: () => void }) {
   const elapsed = useElapsed(inquiry.call?.started);
   return (
     <button className="call-pill" onClick={onOpen}>
       <span className="call-pill-orb" aria-hidden="true" />
-      On a call with{" "}
+      {LIVE(inquiry) ? "Talking with" : "Waiting to talk with"}{" "}
       <span className="call-pill-name">{sender(inquiry.result?.fields.name, inquiry.input.reply_to)}</span>
       {elapsed ? ` · ${elapsed}` : ""}
     </button>

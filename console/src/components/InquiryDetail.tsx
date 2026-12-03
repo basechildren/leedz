@@ -125,20 +125,20 @@ export function InquiryDetail({
         {inquiry.call && (
           <details className="fold" open={inquiry.state === "CALLING" || undefined}>
             <summary>
-              Phone call {inquiry.call.phone ? `to ${inquiry.call.phone}` : ""} ·{" "}
+              Talk to an agent ·{" "}
               {(inquiry.call.status ?? "").toLowerCase()}
             </summary>
             {inquiry.call.transcript?.length ? (
               <ol className="transcript">
                 {inquiry.call.transcript.map((line, i) => (
                   <li key={i} className={line.who === "caller" ? "caller" : "agent"}>
-                    <span className="muted">{line.who === "caller" ? "Caller" : "Agent"}</span> {line.text}
+                    <span className="muted">{line.who === "caller" ? "Prospect" : "Agent"}</span> {line.text}
                   </li>
                 ))}
               </ol>
             ) : (
               <p className="muted">
-                {inquiry.state === "CALLING" ? "The transcript appears when the call ends." : "No transcript."}
+                {inquiry.state === "CALLING" ? "The transcript appears when the conversation ends." : "No transcript."}
               </p>
             )}
           </details>

@@ -6,6 +6,7 @@ export type Input = {
   source_id: string;
   reply_to: string;
   phone?: string;
+  talk?: boolean;
   load_run?: string;
 };
 export type Answer = {
@@ -106,7 +107,7 @@ export type Config = {
   emulators?: boolean;
   gmail?: boolean;
   load?: { max: number; questions: string[] };
-  voice?: "twilio" | "simulated" | "off";
+  voice?: "browser" | "off";
 };
 export type Sample = {
   file: string;

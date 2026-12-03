@@ -80,15 +80,20 @@ export function traceStages(inquiry: Inquiry): Stage[] {
     detail: inquiry.result ? `${inquiry.result.answers.length} answered, ${inquiry.result.review.length} for you` : undefined,
   });
   if (call && call.status !== "NOT_CALLED") {
-    const callFailed = call.status === "FAILED" || call.status === "UNKNOWN";
+    const missed = call.status === "NO-ANSWER" || call.status === "DECLINED";
     stages.push({
-      label: callFailed ? "Phone call failed" : "Phoning the prospect",
+      label: call.answered ? "Talked with the prospect" : missed ? "Nobody answered" : "Waiting to talk",
       at: call.started ?? null,
       reached: true,
-      nodes: callFailed ? ["voice"] : ["voice", "twilio"],
-      edges: callFailed ? [["worker", "voice"]] : [["worker", "voice"], ["voice", "twilio"]],
-      detail: callFailed ? call.reason || call.status : call.answered ? "Answered" : call.status?.toLowerCase(),
-      bad: callFailed,
+      nodes: ["voice"],
+      edges: [["worker", "voice"]],
+      detail: call.answered
+        ? call.duration
+          ? `${call.duration} s`
+          : "Live"
+        : missed
+          ? `${call.status === "DECLINED" ? "Declined" : "No answer"}, emailing instead`
+          : "Answer in the console",
     });
   }
   const held = sends.filter(([, d]) => d.status === "REVIEW").length;

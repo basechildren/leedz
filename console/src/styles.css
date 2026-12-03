@@ -1309,7 +1309,7 @@ table.stages.compare {
   }
 }
 
-/* Phone call transcript in the inquiry detail, and the phone field hint. */
+/* Talk to an agent transcript in the inquiry detail, and field hints. */
 .transcript {
   list-style: none;
   margin: 0.5rem 0 0;
@@ -1486,7 +1486,7 @@ dialog.confirm h2 {
   font-size: 13px;
 }
 
-/* Live phone call: covers the screen while a call runs, supporting both dark (default)
+/* Talk to an agent: covers the screen while a session runs, supporting both dark (default)
    and light Gemini gradient surfaces. */
 .call-stage {
   position: fixed;
@@ -1942,4 +1942,63 @@ dialog.confirm h2 {
   .trace-steps li.now {
     animation: none;
   }
+}
+.call-controls {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+.call-button {
+  height: 40px;
+  min-width: 112px;
+  padding: 0 20px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 6%);
+  color: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.call-button:hover {
+  background: rgb(255 255 255 / 12%);
+}
+.call-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.call-button.answer {
+  border-color: transparent;
+  background: #1f9d55;
+  color: #fff;
+}
+.call-button.answer:hover {
+  background: #23b060;
+}
+.call-button.hangup {
+  border-color: transparent;
+  background: #d1242f;
+  color: #fff;
+}
+.call-button.hangup:hover {
+  background: #e03a44;
+}
+.call-stage.light .call-button:not(.answer, .hangup) {
+  border-color: rgb(15 23 42 / 14%);
+  background: rgb(255 255 255 / 72%);
+}
+.call-error {
+  margin-top: 12px;
+  color: #ff8a8a;
+}
+.call-stage.light .call-error {
+  color: var(--bad);
+}
+label.checkbox {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+}
+label.checkbox .field-hint {
+  grid-column: 2;
+  margin-top: 0;
 }

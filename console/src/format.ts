@@ -26,7 +26,7 @@ const NOTHING_ASKED = "No supported policy question identified.";
 
 const sameKey = (q: string) => q.toLowerCase().replace(/[^\w$]+/g, " ").trim();
 
-/** Questions still waiting for the manager, from the email and the phone call, not yet answered
+/** Questions still waiting for the manager, from the email and the voice conversation, not yet answered
  * in a follow-up (the same list the API accepts answers for). Results stored before reasons
  * existed only have plain `review` strings. */
 export function waiting(inquiry: Inquiry): OpenQuestion[] {

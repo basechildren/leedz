@@ -8,20 +8,21 @@ are bundled into the Docker image and served by the API.
 src/
   main.tsx                    entry point, loads styles.css
   App.tsx                     left sidebar, views (Inbox, Properties, Status, Load test), polling
+  agent.ts                    Talk to an agent: microphone to the API's Gemini Live WebSocket, and playback
   api.ts                      fetch wrapper for the JSON API
   usePoll.ts                  run a request now and every N ms
   types.ts                    API response types
   format.ts                   labels and time formatting
-  trace.ts                    an inquiry's stages (API, Pub/Sub, worker, call, email) from its record
+  trace.ts                    an inquiry's stages (API, Pub/Sub, worker, agent, email) from its record
   styles.css                  the one stylesheet (tokens, then components)
   components/
     InquiryList.tsx           search, state filters, rows: sender, property, state, preview
-    InquiryDetail.tsx         Needs your answer first, then message, answers, call, pipeline, deliveries
+    InquiryDetail.tsx         Needs your answer first, then message, answers, agent transcript, pipeline, deliveries
     PropertyProfiles.tsx      property details in the order prospects ask, photos, saved answers, lease documents
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills
     StatusPage.tsx            banner, grouped services with history bars, incidents
-    CallStage.tsx             full-screen live call view (dark/light toggle) and its minimized pill
+    CallStage.tsx             full-screen Talk to an agent view (Answer, Decline, Hang up; dark/light) and its pill
     Orb.tsx                   WebGL 3D Fibonacci particle orb and Gemini gradient stage backdrop
     orbShaders.ts             GLSL shaders, Fibonacci sphere geometry, and 3D drift math
     LoadTestPage.tsx          load-test runs; CompareRuns.tsx compares them
@@ -60,7 +61,7 @@ console, Stripe and public status pages:
 8. Motion limited to 150 ms hover and focus transitions; every control has a visible focus ring
    and text meets WCAG AA contrast.
 
-The one exception to rules 1, 3 and 8 is the live call view: while a phone call runs it covers
+The one exception to rules 1, 3 and 8 is the Talk to an agent view: while a session waits or runs it covers
 the screen in an animated Gemini gradient surface (dark by default, with a light/dark toggle),
 and minimizes to a pill in the corner.
 

@@ -3,8 +3,8 @@ import { clockSeconds, sender } from "../format";
 import { reachedCount, traceStages, type Stage } from "../trace";
 import type { Config, Inquiry, LoadMetrics, ServiceState, StatusReport } from "../types";
 
-// The architecture from the project proposal (Figure 1), plus the voice callback service that
-// was future work there. Positions are percent of a 1080 x 580 map; icons are in /icons/.
+// The architecture from the project proposal (Figure 1), plus Talk to an agent, which was
+// future work there. Positions are percent of a 1080 x 580 map; icons are in /icons/.
 const W = 1080;
 const H = 580;
 
@@ -22,8 +22,7 @@ type NodeId =
   | "scheduler"
   | "redis"
   | "gcs"
-  | "gmail"
-  | "twilio";
+  | "gmail";
 
 type Node = {
   name: string;
@@ -74,7 +73,7 @@ const NODES: Record<NodeId, Node> = {
     service: ["pubsub"],
     tone: "danger",
   },
-  voice: { name: "Voice agent", sub: "Cloud Run · Gemini Live", x: 71, y: 64, icon: "cloud-run.svg", service: ["voice"] },
+  voice: { name: "Talk to an agent", sub: "API · Gemini Live", x: 71, y: 64, icon: "gemini.svg", service: ["voice"] },
   scheduler: {
     name: "Cloud Scheduler",
     sub: "Watch + recovery",
@@ -93,7 +92,6 @@ const NODES: Record<NodeId, Node> = {
     icon: "gmail.png",
     service: ["mail", "mailpit"],
   },
-  twilio: { name: "Twilio", sub: "Programmable Voice", x: 91, y: 64, icon: "twilio.svg" },
 };
 
 type Edge = {
@@ -147,8 +145,7 @@ const EDGES: Edge[] = [
     label: ["Read index", 81, 76],
     both: true,
   },
-  { from: "worker", to: "voice", points: [[71, 46.5], [71, 57.5]], label: ["Callback", 71, 52] },
-  { from: "voice", to: "twilio", points: [[79, 64], [83, 64]], both: true },
+  { from: "worker", to: "voice", points: [[71, 46.5], [71, 57.5]], label: ["Waits for answer", 71, 52] },
 ];
 
 const TONE: Record<ServiceState, string> = {
@@ -199,12 +196,11 @@ function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: number 
     worker: [`${busy} busy${workers ? ` · ${workers} up` : ""}`, busy],
     events: [`${pushed} pushed / min`, pushed],
     dead: [failed ? `${failed} failed` : "Empty", failed],
-    voice: [calling ? `${calling} on a call` : "Idle", calling],
+    voice: [calling ? `${calling} talking or waiting` : "Idle", calling],
     scheduler: ["Sweep every minute", 0],
     redis: [busy ? "Caching lookups" : "Idle", busy],
     gcs: [busy ? "Reading leases" : "Idle", busy],
     gmail: [load ? "Capturing replies" : `${sent} sent / min`, load || sent],
-    twilio: [calling ? "Live call" : "Idle", calling],
   };
   return result;
 }
@@ -317,7 +313,7 @@ export function SystemMap({
   const live = activity(rows, metrics, workers, config);
   const state = (id: NodeId) => {
     if (id === "clients") return "ok";
-    if (id === "twilio") return config?.voice === "twilio" ? "idle" : "off";
+    if (id === "voice" && config?.voice !== "browser") return "off";
     const found = (NODES[id].service ?? []).map((s) => services.get(s)).find(Boolean);
     // No check here (the local SQLite profile runs the queue and worker in process): the
     // service still does its job, so it shows without a health colour.
