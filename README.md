@@ -101,6 +101,8 @@ Use a fresh demo stack after these experiments.
 
 The [Terraform deployment guide](infra/README.md) covers authentication, building the image,
 applying the two Terraform roots, opening the private console via a local proxy and teardown.
+To set it up by hand instead, follow the [gcloud setup guide](infra/manual-setup.md), step by step
+with a check after each.
 The course target is `leadpulse-cu` (`825143605547`) in `us-central1`. The
 [cloud deployment record](docs/evidence/cloud-run.md) identifies the tested image and revision.
 The default deployment captures email. Gmail, Gemini and voice each require separate configuration.

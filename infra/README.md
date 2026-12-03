@@ -4,6 +4,8 @@ The configuration targets project `leadpulse-cu` in `us-central1`. Both Terrafor
 project number (`expected_project_number`) before changing anything; override `project_id` and
 `expected_project_number` to deploy into a different project.
 
+To build the same deployment without Terraform, use the [gcloud setup guide](manual-setup.md).
+
 ## 1. Authenticate
 
 ```bash

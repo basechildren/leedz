@@ -43,3 +43,6 @@ src/leadpulse/static/
 docs/presentation.md
 docs/*.pdf
 docs/*.docx
+
+# Local Compose overrides (e.g. a live Twilio call through a tunnel)
+docker-compose.override.yaml

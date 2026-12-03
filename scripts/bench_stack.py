@@ -196,7 +196,7 @@ def main() -> None:
             ]
         )
     )
-    print("wrote", args.output.relative_to(ROOT))
+    print("wrote", args.output)
 
 
 if __name__ == "__main__":
