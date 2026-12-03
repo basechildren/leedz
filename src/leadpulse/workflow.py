@@ -11,7 +11,7 @@ from functools import cached_property
 from leadpulse import voice
 from leadpulse.answering import analyze
 from leadpulse.config import Settings
-from leadpulse.delivery import messages, send
+from leadpulse.delivery import follow_up, messages, open_questions, send
 from leadpulse.failpoints import armed, crash
 from leadpulse.models import TERMINAL, Inquiry
 from leadpulse.retrieval import Handbook
@@ -19,6 +19,7 @@ from leadpulse.storage import FirestoreStore, SQLiteStore, Store
 
 log = logging.getLogger("uvicorn.error")
 MAX_ATTEMPTS = 5
+NOTES = "notes-"  # meta document per property: answers the manager chose to keep
 
 
 class Conflict(Exception):
@@ -26,6 +27,10 @@ class Conflict(Exception):
 
 
 class Busy(Exception):
+    pass
+
+
+class NotFound(Exception):
     pass
 
 
@@ -175,7 +180,9 @@ class Workflow:
             else self.cfg
         )
         try:
-            result = record["result"] or analyze(Inquiry(**record["input"]), cfg, self.book)
+            result = record["result"] or analyze(
+                Inquiry(**record["input"]), cfg, self.book, self.notes(record["input"])
+            )
             save({"result": result})
             source = record["input"]["source_id"]
             if generation == 1:
@@ -253,6 +260,127 @@ class Workflow:
             )
             save({"lease_until": 0, "last_error": type(exc).__name__})
             raise
+
+    def notes(self, data: dict) -> list[dict]:
+        """Answers the manager saved for this property; load runs never read them."""
+        if data.get("load_run"):
+            return []
+        return list((self.store.meta(NOTES + data["property_id"]) or {}).get("items", []))
+
+    def follow_up(self, key: str, follow_up_id: str, replies: list[dict]) -> dict:
+        """Send the prospect the manager's answers to open questions, once per follow_up_id.
+
+        ``replies`` is [{question, answer, save_to_notes}]. Like the first reply, the email is
+        at-most-once: the follow-up is recorded IN_PROGRESS before the send, and a retry with
+        the same id returns that record instead of sending again.
+        """
+        record = self.store.get(key)
+        if not record:
+            raise NotFound(key)
+        if record["state"] not in TERMINAL or not record.get("result"):
+            raise Conflict("The inquiry is still being processed")
+        done = (record.get("followups") or {}).get(follow_up_id)
+        if done:
+            return record
+        resolved = {r["question"] for r in (record["result"].get("resolved") or [])}
+        open_items = open_questions(record["result"])
+        pending = [o["question"] for o in open_items]
+        needed = [o["question"] for o in open_items if o.get("kind") != "instruction"]
+        waiting = [q for q in pending if q not in resolved]
+        answered = [
+            {"question": r["question"], "answer": r["answer"].strip()}
+            for r in replies
+            if r["answer"].strip()
+        ]
+        if not answered:
+            raise ValueError("Type an answer to at least one question")
+        unknown = [a["question"] for a in answered if a["question"] not in waiting]
+        if unknown:
+            raise ValueError(f"Not an open question on this inquiry: {unknown[0]}")
+        remaining = [q for q in waiting if q not in {a["question"] for a in answered}]
+        subject, body = follow_up(record, answered, remaining)
+        recipient = record["input"]["reply_to"]
+        # A follow-up is real mail even for an inquiry that came from a load run, so load runs
+        # keep capturing theirs.
+        cfg = (
+            self.cfg.model_copy(update={"delivery_mode": "capture"})
+            if record["input"].get("load_run")
+            else self.cfg
+        )
+        entry = {
+            "id": follow_up_id,
+            "answers": answered,
+            "recipient": recipient,
+            "subject": subject,
+            "body": body,
+            "mode": cfg.delivery_mode,
+            "status": "IN_PROGRESS",
+            "started": time.time(),
+        }
+        claimed = {"won": False}
+
+        def start(old):
+            if (old.get("followups") or {}).get(follow_up_id):
+                return None  # a concurrent request with the same id got here first
+            claimed["won"] = True
+            return {**old, "followups": {**(old.get("followups") or {}), follow_up_id: entry}}
+
+        record = self.store.mutate(key, start) or record
+        if not claimed["won"]:
+            return record
+        try:
+            provider_id = send(cfg, recipient, subject, body, f"{key}-followup-{follow_up_id}")
+            sent = {
+                **entry,
+                "status": "CAPTURED" if cfg.delivery_mode == "capture" else "SENT",
+                "provider_id": provider_id,
+            }
+        except Exception as exc:
+            sent = {**entry, "status": "REVIEW", "reason": type(exc).__name__}
+        now = time.time()
+
+        def finish(old):
+            followups = {**(old.get("followups") or {}), follow_up_id: sent}
+            result = dict(old["result"])
+            if sent["status"] != "REVIEW":
+                result["resolved"] = [
+                    *(result.get("resolved") or []),
+                    *[{**a, "at": now, "follow_up": follow_up_id} for a in answered],
+                ]
+            done = {r["question"] for r in result.get("resolved") or []}
+            # Text aimed at the assistant needs no answer, so it does not keep an inquiry open.
+            settled = all(q in done for q in needed)
+            state = "ANSWERED" if old["state"] == "ESCALATED" and settled else old["state"]
+            return {**old, "followups": followups, "result": result, "state": state}
+
+        final = self.store.mutate(key, finish)
+        if sent["status"] != "REVIEW":
+            chosen = {r["question"] for r in replies if r.get("save_to_notes")}
+            keep = [a for a in answered if a["question"] in chosen]
+            if keep:
+                self.save_notes(record["input"]["property_id"], keep, key)
+        log.info("inquiry=%s follow_up=%s status=%s", key, follow_up_id, sent["status"])
+        assert final is not None
+        return final
+
+    def save_notes(self, prop: str, answered: list[dict], key: str) -> None:
+        """Keep the manager's answers; later inquiries about the same thing get them."""
+        now = time.time()
+
+        def add(old):
+            items = list((old or {}).get("items", []))
+            for a in answered:
+                same = [
+                    i for i, n in enumerate(items) if n["question"].lower() == a["question"].lower()
+                ]
+                note = {**a, "at": now, "inquiry": key}
+                if same:
+                    items[same[0]] = note
+                else:
+                    items.append(note)
+            return {"items": items}
+
+        self.store.mutate_meta(NOTES + prop, add)
 
     def call_first(self, record, save):
         """Phone the prospect before any email; returns the parked record if a call started."""

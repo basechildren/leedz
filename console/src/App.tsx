@@ -167,6 +167,11 @@ function App() {
             properties={properties}
             busy={busy}
             onReplay={(input) => void submit(input, true)}
+            onNotice={(message) => {
+              setNotice(message);
+              void refresh();
+            }}
+            onError={setError}
           />
         </main>
       ) : (

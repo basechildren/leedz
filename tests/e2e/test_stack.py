@@ -421,3 +421,38 @@ def test_deleting_a_run_from_compare_runs_removes_only_its_load_inquiries():
     assert kept["id"] == real["id"]
     status, again = call(f"/api/load/{run}", method="DELETE")
     assert status == 200 and again["deleted"] == 0
+
+
+def test_manager_answers_an_open_question_and_the_prospect_gets_one_follow_up():
+    """Type an answer in the inquiry's Needs manager block; one follow-up reaches the mailbox."""
+    from playwright.sync_api import sync_playwright
+
+    question = "Are there any other tenants on the property?"
+    row, address = submit("followup", message=f"Hello,\n\n{question}\n\nThanks,\nSam")
+    escalated = wait(row["id"])
+    assert escalated["state"] == "ESCALATED"
+    assert [o["question"] for o in escalated["result"]["open"]] == [question]
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(API)
+        page.get_by_role("button", name="Inbox", exact=True).click()
+        preview = page.locator(".row-open .ellipsis", has_text=question).first
+        preview.wait_for()
+        preview.click()
+        box = page.get_by_label(f"Answer: {question}")
+        box.fill("Two other tenants live in the building; you would have your own unit.")
+        send = page.get_by_role("button", name="Send follow-up")
+        send.click()
+        page.get_by_text("Follow-up sent.").wait_for()
+        page.get_by_text("Two other tenants live in the building").first.wait_for()
+        if os.environ.get("E2E_SCREENS"):
+            page.screenshot(path=os.environ["E2E_SCREENS"] + "/inquiry-follow-up.png")
+        browser.close()
+
+    done = wait(row["id"], lambda r: r["state"] == "ANSWERED", timeout=30)
+    [follow_up] = done["followups"].values()
+    assert follow_up["status"] == "SENT" and follow_up["recipient"] == address
+    subjects = sorted(m["Subject"] for m in mail_to(address))
+    assert subjects == ["Re: Your inquiry about Aspen Court", "Your inquiry about Aspen Court"]

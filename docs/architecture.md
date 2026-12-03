@@ -22,12 +22,20 @@ are given in `code` so each step can be found quickly.
     - already ANSWERED / ESCALATED / FAILED → no-op (duplicate delivery)
     - generation already 5 → FAILED
  7. answering.analyze():
-      extraction.extract()  name / budget / move-in (regex, or Gemini on Vertex AI)
-      for each sentence of the message:
+      questions.sentences()  the email's lines joined where the client wrapped them, greeting
+                             and sign-off block dropped, then split into whole sentences
+      extraction.understand()  name / budget / move-in (regex, or Gemini on Vertex AI); with
+                             Gemini the same call also returns each question rewritten as one
+                             complete sentence plus the verbatim text it came from, which must
+                             appear in the email (anything else is dropped)
+      for each question (Gemini's, or each sentence without a model):
         rent exception (lower rent, discount, "$200 off"),
         lease change (co-signer, extra occupant, sublet),
-        or an instruction to the system ("ignore your rules")    → review (application rules)
+        or an instruction to the system ("ignore your rules")    → review (application rules,
+                                     also run on the email's own sentences so a request the
+                                     model left out still reaches the manager)
         not a question (greeting, context, signature, facts)     → skipped
+        same question as a saved manager note (notes-<property>) → answer, "from the manager"
         question → normalization.normalize_question()  (kitty → cat, whip → parking, ...)
                  → retrieval.Handbook.search(property, question, k=3)
           - Page-aware chunks from the prebuilt packet manifest in Cloud Storage
@@ -41,13 +49,26 @@ are given in `code` so each step can be found quickly.
            original and the normalized question, cites chunk
            ids, and ids outside the retrieved set are rejected)
         otherwise (extra conditions, several topics)             → review
- 8. delivery.messages() builds the prospect reply and manager summary. For each one:
+    Every question sent to review is also kept in result.open with why: negotiation,
+    lease_change, instruction, not_in_documents or partial.
+ 8. delivery.messages() builds the prospect reply (greeting, each answer with "per Section N
+    (Title) of the <document>, page P", the questions the manager will follow up on, sign-off)
+    and the manager summary (contact, fields, answers, numbered open questions with reasons,
+    the original message). Rule-flagged requests are named generically in the prospect reply,
+    never quoted back. For each email:
       record IN_PROGRESS → delivery.send() → record SENT / CAPTURED / REVIEW
     A delivery found IN_PROGRESS by a later worker is marked REVIEW, never re-sent.
  9. Final write: state = ESCALATED if anything needs review, else ANSWERED; outbox = "done".
     Every write after the claim (steps 7–9) checks generation, state and lease_until in the same
     transaction, so a worker that lost its claim cannot commit anything.
 10. After 10 failed push attempts Pub/Sub moves the message to `leadpulse-dead`.
+11. Later, the manager answers open questions on the inquiry's page in the console:
+      POST /api/inquiries/{id}/follow-up {follow_up_id, answers: [{question, answer,
+      save_to_notes}]} on the API → the follow-up is recorded IN_PROGRESS, sent with the API's
+      DELIVERY_MODE, then SENT / CAPTURED / REVIEW; the same follow_up_id never sends twice.
+      Once every open question is answered, ESCALATED becomes ANSWERED. Answers marked
+      "Save to property notes" go into the meta document notes-<property>, which step 7 checks
+      before retrieval (load runs never read it).
 ```
 
 ## Where each piece runs
@@ -116,8 +137,11 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
   "created": 0.0, "completed": null, "claimed": 0.0,
   "outbox": "pending | dispatched | done",
   "generation": 0, "lease_until": 0,
-  "result": {"fields": {}, "answers": [], "review": []},
+  "result": {"fields": {}, "answers": [], "review": [],
+             "open": [{"question": "...", "asked": "...", "kind": "...", "reason": "..."}],
+             "resolved": [{"question": "...", "answer": "...", "follow_up": "..."}]},
   "deliveries": {"prospect": {"status": "...", "mode": "..."}, "manager": {}},
+  "followups": {"<follow_up_id>": {"answers": [], "status": "...", "mode": "..."}},
   "last_error": "only after a failed attempt"
 }
 ```

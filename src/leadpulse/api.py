@@ -23,8 +23,15 @@ from leadpulse.email_intake import read_eml
 from leadpulse.gmail import Gmail
 from leadpulse.inbox import KEY as INBOX_KEY
 from leadpulse.inbox import Inbox
-from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, InquiryRequest, Property
-from leadpulse.workflow import Busy, Conflict, Workflow
+from leadpulse.models import (
+    EXAMPLE,
+    PROPERTIES,
+    FollowUpRequest,
+    Inquiry,
+    InquiryRequest,
+    Property,
+)
+from leadpulse.workflow import NOTES, Busy, Conflict, NotFound, Workflow
 
 log = logging.getLogger("uvicorn.error")
 
@@ -347,6 +354,23 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         if not row:
             raise HTTPException(404, "Inquiry not found")
         return row
+
+    @app.post("/api/inquiries/{key}/follow-up")
+    def send_follow_up(key: str, req: FollowUpRequest):
+        """Email the prospect the manager's answers to the inquiry's open questions."""
+        try:
+            return svc().follow_up(key, req.follow_up_id, [a.model_dump() for a in req.answers])
+        except NotFound as exc:
+            raise HTTPException(404, "Inquiry not found") from exc
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/notes/{property_id}")
+    def notes(property_id: Property):
+        """Answers the manager saved for a property; new inquiries are answered from them."""
+        return (svc().store.meta(NOTES + property_id) or {}).get("items", [])
 
     @app.get("/api/documents/{property_id}")
     def documents(property_id: Property):

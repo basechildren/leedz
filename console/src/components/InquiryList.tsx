@@ -1,4 +1,4 @@
-import { clock, sender, states } from "../format";
+import { clock, sender, states, waiting } from "../format";
 import type { Inquiry } from "../types";
 import { StatusBadge } from "./StatusBadge";
 
@@ -73,11 +73,25 @@ export function InquiryList({
                   <span className="muted">{properties[r.input.property_id]}</span>
                   <StatusBadge state={r.state} />
                 </span>
+                <OpenPreview inquiry={r} />
               </button>
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+/** The first question still waiting for the manager, on one line. */
+function OpenPreview({ inquiry }: { inquiry: Inquiry }) {
+  if (inquiry.state !== "ESCALATED") return null;
+  const open = waiting(inquiry.result);
+  if (!open.length) return null;
+  return (
+    <span className="row-line row-open" title={open.map((o) => o.question).join("\n")}>
+      <span className="ellipsis">{open[0].question}</span>
+      {open.length > 1 && <span className="muted count">+{open.length - 1}</span>}
+    </span>
   );
 }

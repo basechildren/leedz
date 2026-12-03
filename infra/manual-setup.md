@@ -945,6 +945,19 @@ with `reply_to` set to `GMAIL_TEST_RECIPIENT`, and look for both emails in Gmail
 `verify-cloud.sh` skips its smoke inquiry when delivery is not `capture`; pass `--with-email` to
 let it send its two emails. To turn sending off: `--update-env-vars=DELIVERY_MODE=capture`.
 
+**Follow-ups from the console are sent by the API, not the worker.** When the manager answers an
+open question and chooses **Send follow-up**, the API builds and sends that email with its own
+`DELIVERY_MODE`. With the API on `capture` (the default) the follow-up is stored on the inquiry
+and shown as captured. To send follow-ups through Gmail as well, give the API the same secret and
+variables (its service account needs `roles/secretmanager.secretAccessor` on `gmail-authorized`;
+it already has it if the API does Gmail intake):
+
+```bash
+gcloud run services update leadpulse-api --region=$REGION \
+  --update-secrets=/secrets/gmail/authorized.json=gmail-authorized:latest \
+  --update-env-vars=DELIVERY_MODE=gmail,GMAIL_CREDENTIALS_FILE=/secrets/gmail/authorized.json,MANAGER_EMAIL=$MANAGER_EMAIL,GMAIL_TEST_RECIPIENT=you@example.com
+```
+
 ### Live phone call (Twilio)
 
 **How a call happens:**

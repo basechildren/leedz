@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { clock, sender } from "../format";
 import type { Inquiry, Input } from "../types";
+import { FollowUpForm } from "./FollowUpForm";
 import { StatusBadge } from "./StatusBadge";
 import { Timeline } from "./Timeline";
 
@@ -11,11 +12,15 @@ export function InquiryDetail({
   properties,
   busy,
   onReplay,
+  onNotice,
+  onError,
 }: {
   inquiry: Inquiry | undefined;
   properties: Record<string, string>;
   busy: boolean;
   onReplay: (input: Input) => void;
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
 }) {
   const [details, setDetails] = useState(false);
   if (!inquiry) {
@@ -66,9 +71,13 @@ export function InquiryDetail({
                     <li key={i}>
                       <p className="question">{a.question}</p>
                       <p>{a.quote}</p>
-                      <a href={a.url} target="_blank" rel="noreferrer">
-                        {a.citation ?? `${a.document}, p. ${a.page}`}
-                      </a>
+                      {a.url ? (
+                        <a href={a.url} target="_blank" rel="noreferrer">
+                          {a.citation ?? `${a.document}, p. ${a.page}`}
+                        </a>
+                      ) : (
+                        <p className="muted small">{a.citation}</p>
+                      )}
                       {details && (
                         <p className="mono muted">
                           score {a.score?.toFixed(2)} · {a.chunk_id}
@@ -82,16 +91,7 @@ export function InquiryDetail({
               )}
             </section>
 
-            {!!result.review.length && (
-              <section className="block">
-                <h3>Needs manager</h3>
-                <ul className="flags">
-                  {result.review.map((q, i) => (
-                    <li key={i}>{q}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            <FollowUpForm key={inquiry.id} inquiry={inquiry} onSent={onNotice} onError={onError} />
           </>
         )}
 

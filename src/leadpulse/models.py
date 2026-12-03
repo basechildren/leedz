@@ -74,3 +74,17 @@ class Extracted(BaseModel):
     name: str | None = None
     budget: str | None = None
     move_in: str | None = None
+
+
+class FollowUpAnswer(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(default="", max_length=4000)
+    save_to_notes: bool = False
+
+
+class FollowUpRequest(BaseModel):
+    """The manager's answers to an inquiry's open questions. Sending the same follow_up_id again
+    returns the first result instead of emailing the prospect twice."""
+
+    follow_up_id: str = Field(min_length=6, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    answers: list[FollowUpAnswer] = Field(min_length=1, max_length=50)

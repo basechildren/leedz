@@ -20,11 +20,33 @@ export type Answer = {
   score?: number;
   chunk_id?: string;
   version?: string;
+  asked?: string;
+  source?: "manager";
 };
+export type OpenQuestion = {
+  question: string;
+  asked: string;
+  kind: "negotiation" | "lease_change" | "instruction" | "not_in_documents" | "partial" | "";
+  reason: string;
+};
+export type Resolved = { question: string; answer: string; at: number; follow_up: string };
 export type Result = {
   fields: Record<string, string | null>;
   answers: Answer[];
   review: string[];
+  open?: OpenQuestion[];
+  resolved?: Resolved[];
+};
+export type FollowUp = {
+  id: string;
+  answers: { question: string; answer: string }[];
+  recipient: string;
+  subject: string;
+  body: string;
+  mode: string;
+  status: string;
+  started: number;
+  reason?: string;
 };
 export type Delivery = {
   subject: string;
@@ -49,6 +71,7 @@ export type Inquiry = {
   state: string;
   deliveries: Record<string, Delivery>;
   result: Result | null;
+  followups?: Record<string, FollowUp>;
   call?: {
     status?: string;
     phone?: string;

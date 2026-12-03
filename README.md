@@ -25,8 +25,9 @@ make up
 The demo needs Docker with Compose and Make. Open the [inbox](http://127.0.0.1:8010),
 select **New inquiry**, choose Aspen Court and submit the example above. The reply cites
 **Aspen Court Residential Lease, page 3, §14 Pets**. Open the [Mailpit inbox](http://127.0.0.1:8025)
-to inspect the prospect reply and manager summary. **Replay as duplicate** returns the same
-inquiry. The default Compose stack uses local emulators and deterministic extraction.
+to inspect the prospect reply and manager summary. Questions the documents don't answer are
+listed under **Needs manager** with the reason; type an answer and choose **Send follow-up** to
+email the prospect. **Replay as duplicate** returns the same inquiry. The default Compose stack uses local emulators and deterministic extraction.
 
 For Python and console development, install Python 3.15, uv, Node 26 and pnpm 12, then run
 `make install`. Run **one** of these profiles on port 8010:
