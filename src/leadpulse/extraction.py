@@ -70,9 +70,10 @@ def extract(message: str, cfg: Settings) -> dict:
     return {
         "name": find(r"(?:my name is|name:)\s+([A-Za-z'-]+(?: [A-Z][a-z'-]+)?)(?=[,.!?\n]|$)")
         or sign_off_name(message),
-        "budget": find(r"(?:budget(?: is| of)?|budget:)\s*(\$[\d,]+(?:\.\d{2})?)"),
+        # Digits in groups of three, so a comma after the amount ("$1,200, can") is left out.
+        "budget": find(r"(?:budget(?: is| of)?|budget:)\s*(\$\d+(?:,\d{3})*(?:\.\d{2})?)"),
         "move_in": find(
-            r"(?:move[ -]in(?: date)?(?: is|:)?|move in)\s+"
-            r"((?:on )?\d{4}-\d{2}-\d{2}|(?:" + MONTHS + r")(?: \d{1,2}\b)?)(?=[,.!?\n ]|$)"
+            r"(?:move[ -]in(?: date)?(?: is|:)?|move in)\s+(?:on\s+)?"
+            r"(\d{4}-\d{2}-\d{2}|(?:" + MONTHS + r")(?: \d{1,2}\b)?)(?=[,.!?\n ]|$)"
         ),
     }

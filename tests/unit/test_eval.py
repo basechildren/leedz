@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Floors from the first run on 2026-12-02 (29/30, 41 questions); the data was not tuned to them.
 RECALL_AT_5 = 29 / 30
 ESCALATION_RECALL = 1.0
+# Raised from 8/10 after the budget and move-in fixes of 2026-12-03 (10/10 on that run).
+FIELD_ACCURACY = 1.0
 
 
 @pytest.fixture(scope="module")
@@ -22,6 +24,10 @@ def result():
 
 def test_recall_at_5_floor(result):
     assert result["recall_at_5"] >= RECALL_AT_5
+
+
+def test_labeled_fields_are_extracted(result):
+    assert result["field_accuracy"] >= FIELD_ACCURACY
 
 
 def test_every_question_for_the_manager_is_escalated(result):
