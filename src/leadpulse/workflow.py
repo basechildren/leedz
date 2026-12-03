@@ -9,11 +9,12 @@ import time
 from functools import cached_property
 
 from leadpulse import voice
-from leadpulse.answering import analyze
+from leadpulse.answering import analyze, rule_kind
 from leadpulse.config import Settings
 from leadpulse.delivery import follow_up, messages, open_items, send
 from leadpulse.failpoints import armed, crash
-from leadpulse.models import TERMINAL, Inquiry
+from leadpulse.models import TERMINAL, Inquiry, Property
+from leadpulse.profiles import PROFILE_KEY, Profile
 from leadpulse.retrieval import Handbook
 from leadpulse.storage import FirestoreStore, SQLiteStore, Store
 
@@ -186,9 +187,7 @@ class Workflow:
             else self.cfg
         )
         try:
-            result = record["result"] or analyze(
-                Inquiry(**record["input"]), cfg, self.book, self.notes(record["input"])
-            )
+            result = record["result"] or self.analyze(Inquiry(**record["input"]), cfg)
             save({"result": result})
             source = record["input"]["source_id"]
             if generation == 1:
@@ -267,11 +266,32 @@ class Workflow:
             save({"lease_until": 0, "last_error": type(exc).__name__})
             raise
 
-    def notes(self, data: dict) -> list[dict]:
-        """Answers the manager saved for this property; load runs never read them."""
-        if data.get("load_run"):
-            return []
-        return list((self.store.meta(NOTES + data["property_id"]) or {}).get("items", []))
+    def notes(self, prop: Property) -> list[dict]:
+        return list((self.store.meta(NOTES + prop) or {}).get("items", []))
+
+    def profile(self, prop: Property) -> Profile:
+        return Profile.model_validate(self.store.meta(PROFILE_KEY + prop) or {})
+
+    def save_profile(self, prop: Property, profile: Profile) -> Profile:
+        def save(old):
+            if (old or {}).get("revision", 0) != profile.revision:
+                raise Conflict(
+                    "This profile changed since you opened it. Reopen it for the latest version."
+                )
+            return {**profile.model_dump(mode="json"), "revision": profile.revision + 1}
+
+        return Profile.model_validate(self.store.mutate_meta(PROFILE_KEY + prop, save))
+
+    def analyze(self, inquiry: Inquiry, cfg: Settings | None = None):
+        if inquiry.load_run:
+            return analyze(inquiry, cfg or self.cfg, self.book)
+        return analyze(
+            inquiry,
+            cfg or self.cfg,
+            self.book,
+            self.notes(inquiry.property_id),
+            self.profile(inquiry.property_id),
+        )
 
     def follow_up(self, key: str, follow_up_id: str, replies: list[dict]) -> dict:
         """Send the prospect the manager's answers to open questions, once per follow_up_id.
@@ -292,7 +312,9 @@ class Workflow:
         # Questions flagged on the phone call can be answered the same way as the email's.
         items = open_items(record)
         pending = [o["question"] for o in items]
-        needed = [o["question"] for o in items if o.get("kind") != "instruction"]
+        needed = [
+            o["question"] for o in items if o.get("kind") not in {"instruction", "tenant_privacy"}
+        ]
         waiting = [q for q in pending if q not in resolved]
         answered = [
             {"question": r["question"], "answer": r["answer"].strip()}
@@ -304,6 +326,8 @@ class Workflow:
         unknown = [a["question"] for a in answered if a["question"] not in waiting]
         if unknown:
             raise ValueError(f"Not an open question on this inquiry: {unknown[0]}")
+        if any(rule_kind(a["question"]) == "tenant_privacy" for a in answered):
+            raise ValueError("Residents’ personal details are private")
         remaining = [q for q in waiting if q not in {a["question"] for a in answered}]
         subject, body = follow_up(record, answered, remaining)
         recipient = record["input"]["reply_to"]
@@ -363,7 +387,11 @@ class Workflow:
         final = self.store.mutate(key, finish)
         if sent["status"] != "REVIEW":
             chosen = {r["question"] for r in replies if r.get("save_to_notes")}
-            keep = [a for a in answered if a["question"] in chosen]
+            keep = [
+                a
+                for a in answered
+                if a["question"] in chosen and rule_kind(a["answer"]) != "tenant_privacy"
+            ]
             if keep:
                 self.save_notes(record["input"]["property_id"], keep, key)
         log.info("inquiry=%s follow_up=%s status=%s", key, follow_up_id, sent["status"])

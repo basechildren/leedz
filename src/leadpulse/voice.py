@@ -106,10 +106,18 @@ def speakable(text: str, limit: int = 320) -> str:
     return cut[: end + 1] if end > 80 else cut.rsplit(" ", 1)[0] + "."
 
 
+def quote_for_call(answer: dict) -> str:
+    return answer.get("spoken_quote") or speakable(answer["quote"])
+
+
 def cite(answer: dict) -> str:
+    if answer.get("source") == "privacy":
+        return answer["quote"]
+    if answer.get("source") in {"profile", "manager"}:
+        return f"From the property manager: {quote_for_call(answer)}"
     return (
         f"The {answer['section'] or 'handbook'} section, page {answer['page']}, says: "
-        f"{speakable(answer['quote'])}"
+        f"{quote_for_call(answer)}"
     )
 
 
@@ -119,10 +127,14 @@ def opening(record: dict) -> list[str]:
     lines = [
         f"Hi{' ' + name if name else ''}, this is the LeadPulse assistant for {prop}, "
         "calling about the inquiry you just sent us. I'm an automated assistant and "
-        "I can answer questions from the property handbook."
+        "I can answer questions from the property profile and handbook."
     ]
     for answer in record["result"]["answers"]:
-        lines.append(f"You asked: {answer['question']} {cite(answer)}")
+        lines.append(
+            cite(answer)
+            if answer.get("source") == "privacy"
+            else f"You asked: {answer['question']} {cite(answer)}"
+        )
     review = spoken_review(record["result"]["review"])
     if review:
         lines.append(
@@ -143,7 +155,7 @@ def reply(analysis: dict) -> list[str]:
     flagged = [q for q in analysis["review"] if not q.startswith("No supported")]
     if flagged or not lines:
         lines.append(
-            "I can't answer that from the handbook, so I've flagged it for the property "
+            "I couldn't find an answer, so I've flagged it for the property "
             "manager, who will get back to you."
         )
     return lines

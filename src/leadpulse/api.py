@@ -31,7 +31,8 @@ from leadpulse.models import (
     InquiryRequest,
     Property,
 )
-from leadpulse.workflow import NOTES, Busy, Conflict, NotFound, Workflow
+from leadpulse.profiles import Profile, template
+from leadpulse.workflow import Busy, Conflict, NotFound, Workflow
 
 log = logging.getLogger("uvicorn.error")
 
@@ -370,7 +371,18 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.get("/api/notes/{property_id}")
     def notes(property_id: Property):
         """Answers the manager saved for a property; new inquiries are answered from them."""
-        return (svc().store.meta(NOTES + property_id) or {}).get("items", [])
+        return svc().notes(property_id)
+
+    @app.get("/api/properties/{property_id}/profile")
+    def property_profile(property_id: Property):
+        return {"fields": template(), "profile": svc().profile(property_id)}
+
+    @app.put("/api/properties/{property_id}/profile", response_model=Profile)
+    def save_property_profile(property_id: Property, profile: Profile):
+        try:
+            return svc().save_profile(property_id, profile)
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/documents/{property_id}")
     def documents(property_id: Property):

@@ -523,6 +523,66 @@ label select {
 .content h1 {
   font-size: 28px;
 }
+.inbox[hidden] {
+  display: none;
+}
+.profile-heading,
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.profile-heading {
+  justify-content: space-between;
+}
+.profile-property {
+  max-width: 260px;
+}
+.profile-form {
+  display: grid;
+  gap: 24px;
+}
+.profile-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.profile-form legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.profile-form fieldset > p {
+  margin-bottom: 12px;
+}
+.profile-grid,
+.profile-photo,
+.profile-question {
+  display: grid;
+  gap: 12px;
+}
+.profile-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+.profile-photo {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+}
+.profile-question {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+}
+.profile-photo,
+.profile-question {
+  align-items: end;
+  margin-bottom: 12px;
+}
+@media (max-width: 620px) {
+  .profile-photo,
+  .profile-question {
+    grid-template-columns: 1fr;
+  }
+}
 .lead {
   margin-top: -16px;
 }
@@ -693,6 +753,22 @@ dialog form {
   }
 }
 @media (max-width: 760px) {
+  .appbar {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    height: auto;
+    padding: 8px 16px 0;
+  }
+  .tabs {
+    order: 1;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
+  }
+  .tab {
+    min-height: 32px;
+  }
   .inbox {
     display: block;
     height: auto;

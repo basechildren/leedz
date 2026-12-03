@@ -16,10 +16,12 @@ export function FollowUpForm({
   inquiry,
   onSent,
   onError,
+  onEditProfile,
 }: {
   inquiry: Inquiry;
   onSent: (message: string) => void;
   onError: (message: string) => void;
+  onEditProfile: () => void;
 }) {
   const open = waiting(inquiry);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -74,7 +76,7 @@ export function FollowUpForm({
               <li key={o.question}>
                 <p className="question">{o.question}</p>
                 {o.reason && <p className="muted small">{o.reason}</p>}
-                {o.kind !== "instruction" && terminal && (
+                {o.kind !== "instruction" && o.kind !== "tenant_privacy" && terminal && (
                   <>
                     <textarea
                       rows={2}
@@ -98,6 +100,9 @@ export function FollowUpForm({
           </ol>
           {terminal && (
             <div className="actions">
+              <button className="button" type="button" onClick={onEditProfile}>
+                Edit property profile
+              </button>
               <button className="button primary" disabled={!ready || sending} onClick={() => void send()}>
                 {sending ? "Sending…" : "Send follow-up"}
               </button>

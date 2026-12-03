@@ -40,6 +40,8 @@ def where(answer: dict) -> str:
     """A short source line for an answer: "per Section 14 (Pets) of the ... Lease, page 3"."""
     if answer.get("source") == "manager":
         return "from our property manager"
+    if answer.get("source") == "profile":
+        return "from the property profile"
     document, page = answer.get("document", ""), answer.get("page", "")
     on_page = f", page {page}" if page not in ("", None) else ""
     if answer.get("section_number"):
@@ -121,6 +123,7 @@ FOR_PROSPECT = {
     "negotiation": "Your question about the rent, fees or discounts",
     "lease_change": "Your question about who can live in or sign the lease",
     "instruction": None,
+    "tenant_privacy": None,
 }
 
 
@@ -161,6 +164,8 @@ def sign_off(property_name: str) -> list[str]:
 
 
 def answer_block(answer: dict) -> list[str]:
+    if answer.get("source") == "privacy":
+        return [answer["quote"], ""]
     return [answer["question"], f"{answer['quote'].strip()} ({where(answer)})", ""]
 
 
@@ -188,13 +193,17 @@ def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged
         ]
     elif answers:
         lines += [
-            f"Thank you for your interest in {name}. Here are the answers to your questions,"
-            " taken from our lease documents.",
+            f"Thank you for your interest in {name}. Here are the answers to your questions.",
             "",
         ]
     else:
         lines += [f"Thank you for your interest in {name}.", ""]
+    privacy_sent = False
     for answer in answers:
+        if answer.get("source") == "privacy":
+            if privacy_sent:
+                continue
+            privacy_sent = True
         lines += answer_block(answer)
     if pending:
         lines += follow_up_list(list(dict.fromkeys(pending)))
@@ -227,7 +236,7 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
         lines.append(" · ".join(facts))
     lines.append("")
     if result["answers"]:
-        lines.append(f"Answered from the documents ({len(result['answers'])})")
+        lines.append(f"Automated replies ({len(result['answers'])})")
         for answer in result["answers"]:
             lines += [f"- {answer['question']}", f"  {cited(answer)}"]
         lines.append("")
@@ -241,7 +250,7 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
         lines += [
             "",
             "Answer these on the inquiry's page in the LeadPulse console to send the prospect"
-            " a follow-up.",
+            " a follow-up. Use Edit property profile to save details for future replies.",
             "",
         ]
     if call:

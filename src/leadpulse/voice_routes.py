@@ -11,7 +11,6 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from leadpulse import live, voice
-from leadpulse.answering import analyze
 from leadpulse.config import Settings
 from leadpulse.models import PROPERTIES, Inquiry
 from leadpulse.workflow import Workflow
@@ -52,7 +51,7 @@ def register_voice_routes(app: FastAPI, cfg: Settings, svc: Callable[[], Workflo
         asked = Inquiry(
             property_id=row["input"]["property_id"], source_id="call:" + key, message=speech
         )
-        analysis = analyze(asked, cfg, svc().book)
+        analysis = svc().analyze(asked, cfg)
 
         def heard(old):
             return {**old, "call": voice.record_turn(old["call"], speech, analysis)}

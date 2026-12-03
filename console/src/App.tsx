@@ -5,6 +5,7 @@ import { InquiryDetail } from "./components/InquiryDetail";
 import { InquiryList } from "./components/InquiryList";
 import { LoadTestPage } from "./components/LoadTestPage";
 import { NewInquiryDialog } from "./components/NewInquiryDialog";
+import { PropertyProfiles } from "./components/PropertyProfiles";
 import { StatusPage } from "./components/StatusPage";
 import { StatusPill } from "./components/StatusPill";
 import type { Config, Inquiry, Input, StatusReport } from "./types";
@@ -12,6 +13,7 @@ import { usePoll } from "./usePoll";
 
 const views = [
   ["inbox", "Inbox"],
+  ["properties", "Properties"],
   ["status", "Status"],
   ["load", "Load test"],
   ["documents", "Documents"],
@@ -26,6 +28,8 @@ function environmentLabel(config: Config | null) {
 
 function App() {
   const [view, setView] = useState<View>("inbox");
+  const [property, setProperty] = useState("");
+  const [profileFromInquiry, setProfileFromInquiry] = useState(false);
   const [config, setConfig] = useState<Config | null>(null);
   const [rows, setRows] = useState<Inquiry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -117,7 +121,10 @@ function App() {
               key={id}
               className={view === id ? "tab active" : "tab"}
               aria-current={view === id ? "page" : undefined}
-              onClick={() => setView(id)}
+              onClick={() => {
+                setProfileFromInquiry(false);
+                setView(id);
+              }}
             >
               {label}
             </button>
@@ -147,39 +154,51 @@ function App() {
         </div>
       )}
 
-      {view === "inbox" ? (
-        <main className="inbox">
-          <InquiryList
-            rows={rows}
-            loading={loading}
-            selected={current?.id}
-            properties={properties}
-            filter={filter}
-            onFilter={setFilter}
-            onSelect={setSelected}
-            hideLoad={hideLoad}
-            onHideLoad={setHideLoad}
-            onSync={config?.gmail ? () => void syncInbox() : undefined}
-            syncing={syncing}
-          />
-          <InquiryDetail
-            inquiry={current}
-            properties={properties}
-            busy={busy}
-            onReplay={(input) => void submit(input, true)}
-            onNotice={(message) => {
-              setNotice(message);
-              void refresh();
-            }}
-            onError={setError}
-          />
-        </main>
-      ) : (
+      <main className="inbox" hidden={view !== "inbox"}>
+        <InquiryList
+          rows={rows}
+          loading={loading}
+          selected={current?.id}
+          properties={properties}
+          filter={filter}
+          onFilter={setFilter}
+          onSelect={setSelected}
+          hideLoad={hideLoad}
+          onHideLoad={setHideLoad}
+          onSync={config?.gmail ? () => void syncInbox() : undefined}
+          syncing={syncing}
+        />
+        <InquiryDetail
+          inquiry={current}
+          properties={properties}
+          busy={busy}
+          onReplay={(input) => void submit(input, true)}
+          onNotice={(message) => {
+            setNotice(message);
+            void refresh();
+          }}
+          onError={setError}
+          onEditProfile={(id) => {
+            if (current) setSelected(current.id);
+            setProperty(id);
+            setProfileFromInquiry(true);
+            setView("properties");
+          }}
+        />
+      </main>
+      {view !== "inbox" && (
         <main className="page">
           {view === "status" ? (
             <StatusPage report={report} environment={environmentLabel(config)} />
           ) : view === "load" ? (
             <LoadTestPage config={config} report={report} />
+          ) : view === "properties" ? (
+            <PropertyProfiles
+              properties={properties}
+              property={property}
+              onPropertyChange={setProperty}
+              onBack={profileFromInquiry ? () => setView("inbox") : undefined}
+            />
           ) : (
             <DocumentList properties={properties} />
           )}

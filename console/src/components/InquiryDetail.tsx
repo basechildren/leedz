@@ -14,6 +14,7 @@ export function InquiryDetail({
   onReplay,
   onNotice,
   onError,
+  onEditProfile,
 }: {
   inquiry: Inquiry | undefined;
   properties: Record<string, string>;
@@ -21,6 +22,7 @@ export function InquiryDetail({
   onReplay: (input: Input) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
+  onEditProfile: (id: string) => void;
 }) {
   const [details, setDetails] = useState(false);
   if (!inquiry) {
@@ -91,7 +93,13 @@ export function InquiryDetail({
               )}
             </section>
 
-            <FollowUpForm key={inquiry.id} inquiry={inquiry} onSent={onNotice} onError={onError} />
+            <FollowUpForm
+              key={inquiry.id}
+              inquiry={inquiry}
+              onSent={onNotice}
+              onError={onError}
+              onEditProfile={() => onEditProfile(inquiry.input.property_id)}
+            />
           </>
         )}
 

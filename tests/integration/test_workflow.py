@@ -139,7 +139,7 @@ def test_uncertain_send_and_expiring_claim(workflow, monkeypatch):
 def test_late_worker_cannot_commit(workflow, monkeypatch):
     row = workflow.accept(sample())
 
-    def takeover(req, cfg, book, notes=None):
+    def takeover(req, cfg, book, notes=None, profile=None):
         workflow.store.mutate(row["id"], lambda old: {**old, "generation": old["generation"] + 1})
         return {"fields": {}, "answers": [], "review": []}
 

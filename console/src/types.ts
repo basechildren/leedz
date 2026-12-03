@@ -12,7 +12,7 @@ export type Answer = {
   question: string;
   quote: string;
   document: string;
-  page: number;
+  page: number | "";
   url: string;
   section?: string;
   section_number?: string;
@@ -21,12 +21,21 @@ export type Answer = {
   chunk_id?: string;
   version?: string;
   asked?: string;
-  source?: "manager";
+  source?: "manager" | "profile" | "privacy";
 };
 export type OpenQuestion = {
   question: string;
   asked: string;
-  kind: "negotiation" | "lease_change" | "instruction" | "not_in_documents" | "partial" | "";
+  kind:
+    | "negotiation"
+    | "lease_change"
+    | "instruction"
+    | "not_in_documents"
+    | "partial"
+    | "tenant_privacy"
+    | "profile_needed"
+    | "tour_request"
+    | "";
   reason: string;
 };
 export type Resolved = { question: string; answer: string; at: number; follow_up: string };
