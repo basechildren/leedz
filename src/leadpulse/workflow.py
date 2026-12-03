@@ -11,7 +11,7 @@ from functools import cached_property
 from leadpulse import voice
 from leadpulse.answering import analyze
 from leadpulse.config import Settings
-from leadpulse.delivery import follow_up, messages, open_questions, send
+from leadpulse.delivery import follow_up, messages, open_items, send
 from leadpulse.failpoints import armed, crash
 from leadpulse.models import TERMINAL, Inquiry
 from leadpulse.retrieval import Handbook
@@ -289,9 +289,10 @@ class Workflow:
         if done:
             return record
         resolved = {r["question"] for r in (record["result"].get("resolved") or [])}
-        open_items = open_questions(record["result"])
-        pending = [o["question"] for o in open_items]
-        needed = [o["question"] for o in open_items if o.get("kind") != "instruction"]
+        # Questions flagged on the phone call can be answered the same way as the email's.
+        items = open_items(record)
+        pending = [o["question"] for o in items]
+        needed = [o["question"] for o in items if o.get("kind") != "instruction"]
         waiting = [q for q in pending if q not in resolved]
         answered = [
             {"question": r["question"], "answer": r["answer"].strip()}

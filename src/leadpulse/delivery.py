@@ -89,12 +89,16 @@ def call_lines(call: dict) -> tuple[list[str], list[dict], list[str]]:
     return transcript, answered, distinct(flagged)
 
 
+def same_key(question: str) -> str:
+    return " ".join(re.sub(r"[^\w$]+", " ", question.lower()).split())
+
+
 def distinct(questions: list[str]) -> list[str]:
     """Drop repeats that differ only in case, punctuation or spacing (the agent may flag what a
     handbook search already flagged)."""
     out, seen = [], set()
     for q in questions:
-        key = " ".join(re.sub(r"[^\w$]+", " ", q.lower()).split())
+        key = same_key(q)
         if key and key not in seen:
             seen.add(key)
             out.append(q)
@@ -128,6 +132,23 @@ def pending_for_prospect(result: dict) -> list[str]:
         if text and text not in out:
             out.append(text)
     return out
+
+
+def with_call(items: list[dict], flagged: list[str]) -> list[dict]:
+    """The email's open questions plus those flagged on the phone call, without repeats."""
+    seen = {same_key(o["question"]) for o in items}
+    extra = []
+    for q in distinct(flagged):
+        if same_key(q) not in seen:
+            kind = rule_kind(q) or ""
+            extra.append({"question": q, "asked": q, "kind": kind, "reason": call_reason(q)})
+    return [*items, *extra]
+
+
+def open_items(record: dict) -> list[dict]:
+    """Every question waiting for the manager on this inquiry: from the email and the call."""
+    flagged = call_lines(record.get("call") or {})[2]
+    return with_call(open_questions(record.get("result") or {}), flagged)
 
 
 def greeting(fields: dict) -> str:
@@ -210,7 +231,7 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
         for answer in result["answers"]:
             lines += [f"- {answer['question']}", f"  {cited(answer)}"]
         lines.append("")
-    pending = open_questions(result) + [{"question": q, "reason": call_reason(q)} for q in flagged]
+    pending = with_call(open_questions(result), flagged)
     if pending:
         lines.append(f"Needs your answer ({len(pending)})")
         for n, item in enumerate(pending, start=1):

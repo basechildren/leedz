@@ -8,7 +8,7 @@ the mail client wrapped every line near 75 characters, so splitting on line brea
 from leadpulse import answering
 from leadpulse.answering import analyze, asked
 from leadpulse.config import Settings
-from leadpulse.delivery import messages
+from leadpulse.delivery import messages, open_items
 from leadpulse.extraction import extract
 from leadpulse.models import Inquiry
 from leadpulse.questions import AskedQuestion, sentences, valid_questions
@@ -146,3 +146,31 @@ def test_gemini_questions_are_used_and_rules_still_apply(monkeypatch):
         "Could you also knock $100 off the rent for the first month?",
     ]
     assert [i["kind"] for i in items] == [None, None, None, "negotiation"]
+
+
+def test_call_flags_join_the_open_questions_once():
+    """A question flagged on the call that the email already asked appears once, and the
+    manager can answer call-only flags through the same follow-up."""
+    cfg = settings()
+    text = "Is there a laundry room in the building?"
+    record = {
+        "input": inquiry(text, "call").model_dump(),
+        "call": {
+            "answered": True,
+            "status": "COMPLETED",
+            "phone": "+13035550199",
+            "turns": [
+                {"question": "laundry?", "answers": [], "review": [text.lower()]},
+                {"question": "rent", "answers": [], "review": ["Can you lower the rent?"]},
+            ],
+        },
+    }
+    result = analyze(inquiry(text, "call"), cfg, Handbook(cfg))
+    record["result"] = result
+    items = open_items(record)
+    assert [o["question"] for o in items] == [text, "Can you lower the rent?"]
+    assert items[1]["kind"] == "negotiation" and items[1]["reason"].startswith("Asked on the call")
+    summary = messages(record, result, cfg)["manager"][2]
+    assert "Needs your answer (2)" in summary and summary.count("laundry room") == 2  # list + quote
+    reply = messages(record, result, cfg)["prospect"][2]
+    assert reply.count("laundry room") == 1 and "lower the rent" not in reply

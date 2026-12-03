@@ -78,6 +78,7 @@ export type Inquiry = {
     reason?: string;
     duration?: string;
     transcript?: { who: string; text: string; at?: number }[];
+    turns?: { question: string; review: string[] }[];
   };
   intake?: { via: "push" | "poll"; received: number | null; noticed: number };
 };

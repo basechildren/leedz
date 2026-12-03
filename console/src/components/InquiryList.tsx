@@ -86,7 +86,7 @@ export function InquiryList({
 /** The first question still waiting for the manager, on one line. */
 function OpenPreview({ inquiry }: { inquiry: Inquiry }) {
   if (inquiry.state !== "ESCALATED") return null;
-  const open = waiting(inquiry.result);
+  const open = waiting(inquiry);
   if (!open.length) return null;
   return (
     <span className="row-line row-open" title={open.map((o) => o.question).join("\n")}>

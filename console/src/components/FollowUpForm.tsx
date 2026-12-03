@@ -21,7 +21,7 @@ export function FollowUpForm({
   onSent: (message: string) => void;
   onError: (message: string) => void;
 }) {
-  const open = waiting(inquiry.result);
+  const open = waiting(inquiry);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [keep, setKeep] = useState<Record<string, boolean>>({});
   const [followUpId, setFollowUpId] = useState(newId);

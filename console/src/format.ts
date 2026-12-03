@@ -1,4 +1,4 @@
-import type { OpenQuestion, Result } from "./types";
+import type { Inquiry, OpenQuestion } from "./types";
 
 
 export const states: Record<string, string> = {
@@ -24,15 +24,27 @@ export const sender = (name: string | null | undefined, address: string) =>
 
 const NOTHING_ASKED = "No supported policy question identified.";
 
-/** Open questions still waiting for the manager: escalated and not yet answered in a follow-up.
- * Results stored before reasons existed only have plain `review` strings. */
-export function waiting(result: Result | null | undefined): OpenQuestion[] {
+const sameKey = (q: string) => q.toLowerCase().replace(/[^\w$]+/g, " ").trim();
+
+/** Questions still waiting for the manager, from the email and the phone call, not yet answered
+ * in a follow-up (the same list the API accepts answers for). Results stored before reasons
+ * existed only have plain `review` strings. */
+export function waiting(inquiry: Inquiry): OpenQuestion[] {
+  const result = inquiry.result;
   if (!result) return [];
   const open: OpenQuestion[] =
     result.open ??
     result.review
       .filter((q) => q !== NOTHING_ASKED)
       .map((q) => ({ question: q, asked: q, kind: "", reason: "" }));
+  const seen = new Set(open.map((o) => sameKey(o.question)));
+  for (const turn of inquiry.call?.turns ?? []) {
+    for (const q of turn.review) {
+      if (seen.has(sameKey(q))) continue;
+      seen.add(sameKey(q));
+      open.push({ question: q, asked: q, kind: "", reason: "Asked on the call." });
+    }
+  }
   const done = new Set((result.resolved ?? []).map((r) => r.question));
   return open.filter((o) => !done.has(o.question));
 }
