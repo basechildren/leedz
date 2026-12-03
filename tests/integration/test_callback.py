@@ -123,3 +123,68 @@ def test_gemini_path_flags_the_request_whether_or_not_the_model_lists_it(tmp_pat
         inquiry = Inquiry(property_id="aspen-court", source_id="g", message=ASK)
         result = answering.analyze(inquiry, cfg, book)
         assert result["open"] == [] and result["callback"] == {"asked": [ASK]}
+
+
+# --- the manager marks the callback done -----------------------------------------------------
+
+
+def client_for(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from leadpulse.api import create_app
+
+    cfg = settings(tmp_path)
+    workflow = Workflow(cfg)
+    return workflow, TestClient(create_app(cfg, workflow))
+
+
+def test_marking_a_callback_done_records_who_and_when_once(tmp_path):
+    workflow, client = client_for(tmp_path)
+    row = process(workflow, ASK)
+    assert row["state"] == "ESCALATED"
+
+    body = {"by": "Dana", "note": "Left a voicemail, will try again Friday."}
+    done = client.post(f"/api/inquiries/{row['id']}/called-back", json=body).json()
+    mark = done["result"]["callback"]["done"]
+    assert mark["by"] == "Dana" and mark["note"] == body["note"] and mark["at"] > 0
+    assert done["state"] == "ANSWERED"  # nothing else was waiting
+    assert "Callback requested." not in done["result"]["review"]
+    assert done["deliveries"] == row["deliveries"]  # no email
+
+    again = client.post(
+        f"/api/inquiries/{row['id']}/called-back", json={"by": "Someone else"}
+    ).json()
+    assert again["result"]["callback"]["done"] == mark  # the first record stands
+
+
+def test_an_open_question_keeps_the_inquiry_waiting(tmp_path):
+    workflow, client = client_for(tmp_path)
+    tenants = "Are there any other tenants on the property?"
+    row = process(workflow, f"{tenants} {ASK}")
+    done = client.post(f"/api/inquiries/{row['id']}/called-back", json={}).json()
+    assert done["result"]["callback"]["done"]["by"] == "manager"
+    assert done["state"] == "ESCALATED"
+    answered = client.post(
+        f"/api/inquiries/{row['id']}/follow-up",
+        json={"follow_up_id": "fu-callback", "answers": [{"question": tenants, "answer": "Two."}]},
+    ).json()
+    assert answered["state"] == "ANSWERED"
+
+
+def test_the_identity_proxy_names_the_manager(tmp_path):
+    workflow, client = client_for(tmp_path)
+    row = process(workflow, ASK)
+    headers = {"X-Goog-Authenticated-User-Email": "accounts.google.com:dana@example.com"}
+    done = client.post(
+        f"/api/inquiries/{row['id']}/called-back", json={"by": "typed"}, headers=headers
+    ).json()
+    assert done["result"]["callback"]["done"]["by"] == "dana@example.com"
+
+
+def test_marking_needs_a_finished_inquiry_that_asked_for_a_call(tmp_path):
+    workflow, client = client_for(tmp_path)
+    plain = process(workflow, "Is there a pet fee?", source="plain")
+    assert client.post(f"/api/inquiries/{plain['id']}/called-back", json={}).status_code == 409
+    waiting = workflow.accept(Inquiry(property_id="aspen-court", source_id="new", message=ASK))
+    assert client.post(f"/api/inquiries/{waiting['id']}/called-back", json={}).status_code == 409
+    assert client.post("/api/inquiries/nope/called-back", json={}).status_code == 404

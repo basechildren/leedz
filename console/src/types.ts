@@ -46,7 +46,7 @@ export type Result = {
   review: string[];
   open?: OpenQuestion[];
   resolved?: Resolved[];
-  callback?: { asked: string[] };
+  callback?: { asked: string[]; done?: { by: string; at: number; note: string } };
 };
 export type FollowUp = {
   id: string;

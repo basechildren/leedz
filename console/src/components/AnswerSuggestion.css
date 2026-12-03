@@ -30,3 +30,11 @@
 .callback-notice p {
   margin: 4px 0 0;
 }
+.callback-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.callback-actions input:first-child {
+  max-width: 160px;
+}
