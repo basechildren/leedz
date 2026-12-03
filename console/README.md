@@ -22,6 +22,7 @@ src/
     StatusPage.tsx            banner, grouped services with history bars, incidents
     CallStage.tsx             full-screen live call view (animated orb) and its minimized pill
     LoadTestPage.tsx          load-test runs; CompareRuns.tsx compares them
+    SystemMap.tsx             live architecture map at the top of Load test (icons in public/icons/)
     StatusBadge.tsx           inquiry state label
 ```
 

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { request } from "../api";
 import { runTitle } from "../runLabel";
-import type { Config, LoadMetrics, LoadRunInfo, StatusReport, WorkerTier } from "../types";
+import type { Config, Inquiry, LoadMetrics, LoadRunInfo, StatusReport, WorkerTier } from "../types";
 import { usePoll } from "../usePoll";
 import { CompareRuns } from "./CompareRuns";
+import { SystemMap } from "./SystemMap";
 
 const SIZES = [10, 50, 100, 200];
 const BATCH = 8; // requests in flight at once from this browser
@@ -60,7 +61,15 @@ function Chart({ points }: { points: LoadMetrics["series"] }) {
   );
 }
 
-export function LoadTestPage({ config, report }: { config: Config | null; report: StatusReport | null }) {
+export function LoadTestPage({
+  config,
+  report,
+  rows,
+}: {
+  config: Config | null;
+  report: StatusReport | null;
+  rows: Inquiry[];
+}) {
   const properties = config?.properties ?? {};
   const questions = config?.load?.questions ?? [];
   const max = config?.load?.max ?? 200;
@@ -200,6 +209,13 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
         inquiries always use deterministic extraction and only capture their emails, so a run
         spends no model credits and sends no mail.
       </p>
+      <SystemMap
+        report={report}
+        rows={rows}
+        metrics={running ? metrics : null}
+        workers={tier?.current.workers ?? null}
+        config={config}
+      />
       <div className="segmented" role="tablist" aria-label="Load test view">
         <button role="tab" aria-selected={view === "run"} className={view === "run" ? "active" : ""}
           onClick={() => setView("run")}>New run</button>

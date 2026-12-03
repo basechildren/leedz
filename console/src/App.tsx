@@ -228,7 +228,7 @@ function App() {
           {view === "status" ? (
             <StatusPage report={report} environment={environmentLabel(config)} />
           ) : view === "load" ? (
-            <LoadTestPage config={config} report={report} />
+            <LoadTestPage config={config} report={report} rows={rows} />
           ) : (
             <PropertyProfiles
               properties={properties}
