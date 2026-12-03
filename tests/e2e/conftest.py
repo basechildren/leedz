@@ -17,7 +17,12 @@ def stack_ready():
         try:
             with urlopen(api + "/api/status", timeout=5) as response:
                 report = json.load(response)
-            services = [s for group in report["groups"] for s in group["services"]]
+            services = [
+                s
+                for group in report["groups"]
+                for s in group["services"]
+                if s["state"] != "not_configured"
+            ]
             if services and all(s["history"] and s["state"] == "operational" for s in services):
                 return
         except OSError:

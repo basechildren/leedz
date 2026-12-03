@@ -5,6 +5,7 @@ export type Input = {
   message: string;
   source_id: string;
   reply_to: string;
+  load_run?: string;
 };
 export type Answer = {
   question: string;
@@ -48,6 +49,7 @@ export type Inquiry = {
   deliveries: Record<string, Delivery>;
   result: Result | null;
   call?: { status?: string; phone?: string; transcript?: { role: string; text: string }[] };
+  intake?: { via: "push" | "poll"; received: number | null; noticed: number };
 };
 export type Config = {
   properties: Record<string, string>;
@@ -55,6 +57,8 @@ export type Config = {
   model: string;
   example: string;
   emulators?: boolean;
+  gmail?: boolean;
+  load?: { max: number; questions: string[] };
 };
 export type Sample = {
   file: string;

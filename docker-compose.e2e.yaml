@@ -20,4 +20,4 @@ services:
   scheduler:
     environment:
       SWEEP_SECONDS: "15"
-      GMAIL_SYNC_SECONDS: "5"
+      GMAIL_SYNC_SECONDS: "15"

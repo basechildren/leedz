@@ -4,7 +4,8 @@
 #    │                                                                 │
 #    └──────────────── firestore (emulator, real FirestoreStore) ◀─────┘
 #   handbooks: gcs (fake-gcs-server)   cache: redis   mail: mailpit   inbox: fake-gmail
-#   scheduler: POSTs /ops/sweep and /ops/gmail-sync like Cloud Scheduler
+#   scheduler: POSTs /ops/sweep, /ops/gmail-sync (5 min) and /ops/gmail-watch like Cloud Scheduler
+#   gmail push: fake-gmail -> Pub/Sub emulator topic leadpulse-gmail-events -> api /gmail/push
 #
 # `make up` starts it; console http://127.0.0.1:8010, Mailpit http://127.0.0.1:8025.
 # `docker compose up -d --scale worker=4` runs four workers behind the `workers` proxy.
@@ -112,7 +113,10 @@ services:
   fake-gmail:
     image: leadpulse-app:local
     command: ["uvicorn", "fake_gmail:app", "--app-dir", "/scripts", "--host", "0.0.0.0", "--port", "8090"]
-    environment: { MAILBOX_DIR: /mailbox }
+    environment:
+      MAILBOX_DIR: /mailbox
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+      GOOGLE_CLOUD_PROJECT: leadpulse-local
     volumes: ["./scripts:/scripts:ro", "./.leadpulse/mailbox:/mailbox"]
     ports: ["127.0.0.1:8090:8090"]
     depends_on: [init]

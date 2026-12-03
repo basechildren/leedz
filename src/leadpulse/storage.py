@@ -16,7 +16,10 @@ class Store(Protocol):
     def get(self, key: str) -> Record | None: ...
     def recent(self, limit: int) -> list[Record]: ...
     def pending(self, limit: int) -> list[Record]: ...
+    def by_load_run(self, run: str, limit: int) -> list[Record]: ...
     def beat(self, name: str) -> None: ...
+    def meta(self, name: str) -> Record | None: ...
+    def mutate_meta(self, name: str, change: Change) -> Record | None: ...
     def last_beat(self, name: str) -> float | None: ...
 
 
@@ -28,6 +31,9 @@ class SQLiteStore:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS leads (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS beats (name TEXT PRIMARY KEY, t REAL NOT NULL)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, data TEXT NOT NULL)"
+            )  # noqa: E501
             for field in ("created", "outbox"):
                 db.execute(
                     f"CREATE INDEX IF NOT EXISTS idx_{field} "
@@ -69,6 +75,14 @@ class SQLiteStore:
             )
             return [json.loads(s[0]) for s in rows]
 
+    def by_load_run(self, run: str, limit: int) -> list[Record]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT data FROM leads WHERE json_extract(data,'$.input.load_run')=? LIMIT ?",
+                (run, limit),
+            )
+            return [json.loads(s[0]) for s in rows]
+
     def beat(self, name: str) -> None:
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO beats VALUES (?, ?)", (name, time.time()))
@@ -78,6 +92,21 @@ class SQLiteStore:
             row = db.execute("SELECT t FROM beats WHERE name=?", (name,)).fetchone()
         return row[0] if row else None
 
+    def meta(self, name: str) -> Record | None:
+        with self.connect() as db:
+            row = db.execute("SELECT data FROM meta WHERE name=?", (name,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def mutate_meta(self, name: str, change: Change) -> Record | None:
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT data FROM meta WHERE name=?", (name,)).fetchone()
+            old = json.loads(row[0]) if row else None
+            new = change(old)
+            if new is not None:
+                db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (name, json.dumps(new)))
+            return new if new is not None else old
+
 
 class FirestoreStore:
     def __init__(self, project: str):
@@ -86,11 +115,13 @@ class FirestoreStore:
         self.db = firestore.Client(project=project)
         self.collection = self.db.collection("leadpulse_inquiries")
         self.beats = self.db.collection("leadpulse_heartbeats")
+        self.meta_docs = self.db.collection("leadpulse_meta")
 
     def mutate(self, key: str, change: Change) -> Record | None:
-        from google.cloud import firestore
+        return self._transact(self.collection.document(key), change)
 
-        ref = self.collection.document(key)
+    def _transact(self, ref, change: Change) -> Record | None:
+        from google.cloud import firestore
 
         @firestore.transactional
         def write(tx):
@@ -115,9 +146,21 @@ class FirestoreStore:
         query = self.collection.where(filter=FieldFilter("outbox", "==", "pending")).limit(limit)
         return [d for s in query.stream() if (d := s.to_dict()) is not None]
 
+    def by_load_run(self, run: str, limit: int) -> list[Record]:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.collection.where(filter=FieldFilter("input.load_run", "==", run)).limit(limit)
+        return [d for s in query.stream() if (d := s.to_dict()) is not None]
+
     def beat(self, name: str) -> None:
         self.beats.document(name).set({"t": time.time()})
 
     def last_beat(self, name: str) -> float | None:
         data = self.beats.document(name).get(timeout=2).to_dict()
         return data["t"] if data else None
+
+    def meta(self, name: str) -> Record | None:
+        return self.meta_docs.document(name).get(timeout=5).to_dict()
+
+    def mutate_meta(self, name: str, change: Change) -> Record | None:
+        return self._transact(self.meta_docs.document(name), change)

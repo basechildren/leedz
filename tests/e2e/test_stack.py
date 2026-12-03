@@ -80,11 +80,17 @@ def services() -> dict[str, dict]:
 
 
 def test_stack_is_healthy():
-    states = {name: s["state"] for name, s in services().items()}
-    assert states == dict.fromkeys(
-        ["api", "worker", "pubsub", "firestore", "gcs", "mailpit", "fake-gmail", "redis"],
-        "operational",
-    )
+    expected = ["api", "worker", "pubsub", "firestore", "gcs", "scheduler", "mailpit", "fake-gmail",
+                "gmail", "redis"]  # fmt: skip
+    deadline = time.monotonic() + 40  # the scheduler's first sweep and watch run a few s in
+    while True:
+        found = services()
+        states = {name: s["state"] for name, s in found.items() if s["state"] != "not_configured"}
+        if states == dict.fromkeys(expected, "operational") or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    assert states == dict.fromkeys(expected, "operational"), found
+    assert found["gmail"]["detail"].startswith("Push active")
     _, config = call("/api/config")
     assert config["emulators"] and config["profile"] == "gcp" and config["model"] == "fake"
 
@@ -213,10 +219,34 @@ def test_gmail_intake_through_fake_mailbox():
         _, rows = call("/api/inquiries?limit=200")
         match = next((r for r in rows if r["input"]["source_id"] == "gmail:" + stem), None)
         time.sleep(0.5)
-    assert match is not None, "scheduled gmail-sync did not pick up the message"
+    assert match is not None, "gmail intake did not pick up the message"
     done = wait(match["id"])
     assert done["result"]["answers"][0]["section"] == "Parking"
-    assert (ROOT / ".leadpulse" / "mailbox" / "processed" / (stem + ".eml")).is_file()
+    processed = ROOT / ".leadpulse" / "mailbox" / "processed" / (stem + ".eml")
+    deadline = time.monotonic() + 30
+    while not processed.is_file() and time.monotonic() < deadline:
+        time.sleep(0.5)  # the label poll (every 15 s here) removes the label afterwards
+    assert processed.is_file()
+
+
+def test_gmail_push_is_event_driven():
+    """fake-gmail announces a new message on the Gmail topic; Pub/Sub pushes it to /gmail/push."""
+    mailbox = ROOT / ".leadpulse" / "mailbox" / "maple-flats"
+    mailbox.mkdir(parents=True, exist_ok=True)
+    stem = "push-" + uuid.uuid4().hex[:10]
+    dropped = time.time()
+    shutil.copy(PERSONAS / "06-terse-phone.eml", mailbox / (stem + ".eml"))
+    deadline = time.monotonic() + 10  # far shorter than the poll interval
+    match = None
+    while match is None and time.monotonic() < deadline:
+        _, rows = call("/api/inquiries?limit=50")
+        match = next((r for r in rows if r["input"]["source_id"] == "gmail:" + stem), None)
+        time.sleep(0.2)
+    assert match is not None, "push did not deliver the message"
+    done = wait(match["id"])
+    assert done["intake"]["via"] == "push"
+    assert done["intake"]["noticed"] - dropped < 5
+    assert "gmail push history=" in logs("api")
 
 
 # Pub/Sub (and its emulator) slows pushes to an endpoint that keeps failing, per subscription.

@@ -4,7 +4,6 @@ Usage: make bench
 
 import argparse
 import json
-import math
 import os
 import platform
 import statistics
@@ -15,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from leadpulse.loadtest import percentile
 from leadpulse.models import TERMINAL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,18 +39,18 @@ def wait_healthy(timeout: float = 180) -> None:
     while time.monotonic() < deadline:
         try:
             report = call("/api/status")
-            services = [s for group in report["groups"] for s in group["services"]]
+            services = [
+                s
+                for group in report["groups"]
+                for s in group["services"]
+                if s["state"] != "not_configured"
+            ]
             if services and all(s["history"] and s["state"] == "operational" for s in services):
                 return
         except OSError:
             pass
         time.sleep(1)
     raise SystemExit("stack did not become healthy")
-
-
-def percentile(values: list[float], q: float) -> float:
-    ordered = sorted(values)
-    return ordered[max(0, math.ceil(len(ordered) * q) - 1)]
 
 
 def compose(*args: str, cache: str = "redis") -> None:

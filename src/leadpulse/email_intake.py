@@ -5,10 +5,14 @@ from email.parser import BytesParser
 from email.utils import getaddresses
 from pathlib import Path
 
+from leadpulse.loadtest import HEADER, RUN_ID
 from leadpulse.models import Inquiry, Property
 
 
 def inquiry_from_email(msg, prop, source):
+    # A load-test email (see loadtest.py) carries its run id in a header. Anyone can set a header,
+    # so it only ever tags the inquiry: tagged inquiries take the free, capture-only path.
+    run = (msg.get(HEADER) or "").strip()
     addresses = getaddresses(msg.get_all("Reply-To") or msg.get_all("From") or [])
     if len(addresses) != 1:
         raise ValueError("Expected exactly one reply address")
@@ -20,6 +24,7 @@ def inquiry_from_email(msg, prop, source):
         source_id=source,
         message=part.get_content().strip(),
         reply_to=addresses[0][1],
+        load_run=run if RUN_ID.fullmatch(run) else None,
     )
 
 

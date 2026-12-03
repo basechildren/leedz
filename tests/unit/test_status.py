@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from leadpulse import status
@@ -140,11 +141,24 @@ def test_gemini_gmail_and_voice_show_when_configured(tmp_path):
         gemini_model="gemini-x",
         gmail_credentials_file=str(creds),
     ).model_copy(update={"voice_mode": "twilio", "voice_base_url": "https://voice.example"})
-    checks, off = status.deployment_checks(cfg, lambda: None)
+    from types import SimpleNamespace
+
+    from leadpulse.inbox import KEY
+    from leadpulse.storage import SQLiteStore
+
+    store = SQLiteStore(tmp_path / "db.sqlite")
+    app = SimpleNamespace(store=store)
+    checks, off = status.deployment_checks(cfg, lambda: app)
     named = dict(checks)
     assert named["voice"] == "https://voice.example/health"
     assert "not called" in named["gemini"]()  # pyright: ignore[reportCallIssue]
-    assert "mounted" in named["gmail"]()  # pyright: ignore[reportCallIssue]
+    with pytest.raises(status.Slow, match="push not started"):
+        named["gmail"]()  # pyright: ignore[reportCallIssue]
+    store.mutate_meta(KEY, lambda _: {"watch_expires": 4e9, "last_push": None})
+    assert named["gmail"]().startswith("Push active")  # pyright: ignore[reportCallIssue]
+    store.mutate_meta(KEY, lambda _: {"watch_expires": 1.0})
+    with pytest.raises(RuntimeError, match="watch expired"):
+        named["gmail"]()  # pyright: ignore[reportCallIssue]
     assert [n for n, _ in off] == ["redis", "mail"]
 
 

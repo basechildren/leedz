@@ -1,5 +1,5 @@
 """Gmail API client for the test inbox: sends mail, and imports messages labelled
-LeadPulse/<property>.
+LeadPulse/<property>. Needs the gmail.modify scope (read, relabel, import) and gmail.send.
 """
 
 import base64
@@ -59,3 +59,49 @@ class Gmail:
                 self.request("POST", path + "/modify", json={"removeLabelIds": [label]})
                 accepted += 1
         return accepted
+
+    def label_id(self, prop: str) -> str:
+        """Id of the LeadPulse/<property> label, created if it does not exist yet."""
+        name = "LeadPulse/" + prop
+        for label in self.request("GET", "/labels").get("labels", []):
+            if label["name"] == name:
+                return label["id"]
+        return self.request("POST", "/labels", json={"name": name})["id"]
+
+    def import_raw(self, raw: bytes, label: str) -> str:
+        """Add an email to the inbox as if it had arrived, without sending anything.
+
+        messages.import runs the message through normal delivery processing (unlike insert), so
+        it lands in INBOX like real mail; neverMarkSpam keeps the synthetic sender out of spam.
+        """
+        body = {"raw": base64.urlsafe_b64encode(raw).decode(), "labelIds": ["INBOX", label]}
+        return self.request("POST", "/messages/import?neverMarkSpam=true", json=body)["id"]
+
+    def profile(self) -> dict:
+        """The mailbox address and its current historyId."""
+        return self.request("GET", "/profile")
+
+    def history(self, start: str, page: str | None = None) -> dict:
+        """One page of INBOX additions since ``start``; HTTP 404 means the cursor expired."""
+        query = {"startHistoryId": start, "historyTypes": "messageAdded", "labelId": "INBOX"}
+        if page:
+            query["pageToken"] = page
+        return self.request("GET", "/history?" + urlencode(query))
+
+    def message(self, message_id: str) -> dict:
+        """raw, labelIds and internalDate (ms) of one message."""
+        return self.request("GET", "/messages/" + quote(message_id, safe="") + "?format=raw")
+
+    def inbox(self, limit: int) -> list[str]:
+        """Ids of the newest INBOX messages (for a full resync)."""
+        query = {"labelIds": "INBOX", "maxResults": limit, "q": "-in:sent -in:drafts"}
+        found = self.request("GET", "/messages?" + urlencode(query)).get("messages", [])
+        return [m["id"] for m in found]
+
+    def labels(self) -> dict[str, str]:
+        """Label id -> name."""
+        return {v["id"]: v["name"] for v in self.request("GET", "/labels").get("labels", [])}
+
+    def watch(self, topic: str) -> dict:
+        """Publish INBOX changes to ``topic``; returns historyId and expiration (ms)."""
+        return self.request("POST", "/watch", json={"topicName": topic, "labelIds": ["INBOX"]})

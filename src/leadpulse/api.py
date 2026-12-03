@@ -16,11 +16,13 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from leadpulse import __version__
+from leadpulse import __version__, loadtest
 from leadpulse import status as service_status
 from leadpulse.config import Settings, get_settings
 from leadpulse.email_intake import read_eml
 from leadpulse.gmail import Gmail
+from leadpulse.inbox import KEY as INBOX_KEY
+from leadpulse.inbox import Inbox
 from leadpulse.models import EXAMPLE, PROPERTIES, Inquiry, InquiryRequest, Property
 from leadpulse.workflow import Busy, Conflict, Workflow
 
@@ -31,6 +33,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     cfg = settings or get_settings()
 
     init_lock = threading.Lock()
+    gmail_configured = bool(cfg.gmail_credentials_file or cfg.gmail_api_base)
 
     def svc() -> Workflow:
         nonlocal workflow
@@ -148,6 +151,8 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             "model": cfg.llm_backend,
             "example": EXAMPLE,
             "emulators": bool(os.environ.get("FIRESTORE_EMULATOR_HOST")),
+            "gmail": gmail_configured,
+            "load": {"max": loadtest.MAX_RUN, "questions": loadtest.QUESTIONS},
         }
 
     @app.get("/api/status")
@@ -209,8 +214,44 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         return row
 
     @app.get("/api/inquiries")
-    def recent(limit: int = Query(50, ge=1, le=200)):
-        return svc().store.recent(limit)
+    def recent(limit: int = Query(50, ge=1, le=200), hide_load: bool = False):
+        if not hide_load:
+            return svc().store.recent(limit)
+        # Firestore cannot query for a missing field without a composite index, so read a wider
+        # window and drop load-test inquiries here.
+        rows = svc().store.recent(min(limit + loadtest.MAX_RUN, 400))
+        return [r for r in rows if not r["input"].get("load_run")][:limit]
+
+    def run_id(run: str) -> str:
+        if not loadtest.RUN_ID.fullmatch(run):
+            raise HTTPException(400, "A run id is 4 to 16 lowercase letters or digits")
+        return run
+
+    @app.get("/api/load/{run}")
+    def load_metrics(run: str):
+        """Live numbers for one load test run, from the stored timestamps of its inquiries."""
+        rows = svc().store.by_load_run(run_id(run), loadtest.MAX_RUN + 10)
+        return loadtest.metrics(run, rows)
+
+    @app.post("/api/load/{run}/gmail")
+    def load_from_gmail(run: str, body: dict):
+        """Import a run's emails into the Gmail test inbox, then sync it. Bounded; sends nothing."""
+        if not gmail_configured:
+            raise HTTPException(409, "Gmail intake is not configured")
+        count = int(body.get("count", 10))
+        if not 1 <= count <= loadtest.MAX_RUN:
+            raise HTTPException(400, f"count must be 1 to {loadtest.MAX_RUN}")
+        gmail = Gmail(cfg)
+        labels: dict[str, str] = {}
+        for n, (prop, question) in enumerate(loadtest.plan(count, body.get("properties"))):
+            label = labels.get(prop) or labels.setdefault(prop, gmail.label_id(prop))
+            gmail.import_raw(loadtest.email(run_id(run), n, prop, question), label)
+        accepted = 0
+        # With push set up, Gmail notifies /gmail/push for each import and intake starts while
+        # this request is still importing. Without it, read the new messages here.
+        if not (svc().store.meta(INBOX_KEY) or {}).get("watch_expires"):
+            accepted = inbox().sync("poll")
+        return {"imported": count, "accepted": accepted}
 
     @app.get("/api/inquiries/{key}")
     def detail(key: str):
@@ -247,11 +288,59 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         svc().store.beat("sweep")  # the Status page shows when the scheduler last ran
         return {"processed": processed}
 
+    def intake(req: Inquiry) -> dict:
+        """Store an emailed inquiry; only the call that created it publishes the task."""
+        row, created = svc().accept_new(req)
+        if created and cfg.profile == "gcp":
+            svc().try_dispatch(row)
+        return row
+
+    mailbox: list[Inbox] = []
+
+    def inbox() -> Inbox:
+        if not gmail_configured:
+            raise HTTPException(409, "Configure the dedicated Gmail test inbox first")
+        store = svc().store  # svc() takes init_lock itself
+        with init_lock:
+            if not mailbox:
+                mailbox.append(Inbox(Gmail(cfg), store, intake))
+            return mailbox[0]
+
+    @app.post("/gmail/push", status_code=204)
+    def gmail_push(body: dict):
+        """Pub/Sub push of a Gmail notification ({emailAddress, historyId}, no message content).
+
+        204 once everything new is stored; 503 on a transient error so Pub/Sub retries; 400 for a
+        message that is not a Gmail notification (it can never succeed and is dead-lettered).
+        """
+        try:
+            data = json.loads(base64.b64decode(body["message"]["data"]))
+            history_id = str(data["historyId"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(400, "Not a Gmail notification") from exc
+        reader = inbox()
+        try:
+            reader.notified(history_id)
+            accepted = reader.sync("push")
+        except Exception as exc:
+            log.warning("gmail push failed history=%s error=%s", history_id, type(exc).__name__)
+            raise HTTPException(503, "Gmail read failed; Pub/Sub will retry") from exc
+        log.info("gmail push history=%s accepted=%d", history_id, accepted)
+        return Response(status_code=204)
+
     @app.post("/ops/gmail-sync")
     def gmail_sync():
-        if not (cfg.gmail_credentials_file or cfg.gmail_api_base):
-            raise HTTPException(409, "Configure the dedicated Gmail test inbox first")
-        return {"accepted": Gmail(cfg).sync(lambda req: svc().try_dispatch(svc().accept(req)))}
+        """Safety net for missed pushes (Cloud Scheduler, every 5 minutes): read history since
+        the cursor, then any message still carrying a LeadPulse/<property> label."""
+        reader = inbox()
+        from_history = reader.sync("poll")
+        from_labels = Gmail(cfg).sync(intake)
+        return {"accepted": from_history + from_labels}
+
+    @app.post("/ops/gmail-watch")
+    def gmail_watch():
+        """Start or renew users.watch (Cloud Scheduler, daily; a watch lasts 7 days)."""
+        return inbox().watch(f"projects/{cfg.google_cloud_project}/topics/{cfg.gmail_topic}")
 
     static = Path(__file__).parent / "static"
     dev = Path(__file__).resolve().parents[2] / "console/dist"

@@ -54,7 +54,8 @@ class Workflow:
         # Gmail id), so a retried submission lands on the same document. The same key with a
         # different body is a client bug, not a retry, and gets a Conflict (HTTP 409).
         key = hashlib.sha256(req.source_id.encode()).hexdigest()[:32]
-        payload = req.model_dump()
+        # load_run is stored only when set, so inputs stored before it existed still compare equal.
+        payload = req.model_dump(exclude={"load_run"} if req.load_run is None else None)
         created = False
 
         def create(old):
@@ -164,13 +165,22 @@ class Workflow:
 
             return self.store.mutate(key, update)
 
+        # A load-test inquiry always uses the deterministic extractor, never phones and only
+        # captures its emails, whatever this deployment is configured to do: a load run must not
+        # spend model credits or send real mail.
+        load = bool(record["input"].get("load_run"))
+        cfg = (
+            self.cfg.model_copy(update={"llm_backend": "fake", "delivery_mode": "capture"})
+            if load
+            else self.cfg
+        )
         try:
-            result = record["result"] or analyze(Inquiry(**record["input"]), self.cfg, self.book)
+            result = record["result"] or analyze(Inquiry(**record["input"]), cfg, self.book)
             save({"result": result})
             source = record["input"]["source_id"]
             if generation == 1:
                 crash(self.cfg, "crash_mid_processing", source)
-            parked = self.call_first(record, save)
+            parked = None if load else self.call_first(record, save)
             if parked:
                 log.info("inquiry=%s generation=%d state=CALLING", key, generation)
                 return parked
@@ -179,7 +189,7 @@ class Workflow:
             # mid-send, and we cannot know whether the email left, so it goes to REVIEW rather
             # than being sent a second time.
             deliveries = record["deliveries"].copy()
-            for role, (recipient, subject, body) in messages(record, result, self.cfg).items():
+            for role, (recipient, subject, body) in messages(record, result, cfg).items():
                 prior = deliveries.get(role, {})
                 if prior.get("status") == "IN_PROGRESS":
                     deliveries[role] = {
@@ -195,13 +205,14 @@ class Workflow:
                     "recipient": recipient,
                     "subject": subject,
                     "body": body,
-                    "mode": self.cfg.delivery_mode,
+                    "mode": cfg.delivery_mode,
                     "status": "IN_PROGRESS",
+                    "started": time.time(),
                 }
                 deliveries[role] = delivery
                 save({"deliveries": deliveries})
                 try:
-                    provider_id = send(self.cfg, recipient, subject, body, key + "-" + role)
+                    provider_id = send(cfg, recipient, subject, body, key + "-" + role)
                     if generation == 1 and role == "prospect":
                         crash(self.cfg, "crash_after_send", source)
                 except Exception as exc:
@@ -213,7 +224,7 @@ class Workflow:
                 else:
                     deliveries[role] = {
                         **delivery,
-                        "status": "CAPTURED" if self.cfg.delivery_mode == "capture" else "SENT",
+                        "status": "CAPTURED" if cfg.delivery_mode == "capture" else "SENT",
                         "provider_id": provider_id,
                     }
                 save({"deliveries": deliveries})

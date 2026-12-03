@@ -44,7 +44,7 @@ SERVICES = {
     "mailpit": ("Supporting", "Mail", "Outgoing email (captured by Mailpit)"),
     "mail": ("Supporting", "Email delivery", "Prospect replies and manager summaries"),
     "fake-gmail": ("Supporting", "Gmail inbox", "Inbound email intake (local mailbox)"),
-    "gmail": ("Supporting", "Gmail inbox", "Inbound email intake"),
+    "gmail": ("Supporting", "Gmail intake", "Push notifications, with a 5-minute poll as backup"),
 }
 GROUP_ORDER = ["Application", "Google Cloud", "Supporting", "Other"]
 
@@ -313,6 +313,23 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
             raise RuntimeError("authorized.json has no refresh_token")
         return "credentials mounted (not called by this check)"
 
+    def gmail_push() -> str:
+        from datetime import datetime
+
+        from leadpulse.inbox import KEY
+
+        if cfg.gmail_credentials_file:
+            gmail_credentials()
+        mailbox = svc().store.meta(KEY) or {}
+        expires = mailbox.get("watch_expires")
+        if not expires:
+            raise Slow("push not started (POST /ops/gmail-watch); polling only")
+        if expires < time.time():
+            raise RuntimeError(f"watch expired {ago(expires)}; renew it with /ops/gmail-watch")
+        last = mailbox.get("last_push")
+        when = datetime.fromtimestamp(expires).strftime("%b %d %H:%M")
+        return f"Push active, expires {when}, last event {ago(last) if last else 'none yet'}"
+
     if cfg.profile == "gcp":
         if not urls:  # the cloud: no URL probes, check through the application itself
             checks += [("firestore", firestore), ("pubsub", outbox), ("worker", worker)]
@@ -328,9 +345,9 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
         checks.append(("gemini", lambda: f"{model} configured (not called by this check)"))
     else:
         off.append(("gemini", "Deterministic extraction (LLM_BACKEND=fake)"))
-    if cfg.gmail_credentials_file:
-        checks.append(("gmail", gmail_credentials))
-    elif not cfg.gmail_api_base:
+    if cfg.gmail_credentials_file or cfg.gmail_api_base:
+        checks.append(("gmail", gmail_push))
+    else:
         off.append(("gmail", "No Gmail credentials; inquiries arrive through the API"))
     if cfg.delivery_mode == "capture":
         off.append(("mail", "Capture mode: emails are stored on the inquiry, not sent"))

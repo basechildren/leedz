@@ -1,0 +1,115 @@
+"""Load test runs: tagging, the Gmail source, and latency metrics from stored timestamps.
+
+A run is a short id. Every inquiry in it carries ``load_run=<id>`` (API runs also use the
+Idempotency-Key ``load-<id>-<n>``), which keeps it on the deterministic, capture-only path in the
+worker and lets the console hide it. Metrics are computed from the timestamps each inquiry already
+stores, so they work the same against SQLite, the emulators and Cloud Firestore, and nothing runs
+in the background on the API.
+"""
+
+import math
+import re
+import statistics
+import time
+from email.message import EmailMessage
+
+from leadpulse.models import PROPERTIES, TERMINAL
+
+MAX_RUN = 200
+RUN_ID = re.compile(r"^[a-z0-9]{4,16}$")
+HEADER = "X-LeadPulse-Load-Run"
+QUESTIONS = [
+    "Can I bring my indoor cat? Would the owner consider a lower rent?",
+    "How much is the security deposit?",
+    "Is parking included?",
+    "What is the lease length?",
+]
+
+
+def percentile(values: list[float], q: float) -> float:
+    """Nearest-rank percentile (the value at or below which q of the samples fall)."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(len(ordered) * q) - 1)]
+
+
+def summary(values: list[float]) -> dict | None:
+    if not values:
+        return None
+    return {
+        "n": len(values),
+        "p50": round(statistics.median(values), 1),
+        "p95": round(percentile(values, 0.95), 1),
+        "p99": round(percentile(values, 0.99), 1),
+        "max": round(max(values), 1),
+    }
+
+
+def delivery_start(row: dict) -> float | None:
+    starts = [d["started"] for d in (row.get("deliveries") or {}).values() if d.get("started")]
+    return min(starts) if starts else None
+
+
+def metrics(run_id: str, rows: list[dict], now: float | None = None) -> dict:
+    """Counts, throughput, end-to-end and per-stage latency (ms) for one run's inquiries.
+
+    Stages, from the inquiry's own timestamps:
+      publish     created -> dispatched (API stored it, Pub/Sub accepted the message)
+      queue       dispatched (or created, locally) -> claimed by a worker
+      processing  claimed -> first email started (retrieval, extraction, answer)
+      delivery    first email started -> completed
+    """
+    now = time.time() if now is None else now
+    done = [r for r in rows if r["state"] in TERMINAL and r.get("completed")]
+    start = min((r["created"] for r in rows), default=now)
+    end = max((r["completed"] for r in done), default=now)
+    if len(done) < len(rows):
+        end = now  # still running: throughput so far
+    e2e = [(r["completed"] - r["created"]) * 1000 for r in done]
+
+    def stage(a, b) -> list[float]:
+        return [(b(r) - a(r)) * 1000 for r in done if a(r) and b(r) and b(r) >= a(r)]
+
+    stages = {
+        "publish": stage(lambda r: r["created"], lambda r: r.get("dispatched")),
+        "queue": stage(lambda r: r.get("dispatched") or r["created"], lambda r: r.get("claimed")),
+        "processing": stage(lambda r: r.get("claimed"), delivery_start),
+        "delivery": stage(delivery_start, lambda r: r["completed"]),
+    }
+    points = zip(done, e2e, strict=True)
+    series = sorted(
+        ({"t": round(r["completed"] - start, 2), "ms": round(ms, 1)} for r, ms in points),
+        key=lambda p: p["t"],
+    )
+    elapsed = max(end - start, 1e-6)
+    return {
+        "run": run_id,
+        "accepted": len(rows),
+        "completed": len(done),
+        "failed": sum(r["state"] == "FAILED" for r in done),
+        "escalated": sum(r["state"] == "ESCALATED" for r in done),
+        "in_flight": len(rows) - len(done),
+        "retried": sum(r.get("generation", 0) > 1 for r in rows),
+        "elapsed_s": round(end - start, 2) if rows else 0.0,
+        "throughput_per_s": round(len(done) / elapsed, 2) if done else 0.0,
+        "e2e_ms": summary(e2e),
+        "stages": [{"name": name, **(summary(v) or {"n": 0})} for name, v in stages.items()],
+        "series": series[-400:],
+    }
+
+
+def plan(count: int, properties: list[str] | None = None) -> list[tuple[str, str]]:
+    """(property, question) for each inquiry of a run, cycling through the chosen properties."""
+    props = [p for p in (properties or PROPERTIES) if p in PROPERTIES] or list(PROPERTIES)
+    return [(props[i % len(props)], QUESTIONS[i % len(QUESTIONS)]) for i in range(count)]
+
+
+def email(run_id: str, n: int, prop: str, question: str) -> bytes:
+    """A synthetic inbound email for the Gmail source of a load run."""
+    msg = EmailMessage()
+    msg["From"] = f"load-{run_id}-{n}@example.test"
+    msg["To"] = "leasing@example.test"
+    msg["Subject"] = f"[load {run_id} #{n}] Question about {prop.replace('-', ' ').title()}"
+    msg["Message-ID"] = f"<load-{run_id}-{n}@leadpulse.example.test>"
+    msg[HEADER] = run_id
+    msg.set_content(question)
+    return bytes(msg)

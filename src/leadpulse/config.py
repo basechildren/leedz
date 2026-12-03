@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     manager_email: str = "manager@example.test"
     gmail_test_recipient: str = ""
     gmail_credentials_file: str = ""
+    # Gmail push: users.watch publishes to this topic, whose push subscription calls /gmail/push.
+    gmail_topic: str = "leadpulse-gmail-events"
     cache_mode: Literal["memory", "off", "redis"] = "memory"
     redis_url: str = "redis://localhost:6379/0"
     worker_threads: int = Field(default=1, ge=1, le=8)
