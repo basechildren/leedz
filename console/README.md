@@ -20,8 +20,9 @@ src/
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills
     StatusPage.tsx            banner, grouped services with history bars, incidents
-    CallStage.tsx             full-screen live call view and its minimized pill
-    Orb.tsx                   the call view's canvas orb (cursor tilt, speaker colours, level ring) and waves
+    CallStage.tsx             full-screen live call view (dark/light toggle) and its minimized pill
+    Orb.tsx                   WebGL 3D Fibonacci particle orb and Gemini gradient stage backdrop
+    orbShaders.ts             GLSL shaders, Fibonacci sphere geometry, and 3D drift math
     LoadTestPage.tsx          load-test runs; CompareRuns.tsx compares them
     SystemMap.tsx             live architecture map at the top of Load test (icons in public/icons/)
     StatusBadge.tsx           inquiry state label
@@ -58,7 +59,8 @@ console, Stripe and public status pages:
    and text meets WCAG AA contrast.
 
 The one exception to rules 1, 3 and 8 is the live call view: while a phone call runs it covers
-the screen in a dark, animated surface, and minimizes to a pill in the corner.
+the screen in an animated Gemini gradient surface (dark by default, with a light/dark toggle),
+and minimizes to a pill in the corner.
 
 The inbox panes scroll independently; Properties, Status and Load test scroll as one page.
 Brand images in `public/brand/` are cut from `documents/brand/leadpulse-logo.jpg` by

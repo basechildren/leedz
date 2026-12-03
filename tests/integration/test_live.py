@@ -314,6 +314,37 @@ def test_caller_hangup_ends_call(tmp_path, fake_live):
     assert row["outbox"] == "pending"  # back in the queue for the recap email
 
 
+def test_live_call_tracks_activity_phases(tmp_path, fake_live, monkeypatch):
+    workflow = Workflow(settings(tmp_path))
+    key = parked(workflow)
+    phases: list[str | None] = []
+    real_mutate = workflow.store.mutate
+
+    def spy_mutate(k, change):
+        updated = real_mutate(k, change)
+        if updated and updated.get("call") and "activity" in updated["call"]:
+            act = updated["call"]["activity"]
+            if not phases or phases[-1] != act:
+                phases.append(act)
+        return updated
+
+    monkeypatch.setattr(workflow.store, "mutate", spy_mutate)
+    fake_live["turns"] = [
+        [audio("Hello!"), content(turn_complete=True)],
+        [
+            content(input_transcription=ns(text="Are cats allowed?")),
+            tool("search_handbook", question="Are cats allowed?"),
+        ],
+        [audio("Yes, one cat is allowed."), content(turn_complete=True)],
+        [tool("end_call")],
+        [audio("Goodbye!"), content(turn_complete=True)],
+    ]
+    asyncio.run(live.Call(workflow.cfg, workflow, key, FakeTransport()).run())
+    assert phases == ["agent", "caller", "processing", "agent", None]
+    row = workflow.store.get(key)
+    assert row is not None and row["call"]["activity"] is None
+
+
 def test_browser_stream_route(tmp_path, fake_live):
     cfg = settings(tmp_path, role="voice")
     workflow = Workflow(cfg)

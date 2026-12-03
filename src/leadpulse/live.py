@@ -250,6 +250,7 @@ class Call:
         self.new_line = False  # set at turn boundaries, so separate utterances never run together
         self.pending_calls: list = []
         self.batches: set[asyncio.Task] = set()
+        self.activity: str | None = None
 
     # --- persistence ----------------------------------------------------------------------
 
@@ -260,6 +261,12 @@ class Call:
             return {**old, "call": change(old["call"])}
 
         return self.workflow.store.mutate(self.key, apply)
+
+    def set_activity(self, activity: str | None):
+        if activity == self.activity:
+            return
+        self.activity = activity
+        self.update_call(lambda call: {**call, "activity": activity})
 
     def add_turn(self, turn: dict):
         self.update_call(lambda call: {**call, "turns": [*call.get("turns", []), turn]})
@@ -452,6 +459,7 @@ class Call:
             log.exception("live call failed inquiry=%s", self.key)
             await self.transport.event({"type": "error", "message": type(exc).__name__})
         finally:
+            self.set_activity(None)
             self.save_transcript()
             self.flag_missed_requests()
             duration = str(int(time.time() - started))
@@ -525,6 +533,8 @@ class Call:
                     await self.wrap_up(types, now=True)
                 if message.tool_call and message.tool_call.function_calls:
                     self.new_line = True
+                    if any(c.name != "end_call" for c in message.tool_call.function_calls):
+                        self.set_activity("processing")
                     if not self.pending_calls:
                         batch = asyncio.create_task(self.answer_tools(session, record, types))
                         self.batches.add(batch)
@@ -534,13 +544,16 @@ class Call:
                 if content is None:
                     continue
                 if content.interrupted:
+                    self.set_activity("caller")
                     await self.transport.interrupt()
                 if content.input_transcription and content.input_transcription.text:
+                    self.set_activity("caller")
                     self.heard("caller", content.input_transcription.text)
                     await self.transport.event(
                         {"type": "caller", "text": content.input_transcription.text}
                     )
                 if content.output_transcription and content.output_transcription.text:
+                    self.set_activity("agent")
                     self.heard("agent", content.output_transcription.text)
                     await self.transport.event(
                         {"type": "agent", "text": content.output_transcription.text}
@@ -548,6 +561,7 @@ class Call:
                 if content.model_turn:
                     for part in content.model_turn.parts or []:
                         if part.inline_data and part.inline_data.data:
+                            self.set_activity("agent")
                             self.spoke_after_end = self.ending
                             await self.transport.play(part.inline_data.data)
                 if content.turn_complete:

@@ -88,7 +88,7 @@ function App() {
       setLoading(false);
     }
   }, [hideLoad, track]);
-  usePoll(refresh, 2000);
+  usePoll(refresh, call && !call.ended ? 400 : 2000);
 
   async function syncInbox() {
     setSyncing(true);

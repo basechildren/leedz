@@ -1,9 +1,18 @@
 import { useEffect, useState } from "react";
 import { sender } from "../format";
 import type { Inquiry } from "../types";
-import { Orb, type Speaker, Waves } from "./Orb";
+import { Orb, type OrbState, type OrbTheme } from "./Orb";
 
 const LIVE = (inquiry: Inquiry) => !!inquiry.call?.answered || inquiry.call?.status === "IN_PROGRESS";
+const THEME_KEY = "leadpulse-call-theme";
+
+function readCallTheme(): OrbTheme {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
 
 function useElapsed(started: number | undefined) {
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -28,29 +37,74 @@ export function CallStage({
   properties: Record<string, string>;
   onMinimize: () => void;
 }) {
+  const [theme, setTheme] = useState<OrbTheme>(readCallTheme);
   const live = LIVE(inquiry) && !ended;
   const elapsed = useElapsed(inquiry.call?.started);
+  const activity = inquiry.call?.activity;
   const last = inquiry.call?.transcript?.at(-1);
-  // The latest transcript line says who spoke last; without one the orb shows both voices.
-  const speaker: Speaker = live && last ? (last.who === "caller" ? "caller" : "agent") : null;
+
+  // Live activity drives real-time state (speaking, caller listening, or tool lookup);
+  // without it, fall back to the latest completed transcript turn.
+  const orbState: OrbState = ended
+    ? "ended"
+    : !live
+      ? "ring"
+      : activity === "processing"
+        ? "processing"
+        : activity === "caller" || activity === "agent"
+          ? activity
+          : last?.who === "caller"
+            ? "caller"
+            : "agent";
+
   const status = ended
     ? "Call ended"
-    : live
-      ? speaker === "caller"
-        ? "Caller speaking"
-        : speaker === "agent"
-          ? "Agent speaking"
-          : "Live"
-      : inquiry.call?.status === "DIALING"
+    : !live
+      ? inquiry.call?.status === "DIALING"
         ? "Ringing"
-        : "Placing call";
+        : "Placing call"
+      : orbState === "processing"
+        ? "Checking details"
+        : orbState === "caller"
+          ? "Caller speaking"
+          : last || activity === "agent"
+            ? "Agent speaking"
+            : "Live";
+
+  const toggleTheme = () => {
+    const next: OrbTheme = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try {
+      window.localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  };
+
+  const stageClass = [
+    "call-stage",
+    theme === "light" ? "light" : "",
+    ended ? "ended" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className={ended ? "call-stage ended" : "call-stage"} role="dialog" aria-modal="true" aria-label="Phone call">
-      <button className="call-minimize" onClick={onMinimize}>
-        Minimize
-      </button>
-      <Waves live={live} />
-      <Orb live={live} speaker={speaker} />
+    <div className={stageClass} role="dialog" aria-modal="true" aria-label="Phone call">
+      <Orb state={orbState} theme={theme} />
+      <div className="call-actions">
+        <button
+          type="button"
+          className="call-action"
+          onClick={toggleTheme}
+          aria-label={theme === "dark" ? "Switch call view to light mode" : "Switch call view to dark mode"}
+        >
+          {theme === "dark" ? "Light mode" : "Dark mode"}
+        </button>
+        <button type="button" className="call-action" onClick={onMinimize}>
+          Minimize
+        </button>
+      </div>
       <div className="call-text">
         <p className="call-status" aria-live="polite">
           <span className={live ? "call-dot live" : "call-dot"} aria-hidden="true" />

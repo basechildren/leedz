@@ -1486,8 +1486,8 @@ dialog.confirm h2 {
   font-size: 13px;
 }
 
-/* Live phone call: the one dark, animated surface in the console. It covers the screen while a
-   call runs, so it can break the white, no-shadow rules on purpose. */
+/* Live phone call: covers the screen while a call runs, supporting both dark (default)
+   and light Gemini gradient surfaces. */
 .call-stage {
   position: fixed;
   inset: 0;
@@ -1496,13 +1496,15 @@ dialog.confirm h2 {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 40px;
+  gap: 24px;
   padding: 32px;
-  background:
-    radial-gradient(60% 50% at 50% 40%, rgb(66 133 244 / 14%), transparent 70%),
-    #05070f;
+  background: #030406;
   color: #e8eaf2;
   animation: call-in 400ms ease-out;
+}
+.call-stage.light {
+  background: #fcfdff;
+  color: #1f2328;
 }
 .call-stage.ended {
   animation: call-out 600ms ease-in 1.9s forwards;
@@ -1518,10 +1520,16 @@ dialog.confirm h2 {
     opacity: 0;
   }
 }
-.call-minimize {
+.call-actions {
   position: absolute;
   top: 20px;
   right: 24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.call-action {
   height: 32px;
   padding: 0 14px;
   border: 1px solid rgb(255 255 255 / 18%);
@@ -1529,60 +1537,39 @@ dialog.confirm h2 {
   background: rgb(255 255 255 / 6%);
   color: inherit;
   cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
-.call-minimize:hover {
+.call-action:hover {
   background: rgb(255 255 255 / 12%);
 }
-.orb {
-  position: relative;
-  --level: 0.3;
+.call-stage.light .call-action {
+  border-color: rgb(15 23 42 / 14%);
+  background: rgb(255 255 255 / 72%);
 }
-.orb {
-  margin: -110px 0 -130px; /* the canvas leaves room around the sphere for particles */
+.call-stage.light .call-action:hover {
+  background: rgb(15 23 42 / 6%);
 }
-.orb-tilt {
-  position: relative;
+.orb-stage-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  transform-style: preserve-3d;
-  will-change: transform;
-}
-.orb canvas {
-  position: relative;
   display: block;
   cursor: pointer;
 }
-.orb-halo {
-  position: absolute;
-  border-radius: 50%;
-  background: conic-gradient(from 0deg, #4285f4, #9b72cb, #d9658c, #24c1e0, #4285f4);
-  filter: blur(48px);
-  opacity: calc(0.35 + var(--level) * 0.5);
-  transform: scale(calc(0.85 + var(--level) * 0.25));
-  animation: halo-spin 12s linear infinite;
-}
-@keyframes halo-spin {
-  to {
-    rotate: 360deg;
-  }
-}
-.call-stage.ended .orb {
-  transition: transform 800ms ease, filter 800ms ease;
-  transform: scale(0.8);
-  filter: grayscale(0.7);
-}
-.call-waves {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 32vh;
-  filter: blur(22px);
-  pointer-events: none;
+.orb-slot {
+  position: relative;
+  z-index: 1;
+  width: min(296px, 40vh);
+  height: min(296px, 40vh);
+  flex-shrink: 0;
+  cursor: pointer;
 }
 .call-text {
   position: relative;
+  z-index: 1;
   display: grid;
   justify-items: center;
   gap: 6px;
@@ -1602,16 +1589,26 @@ dialog.confirm h2 {
   letter-spacing: 0.02em;
   color: #aab1c5;
 }
+.call-stage.light .call-status {
+  color: #4b5563;
+}
 .call-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: #aab1c5;
 }
+.call-stage.light .call-dot {
+  background: #64748b;
+}
 .call-dot.live {
   background: #3ddc84;
   box-shadow: 0 0 0 0 rgb(61 220 132 / 60%);
   animation: live-ping 1.6s ease-out infinite;
+}
+.call-stage.light .call-dot.live {
+  background: var(--ok);
+  box-shadow: 0 0 0 0 rgb(26 127 55 / 45%);
 }
 @keyframes live-ping {
   to {
@@ -1621,6 +1618,9 @@ dialog.confirm h2 {
 .call-sub {
   color: #aab1c5;
 }
+.call-stage.light .call-sub {
+  color: #4b5563;
+}
 .call-line {
   margin-top: 16px;
   color: #d4d8e4;
@@ -1629,6 +1629,12 @@ dialog.confirm h2 {
 .call-line span {
   color: #8b93aa;
   margin-right: 4px;
+}
+.call-stage.light .call-line {
+  color: #1f2328;
+}
+.call-stage.light .call-line span {
+  color: #5b636d;
 }
 .call-pill {
   position: fixed;
@@ -1651,17 +1657,22 @@ dialog.confirm h2 {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: conic-gradient(from 0deg, #4285f4, #9b72cb, #d9658c, #24c1e0, #4285f4);
-  filter: saturate(1.2);
+  background: conic-gradient(from 0deg, #4285f4, #7b61ff, #9b72cb, #4285f4);
+  filter: saturate(1.15);
   animation: halo-spin 3s linear infinite;
 }
+@keyframes halo-spin {
+  to {
+    rotate: 360deg;
+  }
+}
 @media (max-width: 760px) {
-  .orb {
-    transform: scale(0.75);
+  .orb-slot {
+    width: min(220px, 34vh);
+    height: min(220px, 34vh);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .orb-halo,
   .call-pill-orb,
   .call-dot.live,
   .call-stage {

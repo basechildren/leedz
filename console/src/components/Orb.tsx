@@ -1,280 +1,524 @@
 import { useEffect, useRef } from "react";
+import {
+  PARTICLE_COUNT,
+  PARTICLE_FRAGMENT_SHADER,
+  PARTICLE_VERTEX_SHADER,
+  STAGE_FRAGMENT_SHADER,
+  STAGE_VERTEX_SHADER,
+  advanceRotation,
+  buildFibonacciSphere,
+  clamp,
+  createShaderProgram,
+  lerp,
+  randomUnitVec3,
+  ringDoublePulse,
+  speechEnvelope,
+  type Mat3,
+  type OrbState,
+  type OrbTheme,
+  type Vec3,
+} from "./orbShaders";
 
+export type { OrbState, OrbTheme } from "./orbShaders";
 export type Speaker = "agent" | "caller" | null;
-type RGB = readonly [number, number, number];
 
-// Original palette in the blue, violet, teal and rose family. Each blob has a depth: deeper
-// blobs move less with the cursor, which is what reads as volume inside the sphere.
-const BLOBS: { color: RGB; speed: number; orbit: number; size: number; phase: number; depth: number; voice: Speaker }[] = [
-  { color: [66, 133, 244], speed: 0.31, orbit: 0.34, size: 0.62, phase: 0, depth: 0.9, voice: "agent" },
-  { color: [155, 114, 203], speed: 0.23, orbit: 0.4, size: 0.55, phase: 2.1, depth: 0.5, voice: "agent" },
-  { color: [36, 193, 224], speed: 0.37, orbit: 0.3, size: 0.5, phase: 4.2, depth: 1.2, voice: "caller" },
-  { color: [217, 101, 140], speed: 0.19, orbit: 0.38, size: 0.42, phase: 1.3, depth: 0.7, voice: "caller" },
-  { color: [120, 170, 255], speed: 0.43, orbit: 0.2, size: 0.3, phase: 3.1, depth: 1.6, voice: null },
-];
-const PARTICLES = Array.from({ length: 70 }, (_, i) => ({
-  angle: (i / 70) * Math.PI * 2 + Math.sin(i * 12.9898) * 3,
-  radius: 1.15 + ((i * 37) % 23) / 60,
-  tilt: (((i * 53) % 17) / 17 - 0.5) * 1.8,
-  speed: 0.15 + ((i * 29) % 11) / 40,
-  size: 0.6 + ((i * 17) % 7) / 5,
-}));
-const BARS = 120;
+type SimState = {
+  darkBlend: number;
+  wRing: number;
+  wAgent: number;
+  wCaller: number;
+  wProcess: number;
+  wEnded: number;
+  level: number;
+  ringBeat: number;
+  outPhase: number;
+  inPhase: number;
+  scanPhase: number;
+  rotMat: Mat3;
+  omega: Vec3;
+  targetOmega: Vec3;
+  nextWanderAt: number;
+  pointer: { x: number; y: number; tx: number; ty: number };
+};
 
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
-
-/** How loud the call is right now, 0 to 1. The console receives no audio, so this is a
- * speech-like stand-in: syllables at about 4 per second inside phrases with pauses. While the
- * phone rings it is a slow breath. Time is absolute, so the orb and the waves agree. */
-function loudness(t: number, live: boolean) {
-  if (!live) return 0.12 + 0.08 * Math.sin(t * 1.6);
-  const phrase = clamp(Math.sin(t * 0.9) + 0.35 * Math.sin(t * 0.37 + 2) + 0.3);
-  const syllable = 0.5 + 0.5 * Math.sin(t * 11 + 2 * Math.sin(t * 3));
-  return 0.18 + 0.82 * phrase * (0.55 + 0.45 * syllable);
+function createSimState(initialTheme: OrbTheme, initialState: OrbState): SimState {
+  return {
+    darkBlend: initialTheme === "dark" ? 1 : 0,
+    wRing: initialState === "ring" ? 1 : 0,
+    wAgent: initialState === "agent" ? 1 : 0,
+    wCaller: initialState === "caller" ? 1 : 0,
+    wProcess: initialState === "processing" ? 1 : 0,
+    wEnded: initialState === "ended" ? 1 : 0,
+    level: 0.3,
+    ringBeat: 0,
+    outPhase: 0,
+    inPhase: 0,
+    scanPhase: 0,
+    rotMat: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+    omega: { x: 0.11, y: 0.22, z: -0.07 },
+    targetOmega: { x: 0.11, y: 0.22, z: -0.07 },
+    nextWanderAt: 0,
+    pointer: { x: 0.08, y: -0.05, tx: 0.08, ty: -0.05 },
+  };
 }
-/** The orb: a sphere of drifting light with orbiting particles and a ring of level bars. It
- * leans toward the cursor, swells with the voice, takes the speaker's colours, and ripples
- * when clicked or while the phone rings. */
-export function Orb({ live, speaker, size = 320 }: { live: boolean; speaker: Speaker; size?: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const tilt = useRef<HTMLDivElement>(null);
-  const props = useRef({ live, speaker });
-  const ripples = useRef<{ start: number; strength: number }[]>([]);
-  useEffect(() => {
-    props.current = { live, speaker };
-  }, [live, speaker]);
+
+function stepSimState(
+  sim: SimState,
+  state: OrbState,
+  theme: OrbTheme,
+  pulse: number,
+  t: number,
+  dt: number,
+  still: boolean,
+) {
+  const sRate = still ? 1 : 1 - Math.exp(-dt * 4.5);
+  sim.wRing = lerp(sim.wRing, state === "ring" ? 1 : 0, sRate);
+  sim.wAgent = lerp(sim.wAgent, state === "agent" ? 1 : 0, sRate);
+  sim.wCaller = lerp(sim.wCaller, state === "caller" ? 1 : 0, sRate);
+  sim.wProcess = lerp(sim.wProcess, state === "processing" ? 1 : 0, sRate);
+  sim.wEnded = lerp(sim.wEnded, state === "ended" ? 1 : 0, sRate);
+
+  const sum = sim.wRing + sim.wAgent + sim.wCaller + sim.wProcess + sim.wEnded || 1;
+  const nRing = sim.wRing / sum;
+  const nAgent = sim.wAgent / sum;
+  const nCaller = sim.wCaller / sum;
+  const nProcess = sim.wProcess / sum;
+  const nEnded = sim.wEnded / sum;
+
+  sim.darkBlend = lerp(sim.darkBlend, theme === "dark" ? 1 : 0, still ? 1 : 1 - Math.exp(-dt * 7));
+  sim.level = still
+    ? 0.25
+    : lerp(sim.level, speechEnvelope(t, state), 1 - Math.exp(-dt * 9));
+  sim.ringBeat = still ? 0 : ringDoublePulse(t);
+  sim.pointer.x += (sim.pointer.tx - sim.pointer.x) * (still ? 1 : 0.08);
+  sim.pointer.y += (sim.pointer.ty - sim.pointer.y) * (still ? 1 : 0.08);
+
+  if (!still) {
+    sim.outPhase += dt * (2.6 + 3.8 * sim.level * nAgent);
+    sim.inPhase += dt * (2.4 + 3.4 * sim.level * nCaller);
+    sim.scanPhase += dt * (1.7 + 1.5 * nProcess);
+
+    if (t >= sim.nextWanderAt) {
+      const ax = randomUnitVec3();
+      const speed = 0.14 + Math.random() * 0.3;
+      sim.targetOmega = { x: ax.x * speed, y: ax.y * speed, z: ax.z * speed };
+      sim.nextWanderAt = t + 1.8 + Math.random() * 2.4;
+    }
+    const damp = 1 - Math.exp(-dt * 1.3);
+    sim.omega.x = lerp(sim.omega.x, sim.targetOmega.x, damp);
+    sim.omega.y = lerp(sim.omega.y, sim.targetOmega.y, damp);
+    sim.omega.z = lerp(sim.omega.z, sim.targetOmega.z, damp);
+
+    const spin =
+      nRing * 0.38 +
+      nAgent * (0.65 + 0.75 * sim.level) +
+      nCaller * (0.55 + 0.55 * sim.level) +
+      nProcess * 1.32 +
+      nEnded * 0.12;
+    sim.rotMat = advanceRotation(
+      sim.rotMat,
+      sim.omega.x * spin,
+      sim.omega.y * spin,
+      sim.omega.z * spin,
+      dt,
+    );
+  }
+
+  return { nRing, nAgent, nCaller, nProcess, nEnded, pulse };
+}
+
+type OrbMetrics = {
+  wCss: number;
+  hCss: number;
+  cxCss: number;
+  cyCss: number;
+  rCss: number;
+};
+
+function measureOrbMetrics(canvas: HTMLCanvasElement, slot: HTMLElement): OrbMetrics {
+  const rect = canvas.getBoundingClientRect();
+  const sRect = slot.getBoundingClientRect();
+  const wCss = Math.max(1, rect.width);
+  const hCss = Math.max(1, rect.height);
+  const cxCss = sRect.width > 0 ? sRect.left - rect.left + sRect.width / 2 : wCss / 2;
+  const cyCss = sRect.height > 0 ? sRect.top - rect.top + sRect.height / 2 : hCss * 0.42;
+  const rCss =
+    sRect.width > 0 && sRect.height > 0
+      ? Math.min(sRect.width, sRect.height) * 0.44
+      : Math.min(wCss, hCss) * 0.22;
+  return { wCss, hCss, cxCss, cyCss, rCss };
+}
+
+/** Canvas2D fallback when WebGL is unavailable: draws a uniform 950-dot Fibonacci sphere. */
+function drawFallback2D(
+  ctx: CanvasRenderingContext2D,
+  pts: { dirs: Float32Array; biases: Float32Array },
+  count: number,
+  sim: SimState,
+  weights: ReturnType<typeof stepSimState>,
+  m: OrbMetrics,
+  t: number,
+  dpr: number,
+) {
+  const { wCss, hCss, cxCss, cyCss, rCss } = m;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const isDark = sim.darkBlend > 0.5;
+  const bg = ctx.createLinearGradient(0, 0, wCss, hCss);
+  if (isDark) {
+    bg.addColorStop(0, "#040509");
+    bg.addColorStop(0.5, "#08122b");
+    bg.addColorStop(1, "#120a26");
+  } else {
+    bg.addColorStop(0, "#fcfdff");
+    bg.addColorStop(0.5, "#dceaff");
+    bg.addColorStop(1, "#e6dcff");
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, wCss, hCss);
+
+  const projected: { sx: number; sy: number; z: number; grad: number; glow: number; bias: number }[] = [];
+  const scaleMod =
+    1 +
+    weights.nRing * sim.ringBeat * 0.04 +
+    weights.nAgent * sim.level * 0.044 -
+    weights.nCaller * sim.level * 0.025 -
+    weights.nProcess * 0.052 -
+    weights.nEnded * 0.08 +
+    weights.pulse * 0.032;
+
+  for (let i = 0; i < count; i++) {
+    const bx = pts.dirs[i * 3];
+    const by = pts.dirs[i * 3 + 1];
+    const bz = pts.dirs[i * 3 + 2];
+    const rx = sim.rotMat[0][0] * bx + sim.rotMat[0][1] * by + sim.rotMat[0][2] * bz;
+    const ry = sim.rotMat[1][0] * bx + sim.rotMat[1][1] * by + sim.rotMat[1][2] * bz;
+    const rz = sim.rotMat[2][0] * bx + sim.rotMat[2][1] * by + sim.rotMat[2][2] * bz;
+    const persp = 3.2 / (3.2 - rz);
+    const grad = clamp(
+      0.5 + 0.25 * Math.sin(rx * 2.2 + ry * 1.8 + t * 0.42) + 0.2 * Math.cos(ry * 2.4 - rz * 2.1),
+    );
+    projected.push({
+      sx: cxCss + rx * rCss * scaleMod * persp,
+      sy: cyCss - ry * rCss * scaleMod * persp,
+      z: rz,
+      grad,
+      glow: weights.nProcess > 0.5 ? Math.exp(-Math.pow(ry - Math.sin(sim.scanPhase) * 0.8, 2) * 10) : 0,
+      bias: pts.biases[i],
+    });
+  }
+  projected.sort((a, b) => a.z - b.z);
+
+  for (const pt of projected) {
+    const depth = clamp((pt.z + 1.1) / 2.2);
+    const alpha = (0.25 + 0.75 * Math.pow(depth, 1.15)) * (1 - 0.55 * weights.nEnded);
+    const r = Math.round(lerp(isDark ? 76 : 36, isDark ? 168 : 138, pt.grad));
+    const g = Math.round(lerp(isDark ? 148 : 106, isDark ? 124 : 88, pt.grad));
+    const b = Math.round(lerp(isDark ? 250 : 230, isDark ? 245 : 226, pt.grad));
+    ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(pt.sx, pt.sy, (0.9 + 1.1 * depth + 0.6 * pt.glow) * (0.85 + 0.3 * pt.bias), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/**
+ * Full-stage Gemini 3D voice orb: renders a dynamic White/Black + Blue/Purple gradient backdrop
+ * and a 7,000-dot uniform Fibonacci sphere centered on `.orb-slot` with distinct choreography
+ * for ringing, agent talking, caller talking, processing, and call ended.
+ */
+export function Orb({
+  state,
+  theme = "dark",
+}: {
+  state: OrbState;
+  theme?: OrbTheme;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const propsRef = useRef({ state, theme });
+  const pulseRef = useRef(0);
+  const redrawRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    const el = canvas.current;
-    const ctx = el?.getContext("2d");
-    if (!el || !ctx) return;
-    const S = size * 1.9; // room for the particles and bars around the sphere
-    const ratio = window.devicePixelRatio || 1;
-    el.width = S * ratio;
-    el.height = S * ratio;
-    ctx.scale(ratio, ratio);
-    const c = S / 2;
-    const r = size / 2;
-    const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
-    const weights = new Map<Speaker, number>([
-      ["agent", 1],
-      ["caller", 1],
-      [null, 1],
-    ]);
-    let level = 0.2;
+    propsRef.current = { state, theme };
+    redrawRef.current();
+  }, [state, theme]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const slot = slotRef.current;
+    if (!canvas || !slot) return;
+
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let still = motionQuery.matches;
+
+    const sim = createSimState(propsRef.current.theme, propsRef.current.state);
+
+    const onPointerMove = (e: PointerEvent) => {
+      const sRect = slot.getBoundingClientRect();
+      const cx = sRect.left + sRect.width / 2;
+      const cy = sRect.top + sRect.height / 2;
+      sim.pointer.tx = clamp((e.clientX - cx) / (window.innerWidth / 2), -1, 1);
+      sim.pointer.ty = clamp((cy - e.clientY) / (window.innerHeight / 2), -1, 1);
+    };
+    window.addEventListener("pointermove", onPointerMove);
+
     let frame = 0;
-    let nextRing = 0; // while ringing: two quick ripples, then a pause, like a ring tone
-    let second = false;
+    let lastMs = performance.now();
+    let lost = false;
 
-    const move = (e: PointerEvent) => {
-      const box = el.getBoundingClientRect();
-      pointer.tx = clamp((e.clientX - (box.left + box.width / 2)) / (window.innerWidth / 2), -1, 1);
-      pointer.ty = clamp((e.clientY - (box.top + box.height / 2)) / (window.innerHeight / 2), -1, 1);
-    };
-    window.addEventListener("pointermove", move);
+    const gl = canvas.getContext("webgl", { alpha: false, antialias: true });
+    const stageProg = gl ? createShaderProgram(gl, STAGE_VERTEX_SHADER, STAGE_FRAGMENT_SHADER) : null;
+    const ptProg = gl ? createShaderProgram(gl, PARTICLE_VERTEX_SHADER, PARTICLE_FRAGMENT_SHADER) : null;
 
-    const draw = (now: number) => {
-      const still = reducedMotion();
-      const t = still ? 0 : now / 1000;
-      const { live: isLive, speaker: who } = props.current;
-      level += (loudness(t, isLive) - level) * 0.12;
-      pointer.x += (pointer.tx - pointer.x) * 0.06;
-      pointer.y += (pointer.ty - pointer.y) * 0.06;
-      for (const key of weights.keys()) {
-        const target = !who || key === who || key === null ? 1 : 0.35;
-        weights.set(key, weights.get(key)! + (target - weights.get(key)!) * 0.05);
-      }
-      if (!isLive && !still && now >= nextRing) {
-        ripples.current.push({ start: now, strength: 0.7 });
-        nextRing = now + (second ? 2600 : 450);
-        second = !second;
-      }
-      if (tilt.current) {
-        tilt.current.style.transform = `perspective(900px) rotateX(${(-pointer.y * 10).toFixed(2)}deg) rotateY(${(pointer.x * 10).toFixed(2)}deg)`;
-        tilt.current.style.setProperty("--level", level.toFixed(3));
-      }
+    if (gl && stageProg && ptProg) {
+      const quadBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-      ctx.clearRect(0, 0, S, S);
-      const radius = r * (0.93 + 0.07 * level);
+      const { dirs, biases } = buildFibonacciSphere(PARTICLE_COUNT);
+      const dirBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, dirBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, dirs, gl.STATIC_DRAW);
 
-      // Particles on tilted orbits; those behind the sphere first.
-      const particles = PARTICLES.map((p) => {
-        const a = p.angle + t * p.speed * (0.6 + level);
-        const x = Math.cos(a) * r * p.radius;
-        const z = Math.sin(a) * r * p.radius;
-        const y = z * (p.tilt + pointer.y * 0.4) + x * pointer.x * 0.15;
-        return { x: c + x, y: c + y * 0.6, z, size: p.size };
-      });
-      const dot = (p: (typeof particles)[number]) => {
-        const depth = (p.z / (r * 1.6) + 1) / 2; // 0 behind, 1 in front
-        ctx.globalAlpha = 0.15 + 0.6 * depth * (0.5 + level);
-        ctx.fillStyle = "#cfe0ff";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (0.6 + depth), 0, Math.PI * 2);
-        ctx.fill();
+      const biasBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, biasBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, biases, gl.STATIC_DRAW);
+
+      const uStage = {
+        uRes: gl.getUniformLocation(stageProg, "uRes"),
+        uTime: gl.getUniformLocation(stageProg, "uTime"),
+        uEnergy: gl.getUniformLocation(stageProg, "uEnergy"),
+        uRing: gl.getUniformLocation(stageProg, "uRing"),
+        uAgent: gl.getUniformLocation(stageProg, "uAgent"),
+        uCaller: gl.getUniformLocation(stageProg, "uCaller"),
+        uProcess: gl.getUniformLocation(stageProg, "uProcess"),
+        uEnded: gl.getUniformLocation(stageProg, "uEnded"),
+        uRingBeat: gl.getUniformLocation(stageProg, "uRingBeat"),
+        uDark: gl.getUniformLocation(stageProg, "uDark"),
+        uPulse: gl.getUniformLocation(stageProg, "uPulse"),
       };
-      particles.filter((p) => p.z < 0).forEach(dot);
-      ctx.globalAlpha = 1;
 
-      // Level bars around the sphere, coloured by angle.
-      if (isLive) {
-        ctx.lineCap = "round";
-        for (let i = 0; i < BARS; i++) {
-          const a = (i / BARS) * Math.PI * 2;
-          const n = 0.5 + 0.5 * Math.sin(i * 0.9 + t * 7) * Math.sin(i * 0.23 - t * 3);
-          const len = r * 0.2 * level * n;
-          if (len < 1) continue;
-          const inner = radius + 10;
-          ctx.strokeStyle = `hsla(${200 + 130 * (0.5 + 0.5 * Math.sin(a + t * 0.5))}, 85%, 70%, ${0.25 + 0.5 * level})`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(c + Math.cos(a) * inner, c + Math.sin(a) * inner);
-          ctx.lineTo(c + Math.cos(a) * (inner + len), c + Math.sin(a) * (inner + len));
-          ctx.stroke();
+      const uPt = {
+        uOrbCenter: gl.getUniformLocation(ptProg, "uOrbCenter"),
+        uOrbScale: gl.getUniformLocation(ptProg, "uOrbScale"),
+        uTime: gl.getUniformLocation(ptProg, "uTime"),
+        uEnergy: gl.getUniformLocation(ptProg, "uEnergy"),
+        uRing: gl.getUniformLocation(ptProg, "uRing"),
+        uAgent: gl.getUniformLocation(ptProg, "uAgent"),
+        uCaller: gl.getUniformLocation(ptProg, "uCaller"),
+        uProcess: gl.getUniformLocation(ptProg, "uProcess"),
+        uEnded: gl.getUniformLocation(ptProg, "uEnded"),
+        uRingBeat: gl.getUniformLocation(ptProg, "uRingBeat"),
+        uPulse: gl.getUniformLocation(ptProg, "uPulse"),
+        uDark: gl.getUniformLocation(ptProg, "uDark"),
+        uPointer: gl.getUniformLocation(ptProg, "uPointer"),
+        uRotMat: gl.getUniformLocation(ptProg, "uRotMat"),
+        uOutPhase: gl.getUniformLocation(ptProg, "uOutPhase"),
+        uInPhase: gl.getUniformLocation(ptProg, "uInPhase"),
+        uScanPhase: gl.getUniformLocation(ptProg, "uScanPhase"),
+        uDpr: gl.getUniformLocation(ptProg, "uDpr"),
+        uZMin: gl.getUniformLocation(ptProg, "uZMin"),
+        uZMax: gl.getUniformLocation(ptProg, "uZMax"),
+      };
+
+      const aPosLoc = gl.getAttribLocation(stageProg, "aPos");
+      const aDirLoc = gl.getAttribLocation(ptProg, "aDir");
+      const aBiasLoc = gl.getAttribLocation(ptProg, "aSizeBias");
+
+      const drawBand = (zMin: number, zMax: number) => {
+        gl.uniform1f(uPt.uZMin, zMin);
+        gl.uniform1f(uPt.uZMax, zMax);
+        gl.drawArrays(gl.POINTS, 0, PARTICLE_COUNT);
+      };
+
+      const renderGL = (nowMs: number) => {
+        if (lost) return;
+        const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+        lastMs = nowMs;
+        const t = still ? 0 : nowMs / 1000;
+        pulseRef.current *= Math.pow(0.06, dt);
+
+        const { state: st, theme: th } = propsRef.current;
+        const w = stepSimState(sim, st, th, still ? 0 : pulseRef.current, t, dt, still);
+
+        const m = measureOrbMetrics(canvas, slot);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const pw = Math.max(1, Math.round(m.wCss * dpr));
+        const ph = Math.max(1, Math.round(m.hCss * dpr));
+        if (canvas.width !== pw || canvas.height !== ph) {
+          canvas.width = pw;
+          canvas.height = ph;
         }
-      }
 
-      // The sphere.
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(c, c, radius, 0, Math.PI * 2);
-      ctx.clip();
-      const base = ctx.createRadialGradient(c - pointer.x * r * 0.3, c - pointer.y * r * 0.3, 0, c, c, radius);
-      base.addColorStop(0, "#1d2448");
-      base.addColorStop(1, "#060915");
-      ctx.fillStyle = base;
-      ctx.fillRect(0, 0, S, S);
-      ctx.globalCompositeOperation = "screen";
-      for (const b of BLOBS) {
-        const a = t * b.speed * (1 + level * 1.5) + b.phase;
-        const x = c + Math.cos(a) * r * b.orbit + pointer.x * r * 0.18 * b.depth;
-        const y = c + Math.sin(a * 1.3) * r * b.orbit + pointer.y * r * 0.18 * b.depth;
-        const size = r * b.size * (0.8 + 0.55 * level);
-        const w = weights.get(b.voice)!;
-        const g = ctx.createRadialGradient(x, y, 0, x, y, size);
-        const [cr, cg, cb] = b.color;
-        g.addColorStop(0, `rgba(${cr},${cg},${cb},${0.95 * w})`);
-        g.addColorStop(0.5, `rgba(${cr},${cg},${cb},${0.35 * w})`);
-        g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, S, S);
-      }
-      // Light comes from the cursor's side: a highlight there, a darker rim opposite.
-      ctx.globalCompositeOperation = "source-over";
-      const hx = c - r * 0.35 + pointer.x * r * 0.35;
-      const hy = c - r * 0.45 + pointer.y * r * 0.3;
-      const light = ctx.createRadialGradient(hx, hy, 0, hx, hy, r * 0.9);
-      light.addColorStop(0, "rgba(255,255,255,0.38)");
-      light.addColorStop(1, "rgba(255,255,255,0)");
-      ctx.fillStyle = light;
-      ctx.fillRect(0, 0, S, S);
-      const rim = ctx.createRadialGradient(c - pointer.x * r * 0.2, c - pointer.y * r * 0.2, r * 0.55, c, c, radius);
-      rim.addColorStop(0, "rgba(4,6,16,0)");
-      rim.addColorStop(1, "rgba(4,6,16,0.78)");
-      ctx.fillStyle = rim;
-      ctx.fillRect(0, 0, S, S);
-      ctx.restore();
-      // A thin glassy edge.
-      ctx.strokeStyle = `rgba(200,220,255,${0.12 + 0.18 * level})`;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(c, c, radius - 0.5, 0, Math.PI * 2);
-      ctx.stroke();
+        const centerNdcX = (m.cxCss / m.wCss) * 2 - 1;
+        const centerNdcY = 1 - (m.cyCss / m.hCss) * 2;
+        const scaleX = (m.rCss * 2) / m.wCss;
+        const scaleY = (m.rCss * 2) / m.hCss;
 
-      // Ripples from clicks and rings.
-      ripples.current = ripples.current.filter((rp) => now - rp.start < 1600);
-      for (const rp of ripples.current) {
-        const k = (now - rp.start) / 1600;
-        ctx.strokeStyle = `rgba(170,200,255,${(1 - k) * 0.5 * rp.strength})`;
-        ctx.lineWidth = 2 * (1 - k) + 0.5;
-        ctx.beginPath();
-        ctx.arc(c, c, radius + k * r * 0.8, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+        gl.viewport(0, 0, pw, ph);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-      particles.filter((p) => p.z >= 0).forEach(dot);
-      ctx.globalAlpha = 1;
-      if (!still) frame = requestAnimationFrame(draw);
+        // Pass 0: Full-bleed Gemini gradient backdrop
+        gl.useProgram(stageProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.enableVertexAttribArray(aPosLoc);
+        gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
+        gl.uniform2f(uStage.uRes, pw, ph);
+        gl.uniform1f(uStage.uTime, t);
+        gl.uniform1f(uStage.uEnergy, sim.level);
+        gl.uniform1f(uStage.uRing, w.nRing);
+        gl.uniform1f(uStage.uAgent, w.nAgent);
+        gl.uniform1f(uStage.uCaller, w.nCaller);
+        gl.uniform1f(uStage.uProcess, w.nProcess);
+        gl.uniform1f(uStage.uEnded, w.nEnded);
+        gl.uniform1f(uStage.uRingBeat, sim.ringBeat);
+        gl.uniform1f(uStage.uDark, sim.darkBlend);
+        gl.uniform1f(uStage.uPulse, w.pulse);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.disableVertexAttribArray(aPosLoc);
+
+        // Pass 1: 7,000 uniform Fibonacci sphere dots in 4 depth bands
+        const mat3Col = new Float32Array([
+          sim.rotMat[0][0], sim.rotMat[1][0], sim.rotMat[2][0],
+          sim.rotMat[0][1], sim.rotMat[1][1], sim.rotMat[2][1],
+          sim.rotMat[0][2], sim.rotMat[1][2], sim.rotMat[2][2],
+        ]);
+        gl.useProgram(ptProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, dirBuf);
+        gl.enableVertexAttribArray(aDirLoc);
+        gl.vertexAttribPointer(aDirLoc, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, biasBuf);
+        gl.enableVertexAttribArray(aBiasLoc);
+        gl.vertexAttribPointer(aBiasLoc, 1, gl.FLOAT, false, 0, 0);
+
+        gl.uniform2f(uPt.uOrbCenter, centerNdcX, centerNdcY);
+        gl.uniform2f(uPt.uOrbScale, scaleX, scaleY);
+        gl.uniform1f(uPt.uTime, t);
+        gl.uniform1f(uPt.uEnergy, sim.level);
+        gl.uniform1f(uPt.uRing, w.nRing);
+        gl.uniform1f(uPt.uAgent, w.nAgent);
+        gl.uniform1f(uPt.uCaller, w.nCaller);
+        gl.uniform1f(uPt.uProcess, w.nProcess);
+        gl.uniform1f(uPt.uEnded, w.nEnded);
+        gl.uniform1f(uPt.uRingBeat, sim.ringBeat);
+        gl.uniform1f(uPt.uPulse, w.pulse);
+        gl.uniform1f(uPt.uDark, sim.darkBlend);
+        gl.uniform2f(uPt.uPointer, sim.pointer.x, sim.pointer.y);
+        gl.uniformMatrix3fv(uPt.uRotMat, false, mat3Col);
+        gl.uniform1f(uPt.uOutPhase, sim.outPhase);
+        gl.uniform1f(uPt.uInPhase, sim.inPhase);
+        gl.uniform1f(uPt.uScanPhase, sim.scanPhase);
+        gl.uniform1f(uPt.uDpr, dpr);
+
+        drawBand(-5.0, -0.45);
+        drawBand(-0.45, 0.0);
+        drawBand(0.0, 0.5);
+        drawBand(0.5, 5.0);
+        gl.disableVertexAttribArray(aDirLoc);
+        gl.disableVertexAttribArray(aBiasLoc);
+
+        if (!still) frame = requestAnimationFrame(renderGL);
+      };
+
+      const onLost = (e: Event) => {
+        e.preventDefault();
+        lost = true;
+        cancelAnimationFrame(frame);
+      };
+      const onMotionChange = (e: MediaQueryListEvent) => {
+        still = e.matches;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(renderGL);
+      };
+      const ro = new ResizeObserver(() => {
+        if (still) renderGL(performance.now());
+      });
+      redrawRef.current = () => {
+        if (still && !lost) renderGL(performance.now());
+      };
+      ro.observe(canvas);
+      ro.observe(slot);
+      canvas.addEventListener("webglcontextlost", onLost);
+      motionQuery.addEventListener("change", onMotionChange);
+      frame = requestAnimationFrame(renderGL);
+
+      return () => {
+        cancelAnimationFrame(frame);
+        ro.disconnect();
+        window.removeEventListener("pointermove", onPointerMove);
+        canvas.removeEventListener("webglcontextlost", onLost);
+        motionQuery.removeEventListener("change", onMotionChange);
+        gl.deleteBuffer(quadBuf);
+        gl.deleteBuffer(dirBuf);
+        gl.deleteBuffer(biasBuf);
+        gl.deleteProgram(stageProg);
+        gl.deleteProgram(ptProg);
+      };
+    }
+
+    // Canvas2D fallback when WebGL context is unavailable
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      window.removeEventListener("pointermove", onPointerMove);
+      return;
+    }
+    const fallbackCount = 950;
+    const fallbackPts = buildFibonacciSphere(fallbackCount);
+    const render2D = (nowMs: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+      lastMs = nowMs;
+      const t = still ? 0 : nowMs / 1000;
+      pulseRef.current *= Math.pow(0.06, dt);
+      const { state: st, theme: th } = propsRef.current;
+      const w = stepSimState(sim, st, th, still ? 0 : pulseRef.current, t, dt, still);
+      const m = measureOrbMetrics(canvas, slot);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pw = Math.max(1, Math.round(m.wCss * dpr));
+      const ph = Math.max(1, Math.round(m.hCss * dpr));
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+      drawFallback2D(ctx, fallbackPts, fallbackCount, sim, w, m, t, dpr);
+      if (!still) frame = requestAnimationFrame(render2D);
     };
-    frame = requestAnimationFrame(draw);
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      still = e.matches;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(render2D);
+    };
+    redrawRef.current = () => {
+      if (still) render2D(performance.now());
+    };
+    motionQuery.addEventListener("change", onMotionChange);
+    frame = requestAnimationFrame(render2D);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointermove", onPointerMove);
+      motionQuery.removeEventListener("change", onMotionChange);
     };
-  }, [size]);
-
-  const S = size * 1.9;
-  return (
-    <div className="orb" style={{ width: S, height: S }}>
-      <div className="orb-tilt" ref={tilt}>
-        <div className="orb-halo" style={{ inset: size * 0.3 }} aria-hidden="true" />
-        <canvas
-          ref={canvas}
-          style={{ width: S, height: S }}
-          aria-hidden="true"
-          onPointerDown={() => ripples.current.push({ start: performance.now(), strength: 1 })}
-        />
-      </div>
-    </div>
-  );
-}
-
-/** Flowing light along the bottom of the call screen, rising with the voice. */
-export function Waves({ live }: { live: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const liveRef = useRef(live);
-  useEffect(() => {
-    liveRef.current = live;
-  }, [live]);
-  useEffect(() => {
-    const el = canvas.current;
-    const ctx = el?.getContext("2d");
-    if (!el || !ctx) return;
-    let frame = 0;
-    let level = 0.2;
-    const colors: RGB[] = [
-      [66, 133, 244],
-      [155, 114, 203],
-      [36, 193, 224],
-    ];
-    const draw = (now: number) => {
-      const still = reducedMotion();
-      const t = still ? 0 : now / 1000;
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      if (el.width !== w) {
-        el.width = w;
-        el.height = h;
-      }
-      level += (loudness(t, liveRef.current) - level) * 0.1;
-      ctx.clearRect(0, 0, w, h);
-      ctx.globalCompositeOperation = "screen";
-      colors.forEach(([cr, cg, cb], i) => {
-        const amp = h * (0.12 + 0.35 * level) * (1 - i * 0.18);
-        const g = ctx.createLinearGradient(0, h - amp * 2.2, 0, h);
-        g.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
-        g.addColorStop(1, `rgba(${cr},${cg},${cb},0.55)`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += 12) {
-          const y =
-            h -
-            amp *
-              (1 +
-                0.6 * Math.sin(x / (180 + i * 60) + t * (0.8 + i * 0.3) + i * 2) +
-                0.3 * Math.sin(x / 70 - t * 1.7 + i));
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fill();
-      });
-      if (!still) frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
   }, []);
-  return <canvas className="call-waves" ref={canvas} aria-hidden="true" />;
+
+  const triggerPulse = () => {
+    pulseRef.current = 1;
+  };
+
+  return (
+    <>
+      <canvas
+        className="orb-stage-canvas"
+        ref={canvasRef}
+        aria-hidden="true"
+        onPointerDown={triggerPulse}
+      />
+      <div className="orb-slot" ref={slotRef} aria-hidden="true" onPointerDown={triggerPulse} />
+    </>
+  );
 }

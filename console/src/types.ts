@@ -90,6 +90,7 @@ export type Inquiry = {
     duration?: string;
     started?: number;
     answered?: boolean;
+    activity?: "agent" | "caller" | "processing" | null;
     transcript?: { who: string; text: string; at?: number }[];
     turns?: { question: string; review: string[] }[];
   };
