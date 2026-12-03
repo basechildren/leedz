@@ -119,12 +119,27 @@ def _cloud_get(cfg: Settings, session=None, timeout: float = 5) -> dict:
     return response.json()
 
 
+def manual_instances(service: dict) -> int | None:
+    """The instance count when the service uses manual scaling (``gcloud run services update
+    --scaling=N``), else None. At 0 Cloud Run answers every request "503 Service is disabled"."""
+    scaling = service.get("scaling") or {}
+    if str(scaling.get("scalingMode", "")).upper() != "MANUAL":
+        return None
+    return int(scaling.get("manualInstanceCount") or 0)
+
+
 def cloud_setup(service: dict) -> dict:
     """The worker setup a run ran against, from a Cloud Run v2 Service resource."""
     template = service.get("template") or {}
     scaling = template.get("scaling") or {}
     low = int(scaling.get("minInstanceCount") or 0)
     high = int(scaling.get("maxInstanceCount") or 0) or None  # unset: Cloud Run's default
+    manual = manual_instances(service)
+    if manual is not None:
+        # The revision's min and max are ignored while the service runs a fixed count.
+        return {"platform": "cloud run", "min": manual, "max": manual, "manual": manual,
+                "concurrency": int(template.get("maxInstanceRequestConcurrency") or 80),
+                "workers": manual, "pinned": True}  # fmt: skip
     return {
         "platform": "cloud run",
         "min": low,
@@ -142,6 +157,16 @@ def _cloud_scale(
     """Set the worker template's min and max instances and wait for the new revision."""
     session = session or _session()
     service = _cloud_get(cfg, session)
+    manual = manual_instances(service)
+    if manual is not None:
+        # Changing the revision's min and max does nothing while the service is in manual
+        # scaling, and leaving that mode is the owner's call (it may be a deliberate pause).
+        raise ScaleError(
+            f"{cfg.worker_service} uses manual scaling with {manual} instance(s), so its min and"
+            " max instances are ignored. Switch it back with: gcloud run services update"
+            f" {cfg.worker_service} --region {cfg.region} --scaling=auto",
+            409,
+        )
     template = dict(service.get("template") or {})
     template.pop("revision", None)  # let Cloud Run name the new revision
     scaling = dict(template.get("scaling") or {})
@@ -154,7 +179,8 @@ def _cloud_scale(
     # Read-modify-write of the whole resource: with or without the update mask, everything but
     # the scaling (ingress, traffic, env, secrets, image) goes back exactly as it was read. The
     # etag makes a concurrent change fail instead of being overwritten.
-    body = {**service, "template": template}
+    # The service-level scaling block (manual mode, its count) is never sent back.
+    body = {k: v for k, v in service.items() if k != "scaling"} | {"template": template}
     response = session.patch(
         _service_url(cfg),
         params={"updateMask": "template.scaling,template.revision"},

@@ -189,3 +189,33 @@ def test_no_backend_cannot_pin(tmp_path):
     client = TestClient(create_app(cfg, Workflow(cfg)))
     assert client.post("/api/load/workers", json={"workers": 2}).status_code == 400
     assert client.get("/api/load/workers").json()["current"]["platform"] == "in process"
+
+
+def test_pin_and_restore_never_send_service_level_scaling(tmp_path, cloud):
+    cloud.service["scaling"] = {"maxInstanceCount": 3}  # a service-wide cap set with gcloud
+    cfg = settings(tmp_path)
+    store = Workflow(cfg).store
+    scaling.pin(cfg, store, 2)
+    scaling.restore(cfg, store)
+    assert cloud.patches and all("scaling" not in body for body in cloud.patches)
+    assert cloud.patches[-1]["template"]["scaling"] == {
+        "minInstanceCount": 0,
+        "maxInstanceCount": 2,
+    }
+
+
+def test_a_manually_scaled_worker_is_reported_and_never_touched(tmp_path, cloud):
+    # What `gcloud run services update leadpulse-worker --scaling=0` leaves behind.
+    cloud.service["scaling"] = {"scalingMode": "MANUAL", "manualInstanceCount": 0}
+    setup = scaling.cloud_setup(cloud.service)
+    assert setup["manual"] == 0 and setup["workers"] == 0
+    cfg = settings(tmp_path)
+    client = TestClient(create_app(cfg, Workflow(cfg)))
+    answer = client.post("/api/load/workers", json={"workers": 2})
+    assert answer.status_code == 409 and "--scaling=auto" in answer.json()["detail"]
+
+    store = Workflow(cfg).store  # a stale pin from before the pause is not forced back either
+    store.mutate_meta(scaling.OVERRIDE, lambda _: {"previous": {"min": 0, "max": 2}, "at": 0})
+    with pytest.raises(scaling.ScaleError):
+        scaling.restore(cfg, store)
+    assert cloud.patches == []

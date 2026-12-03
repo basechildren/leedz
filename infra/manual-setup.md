@@ -1144,7 +1144,9 @@ gcloud run services update leadpulse-api --region=$REGION --image="$IMAGE"
 gcloud run services update leadpulse-worker --region=$REGION --image="$IMAGE"
 ```
 
-Add `leadpulse-voice` if it exists. `infra/verify-cloud.sh` then reports
+Add `leadpulse-voice` if it exists. An update keeps each service's scaling as it is: a service
+paused with `--scaling=0` stays paused on the new image and answers "Service Unavailable" (see
+Troubleshooting). `infra/verify-cloud.sh` then reports
 "running image is the one built from HEAD".
 
 Property details (the Properties page) need no new env vars or secrets: the details live in
@@ -1346,6 +1348,23 @@ Cloud Run scales the api and worker to zero, so an idle deployment costs little.
 - `leadpulse-voice` with `--min-instances=1` is billed for the whole time it is set.
 - Gemini and Gemini Live are billed per request; Twilio bills each call.
 
+To pause without deleting, stop the sweep and set manual scaling to zero. Every request then
+gets "503 Service is disabled", including Pub/Sub pushes, which retry and then dead-letter, so
+pause only when no inquiries are coming in. Undo it with `--scaling=auto` **before** the next
+rollout or demo; a new image does not undo it:
+
+```bash
+gcloud scheduler jobs pause leadpulse-sweep --location=$REGION
+gcloud run services update leadpulse-api --region=$REGION --scaling=0
+gcloud run services update leadpulse-worker --region=$REGION --scaling=0
+# resume:
+gcloud run services update leadpulse-api --region=$REGION --scaling=auto
+gcloud run services update leadpulse-worker --region=$REGION --scaling=auto
+gcloud scheduler jobs resume leadpulse-sweep --location=$REGION
+```
+
+Scale-to-zero already makes an idle deployment cheap, so this pause is rarely needed.
+
 Pause, scale down and remove (`gcloud scheduler jobs resume` undoes the pause):
 
 ```bash
@@ -1364,6 +1383,7 @@ Firestore data stays until you delete it. Check Cloud Billing for the real charg
 | Symptom | Cause and fix |
 |---|---|
 | Inquiries stay `RECEIVED`; worker log shows **403** on `POST /tasks` | The push lacks a valid identity. Check the subscription's `--push-auth-service-account` is `$TRIGGER_SA` and the audience is exactly `$WORKER_URL`; `trigger` has `roles/run.invoker` on `leadpulse-worker`; the Pub/Sub agent has `roles/iam.serviceAccountTokenCreator` on `trigger`. |
+| Every request (console proxy, `/health`, Pub/Sub push) gets **"Error: Service Unavailable"** / **"Service is disabled"** (503) | The service uses manual scaling with 0 instances (`--scaling=0`, Cloud Run's pause). A new image keeps that setting. Fix: `gcloud run services update leadpulse-api --region=$REGION --scaling=auto`, the same for `leadpulse-worker` (and `leadpulse-voice`), then `gcloud scheduler jobs resume leadpulse-sweep --location=$REGION` if the sweep was paused too. `verify-cloud.sh` flags it. |
 | Scheduler job fails with 401 or 403 | Same as above for `leadpulse-api`: OIDC account, audience `$API_URL`, invoker role. |
 | Worker log: packet or `manifest.json` **not found** | `HANDBOOK_PREFIX` on the service does not match the folder in the bucket. Compare `gcloud storage ls gs://$BUCKET/packets/` with the env var, and redeploy with the right value. Also check `storage.objectViewer` on the bucket. |
 | Worker log: **Permission denied** on `aiplatform` / Vertex AI | The worker (or voice) account lacks `roles/aiplatform.user`, or the API is off. Grant the role; it can take a minute to apply. |

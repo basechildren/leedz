@@ -56,6 +56,25 @@ env_of() { jq -r --arg n "$2" '[.spec.template.spec.containers[0].env[]? | selec
 # All URLs of a Cloud Run service (the hash URL and the project-number URL), one per line.
 urls_of() { jq -r '[.status.url] + ((.metadata.annotations["run.googleapis.com/urls"] // "[]") | fromjson) | unique | .[]' <<<"$1"; }
 is_one_of() { grep -qxF -- "$1" <<<"$2"; }
+# Does a Cloud Run service scale on demand? Manual scaling (`--scaling=N`, Cloud Run's way to
+# pause a service: at 0 every request gets "503 Service is disabled") or a max of 0 means no.
+autoscales() {
+  jq -e '(.metadata.annotations["run.googleapis.com/scalingMode"] // "automatic") != "manual"
+    and (.metadata.annotations["autoscaling.knative.dev/maxScale"] // "1") != "0"
+    and (.spec.template.metadata.annotations["autoscaling.knative.dev/maxScale"] // "1") != "0"' <<<"$1" >/dev/null
+}
+check_scaling() {
+  local name=$1 json=$2 manual
+  manual=$(jq -r '.metadata.annotations["run.googleapis.com/manualInstanceCount"] // ""' <<<"$json")
+  if autoscales "$json"; then
+    pass "$name scales automatically"
+  elif [ -n "$manual" ]; then
+    fail "$name uses manual scaling with $manual instance(s); at 0 it answers 503 Service is disabled" \
+      "gcloud run services update $name --region $REGION --scaling=auto"
+  else
+    fail "$name has max instances 0" "gcloud run services update $name --region $REGION --max-instances=2"
+  fi
+}
 http_code() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@"; }
 
 for tool in gcloud curl jq; do
@@ -101,6 +120,7 @@ for svc in api worker; do
   if [ -z "$url" ]; then fail "$name does not exist" "deploy it (manual-setup.md step 7)"; continue; fi
   check "$name is Ready" "gcloud run services describe $name --region $REGION" \
     jq -e 'any(.status.conditions[]; .type == "Ready" and .status == "True")' <<<"$json"
+  check_scaling "$name" "$json"
   check "$name serves its latest revision with 100% of traffic" "gcloud run services update-traffic $name --to-latest --region $REGION" \
     jq -e '.status.latestReadyRevisionName == .status.latestCreatedRevisionName and any(.status.traffic[]; .latestRevision == true and .percent == 100)' <<<"$json"
   ingress=$(jq -r '.metadata.annotations["run.googleapis.com/ingress"] // "all"' <<<"$json")
@@ -116,7 +136,9 @@ for svc in api worker; do
     "gcloud run services add-iam-policy-binding $name --region $REGION --member=serviceAccount:$TRIGGER_SA --role=roles/run.invoker" \
     has_binding "$policy" roles/run.invoker "serviceAccount:$TRIGGER_SA"
   code=$(http_code "$url/health")
-  if [ "$code" = 403 ]; then pass "$name rejects an unauthenticated request (403)"; else fail "$name answered $code without a token, expected 403" "remove allUsers/allAuthenticatedUsers invokers"; fi
+  if [ "$code" = 403 ]; then pass "$name rejects an unauthenticated request (403)"
+  elif [ "$code" = 503 ] && ! autoscales "$json"; then fail "$name answered 503: it is scaled to nothing (see above)" "gcloud run services update $name --region $REGION --scaling=auto"
+  else fail "$name answered $code without a token, expected 403" "remove allUsers/allAuthenticatedUsers invokers"; fi
 
   missing=""
   for var in PROFILE TASK_TOPIC HANDBOOK_BUCKET HANDBOOK_PREFIX GOOGLE_CLOUD_PROJECT; do
@@ -457,6 +479,7 @@ if [ "$WITH_VOICE" = 1 ]; then
   else
     check "leadpulse-voice is Ready" "gcloud run services describe leadpulse-voice --region $REGION" \
       jq -e 'any(.status.conditions[]; .type == "Ready" and .status == "True")' <<<"$VOICE_JSON"
+    check_scaling leadpulse-voice "$VOICE_JSON"
     VPOLICY=$(gc run services get-iam-policy leadpulse-voice --region "$REGION" --format=json)
     check "leadpulse-voice has an allUsers invoker (Twilio cannot sign in)" \
       "gcloud run services add-iam-policy-binding leadpulse-voice --region $REGION --member=allUsers --role=roles/run.invoker" \

@@ -54,6 +54,12 @@ else
   gc() { gcloud --project "$PROJECT" --quiet "$@"; }
   WORKER=$(gc run services describe leadpulse-worker --region "$REGION" --format=json)
   API_URL=$(gc run services describe leadpulse-api --region "$REGION" --format='value(status.url)')
+  if [ "$(jq -r '.metadata.annotations["run.googleapis.com/scalingMode"] // ""' <<<"$WORKER")" = manual ]; then
+    # Manual scaling ignores min and max instances; at 0 the worker answers 503 to every push.
+    echo "leadpulse-worker uses manual scaling; switch it back first:" >&2
+    echo "  gcloud run services update leadpulse-worker --region $REGION --scaling=auto" >&2
+    exit 1
+  fi
   ann() { jq -r --arg k "$1" '.spec.template.metadata.annotations[$k] // ""' <<<"$WORKER"; }
   MIN=$(ann autoscaling.knative.dev/minScale)
   MAX=$(ann autoscaling.knative.dev/maxScale)
