@@ -74,10 +74,12 @@ def test_deterministic_analysis_of_the_wrapped_email():
     result = analyze(inquiry(), cfg, Handbook(cfg))
     assert [a["question"] for a in result["answers"]] == [RENT]
     assert result["answers"][0]["citation"] == "Aspen Court Residential Lease, p. 1, §4 Rent"
-    assert result["review"] == [TENANTS, TOUR]
+    # "Feel free to just call me at ..." below the sign-off asks for a call, not an answer.
+    assert result["review"] == [TENANTS, TOUR, "Callback requested."]
+    assert result["callback"] == {"asked": ["Feel free to just call me at 303-555-0199."]}
     assert [o["question"] for o in result["open"]] == [TENANTS, TOUR]
     assert all(o["reason"] for o in result["open"])
-    for question in result["review"]:  # no fragments
+    for question in result["review"][:2]:  # no fragments
         assert question[0].isupper() and question.endswith("?") and len(question.split()) >= 5
 
 

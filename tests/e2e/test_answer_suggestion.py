@@ -102,3 +102,28 @@ def test_an_answer_becomes_a_property_detail_only_on_apply():
 
     # The saved detail answers the next prospect who asks.
     assert settled(submit(f"Hi, {TENANTS} Thanks, Sam")["id"])["state"] == "ANSWERED"
+
+
+def test_a_request_to_be_called_is_an_action_not_a_question():
+    from playwright.sync_api import sync_playwright
+
+    ask = "Hey I am interested in this rental property, would you give me a call so I can get"
+    row = settled(submit(f"{ask} all the details.")["id"])
+    assert row["state"] == "ESCALATED" and row["result"]["open"] == []
+    reply = row["deliveries"]["prospect"]["body"]
+    assert "will give you a call" in reply and "give me a call" not in reply
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(API)
+        page.get_by_role("button", name="Inbox", exact=True).click()
+        page.locator(".row").first.click()
+        page.get_by_role("note", name="Callback requested").get_by_text(
+            "no number given"
+        ).wait_for()
+        assert page.get_by_text("Save to property details").count() == 0
+        assert page.get_by_role("button", name="Send follow-up").count() == 0
+        if os.environ.get("E2E_SCREENS"):
+            page.screenshot(path=os.environ["E2E_SCREENS"] + "/callback-requested.png")
+        browser.close()

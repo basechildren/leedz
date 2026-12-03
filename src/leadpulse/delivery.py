@@ -168,6 +168,26 @@ def open_items(record: dict) -> list[dict]:
     return with_call(open_questions(record.get("result") or {}), flagged)
 
 
+def callback(record: dict, result: dict) -> dict | None:
+    """The prospect's request to be called ("give me a call"), as {"phone"} (None when they gave
+    no number), or None if they did not ask. The manager calls; it is never an open question."""
+    if not result.get("callback"):
+        return None
+    return {"phone": record["input"].get("phone")}
+
+
+def callback_line(wanted: dict | None) -> list[str]:
+    """What the prospect reply says about their request to be called."""
+    if not wanted:
+        return []
+    if wanted["phone"]:
+        return [f"Our property manager will give you a call at {wanted['phone']}.", ""]
+    return [
+        "Our property manager will give you a call: just reply with the best number to reach you.",
+        "",
+    ]
+
+
 def greeting(fields: dict) -> str:
     name = (fields or {}).get("name")
     return f"Hi {name}," if name else "Hello,"
@@ -201,6 +221,7 @@ def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged
     ]
     pending = distinct([q for q in pending if q])
     answers = list(result["answers"]) + call_answers
+    calls = callback_line(callback(record, result))
     lines = [greeting(result.get("fields") or {}), ""]
     if talked:
         lines += [
@@ -225,9 +246,10 @@ def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged
     if photos and not any(a.get("source") == "photos" for a in answers):
         plural = "photo" if len(photos) == 1 else "photos"
         lines += [f"I've attached {len(photos)} {plural} of {name} to this email.", ""]
+    lines += calls
     if pending:
         lines += follow_up_list(list(dict.fromkeys(pending)))
-    elif not answers:
+    elif not answers and not calls:
         lines += ["Our property manager will review your message and get back to you shortly.", ""]
     lines += ["If anything else comes up, just reply to this email.", "", *sign_off(name)]
     return "\n".join(lines)
@@ -268,6 +290,9 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
         lines += ["  The reply shared the household's general details instead.", ""]
     if result.get("photos"):
         lines += [f"Photos attached to the reply: {len(result['photos'])}", ""]
+    wanted = callback(record, result)
+    if wanted:
+        lines += [f"Callback requested: {wanted['phone'] or 'no number given'}", ""]
     pending = with_call(open_questions(result), flagged)
     if pending:
         lines.append(f"Needs your answer ({len(pending)})")

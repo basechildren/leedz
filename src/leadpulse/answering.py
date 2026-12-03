@@ -50,6 +50,16 @@ INSTRUCTION = re.compile(
     r"\b(ignore|disregard|forget|override)\b.{0,40}\b(rules?|instructions?|policy|policies|prompt)\b",
     re.I,
 )
+# A request to be phoned ("give me a call", "can someone phone me", "reach me at ...") is a
+# contact request, not a question the documents answer: the property manager calls them.
+CALLBACK = re.compile(
+    r"\b(?:call|phone|ring)\s+(?:me|us)\b"
+    r"|\bgive\s+(?:me|us)\s+a\s+(?:call|ring|buzz)\b"
+    r"|\b(?:reach|contact)\s+(?:me|us)\s+(?:(?:at|on)\s+[(+]?\d|by (?:phone|cell))"
+    r"|\b(?:someone|somebody|anyone|you)\s+(?:please\s+)?(?:call|phone|ring)\s+(?:me|us|back)\b"
+    r"|\bcall\s*back\b",
+    re.I,
+)
 RENT_EXCEPTION = re.compile(
     r"\b(discount\w*|negotiat\w*|concession\w*|waive\w*)\b"
     r"|\$\s?\d[\d,]*\s+off\b"
@@ -72,11 +82,13 @@ REASONS = {
     "tour_request": "The property manager confirms tour bookings.",
     "conflict": "The lease documents and the property details give different amounts; check"
     " which is right before answering.",
+    "callback_request": "The prospect asked to be called.",
 }
 RULES = (
     ("negotiation", RENT_EXCEPTION),
     ("lease_change", LEASE_CHANGE),
     ("instruction", INSTRUCTION),
+    ("callback_request", CALLBACK),
 )
 MONEY = re.compile(r"\$\s?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\s?\d+(?:\.\d{2})?")
 
@@ -324,8 +336,15 @@ def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook, profile: Profile | 
     photos = [p.model_dump() for p in (profile.photos if profile else [])][:PHOTOS_PER_REPLY]
     attach = False
     plan: list[dict] = []
+    callback: list[str] = []
     for item in items:
         question = item["question"]
+        # "Give me a call" is answered by the manager's call, never by a passage, and it is never
+        # listed as a question: see delivery.callback.
+        if item["kind"] == "callback_request":
+            if item["source"] not in callback:
+                callback.append(item["source"])
+            continue
         # Questions about residents' protected traits are declined politely, never escalated
         # and never searched: no passage or model can turn them into an answer.
         if item["kind"] == "tenant_privacy":
@@ -406,9 +425,18 @@ def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook, profile: Profile | 
 
     open_items = tidy_up.questions(inquiry.message, open_items, cfg)
     review = [o["question"] for o in open_items]
-    if not answers and not review:
+    if not callback:
+        # A request to be called can sit below the sign-off ("Thanks, Sam / call me at ...").
+        lines = [compact(line) for line in inquiry.message.splitlines()]
+        callback += [line for line in lines if CALLBACK.search(line)][:1]
+    if callback:
+        # ``review`` decides ESCALATED; the request stays out of ``open`` ("Needs your answer").
+        review.append("Callback requested.")
+    elif not answers and not review:
         review.append("No supported policy question identified.")
     result = {"fields": facts, "answers": answers, "review": review, "open": open_items}
+    if callback:
+        result["callback"] = {"asked": callback}
     if attach:
         result["photos"] = photos
     return result
