@@ -1,10 +1,10 @@
 """Build the prospect reply and the manager summary, and send them (capture, SMTP or Gmail)."""
 
 import base64
-import json
 import smtplib
 from email.message import EmailMessage
 
+from leadpulse.answering import REASONS, rule_kind
 from leadpulse.config import Settings
 from leadpulse.gmail import Gmail
 from leadpulse.models import PROPERTIES
@@ -32,22 +32,43 @@ def send(cfg: Settings, recipient: str, subject: str, body: str, identifier: str
     return Gmail(cfg).request("POST", "/messages/send", json={"raw": raw})["id"]
 
 
+NOTHING_ASKED = "No supported policy question identified."
+
+
+def where(answer: dict) -> str:
+    """A short source line for an answer: "per Section 14 (Pets) of the ... Lease, page 3"."""
+    if answer.get("source") == "manager":
+        return "from our property manager"
+    document, page = answer.get("document", ""), answer.get("page", "")
+    on_page = f", page {page}" if page not in ("", None) else ""
+    if answer.get("section_number"):
+        section = answer.get("section") or ""
+        title = f" ({section})" if section else ""
+        return f"per Section {answer['section_number']}{title} of the {document}{on_page}"
+    if document:
+        return f"per the {document}{on_page}"
+    return answer.get("citation", "")
+
+
 def cited(answer: dict) -> str:
-    where = answer.get("citation") or f"{answer['document']}, p. {answer['page']}"
-    return f"{answer['quote']} ({where})"
+    source = answer.get("citation") or f"{answer['document']}, p. {answer['page']}"
+    return f"{answer['quote']} ({source})"
 
 
-def call_lines(call: dict) -> tuple[list[str], list[str], list[str]]:
+def call_lines(call: dict) -> tuple[list[str], list[dict], list[str]]:
     """Transcript, answers given and questions flagged during a phone call."""
     transcript, answered, flagged = [], [], []
     spoken = call.get("transcript")
+    seen: set[tuple[str, str]] = set()
     for turn in call.get("turns", []):
         if not spoken:
             transcript.append("Caller asked: " + turn["question"])
         for answer in turn["answers"]:
             if not spoken:
                 transcript.append("  Agent cited: " + cited(answer))
-            answered.append(cited(answer))
+            if (answer["quote"], answer.get("citation", "")) not in seen:
+                seen.add((answer["quote"], answer.get("citation", "")))
+                answered.append(answer)
         for question in turn["review"]:
             if not spoken:
                 transcript.append("  Flagged for review")
@@ -55,43 +76,162 @@ def call_lines(call: dict) -> tuple[list[str], list[str], list[str]]:
     if spoken:
         names = {"agent": "Agent", "caller": "Caller"}
         transcript = [f"{names.get(t['who'], t['who'])}: {t['text']}" for t in spoken]
-    return transcript, list(dict.fromkeys(answered)), list(dict.fromkeys(flagged))
+    return transcript, answered, list(dict.fromkeys(flagged))
+
+
+def open_questions(result: dict) -> list[dict]:
+    """Questions the documents did not settle, as [{question, kind, reason}]. Results stored
+    before reasons existed only have ``review`` strings."""
+    if "open" in result:
+        return list(result["open"])
+    return [
+        {"question": q, "kind": "", "reason": ""} for q in result["review"] if q != NOTHING_ASKED
+    ]
+
+
+# Requests that go to the manager by rule are not repeated back word for word: they can carry
+# threats or text aimed at the assistant. The prospect sees what the manager will look at.
+FOR_PROSPECT = {
+    "negotiation": "Your question about the rent, fees or discounts",
+    "lease_change": "Your question about who can live in or sign the lease",
+    "instruction": None,
+}
+
+
+def pending_for_prospect(result: dict) -> list[str]:
+    out = []
+    for item in open_questions(result):
+        kind = item.get("kind") or ""
+        text = FOR_PROSPECT[kind] if kind in FOR_PROSPECT else item["question"]
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def greeting(fields: dict) -> str:
+    name = (fields or {}).get("name")
+    return f"Hi {name}," if name else "Hello,"
+
+
+def sign_off(property_name: str) -> list[str]:
+    return ["Best regards,", f"The {property_name} leasing team"]
+
+
+def answer_block(answer: dict) -> list[str]:
+    return [answer["question"], f"{answer['quote'].strip()} ({where(answer)})", ""]
+
+
+def follow_up_list(questions: list[str]) -> list[str]:
+    return [
+        "Our property manager will follow up with you personally on:",
+        *[f"- {q}" for q in questions],
+        "",
+    ]
+
+
+def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged: list[str]):
+    name = PROPERTIES[record["input"]["property_id"]]
+    talked = bool((record.get("call") or {}).get("answered"))
+    pending = pending_for_prospect(result) + flagged
+    answers = list(result["answers"]) + call_answers
+    lines = [greeting(result.get("fields") or {}), ""]
+    if talked:
+        lines += [
+            "Thanks for speaking with us. Here is a recap of what we covered on the call.",
+            "",
+        ]
+    elif answers:
+        lines += [
+            f"Thank you for your interest in {name}. Here are the answers to your questions,"
+            " taken from our lease documents.",
+            "",
+        ]
+    else:
+        lines += [f"Thank you for your interest in {name}.", ""]
+    for answer in answers:
+        lines += answer_block(answer)
+    if pending:
+        lines += follow_up_list(list(dict.fromkeys(pending)))
+    elif not answers:
+        lines += ["Our property manager will review your message and get back to you shortly.", ""]
+    lines += ["If anything else comes up, just reply to this email.", "", *sign_off(name)]
+    return "\n".join(lines)
+
+
+def call_reason(question: str) -> str:
+    kind = rule_kind(question)
+    return f"Asked on the call. {REASONS[kind]}" if kind else "Asked on the call."
+
+
+def manager_summary(record: dict, result: dict, transcript: list[str], flagged: list[str]):
+    name = PROPERTIES[record["input"]["property_id"]]
+    data = record["input"]
+    fields = result.get("fields") or {}
+    call = record.get("call") or {}
+    facts = [
+        f"{label}: {fields[key]}"
+        for key, label in (("name", "Name"), ("budget", "Budget"), ("move_in", "Move-in"))
+        if fields.get(key)
+    ]
+    contact = [f"From: {data.get('reply_to', '')}"]
+    if data.get("phone"):
+        contact.append(f"Phone: {data['phone']}")
+    lines = [f"New inquiry for {name}", " · ".join(contact)]
+    if facts:
+        lines.append(" · ".join(facts))
+    lines.append("")
+    if result["answers"]:
+        lines.append(f"Answered from the documents ({len(result['answers'])})")
+        for answer in result["answers"]:
+            lines += [f"- {answer['question']}", f"  {cited(answer)}"]
+        lines.append("")
+    pending = open_questions(result) + [{"question": q, "reason": call_reason(q)} for q in flagged]
+    if pending:
+        lines.append(f"Needs your answer ({len(pending)})")
+        for n, item in enumerate(pending, start=1):
+            lines.append(f"{n}. {item['question']}")
+            if item.get("reason"):
+                lines.append(f"   Why: {item['reason']}")
+        lines += [
+            "",
+            "Answer these on the inquiry's page in the LeadPulse console to send the prospect"
+            " a follow-up.",
+            "",
+        ]
+    if call:
+        lines += [f"Phone call to {call.get('phone')}: {call.get('status')}", *transcript, ""]
+    lines += ["Original message", *[f"> {line}" for line in data["message"].splitlines()]]
+    return "\n".join(lines)
 
 
 def messages(record, result, cfg: Settings):
     name = PROPERTIES[record["input"]["property_id"]]
-    supported = [cited(a) for a in result["answers"]]
-    unresolved = list(result["review"])
     call = record.get("call") or {}
     talked = bool(call.get("answered"))
-    transcript, call_answers, call_flagged = call_lines(call)
-    unresolved += call_flagged
-    intro = (
-        ["Thanks for speaking with us. Here is a recap of what we covered on the call."]
-        if talked
-        else []
-    )
-    reply = "\n".join(
-        intro
-        + supported
-        + call_answers
-        + (["Your remaining questions have been referred to the manager."] if unresolved else [])
-    )
-    call_summary = (
-        [f"Phone call to {call.get('phone')}: {call.get('status')}", *transcript] if call else []
-    )
-    summary = "\n".join(
-        [
-            name,
-            record["input"]["message"],
-            "Extracted: " + json.dumps(result["fields"]),
-            *supported,
-            *call_summary,
-            *["Review: " + q for q in unresolved],
-        ]
-    )
+    transcript, call_answers, flagged = call_lines(call)
+    reply = prospect_reply(record, result, call_answers, flagged)
+    summary = manager_summary(record, result, transcript, flagged)
     subject = f"Recap of our call about {name}" if talked else f"Your inquiry about {name}"
     return {
         "prospect": (record["input"]["reply_to"], subject, reply),
         "manager": (cfg.manager_email, f"Inquiry summary · {name}", summary),
     }
+
+
+def follow_up(record: dict, answered: list[dict], remaining: list[str]) -> tuple[str, str]:
+    """The subject and body of the manager's follow-up to the prospect."""
+    name = PROPERTIES[record["input"]["property_id"]]
+    result = record.get("result") or {}
+    lines = [
+        greeting(result.get("fields") or {}),
+        "",
+        f"Following up on your inquiry about {name}: our property manager has answered the"
+        " questions we could not answer from the lease documents.",
+        "",
+    ]
+    for item in answered:
+        lines += [item["question"], item["answer"].strip(), ""]
+    if remaining:
+        lines += ["We are still looking into:", *[f"- {q}" for q in remaining], ""]
+    lines += ["If anything else comes up, just reply to this email.", "", *sign_off(name)]
+    return f"Re: Your inquiry about {name}", "\n".join(lines)

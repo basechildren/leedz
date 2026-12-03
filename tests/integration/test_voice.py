@@ -114,7 +114,7 @@ def test_call_first_then_recap(tmp_path, dialed):
     assert final["deliveries"]["prospect"]["subject"].startswith("Recap of our call")
     summary = final["deliveries"]["manager"]["body"]
     assert "Caller asked: Can you give me a discount on the rent?" in summary
-    assert "Review: Can you give me a discount on the rent?" in summary
+    assert "2. Can you give me a discount on the rent?\n   Why: Asked on the call. Rent" in summary
 
 
 def test_console_phone_field_starts_a_simulated_call(tmp_path):

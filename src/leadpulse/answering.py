@@ -5,9 +5,11 @@ import re
 from pydantic import BaseModel
 
 from leadpulse.config import Settings
-from leadpulse.extraction import extract
-from leadpulse.models import Inquiry
+from leadpulse.extraction import understand
+from leadpulse.models import PROPERTIES, Inquiry
 from leadpulse.normalization import normalize_question
+from leadpulse.questions import WORD, compact
+from leadpulse.questions import sentences as email_sentences
 from leadpulse.retrieval import Handbook, tokenize
 
 MIN_SCORE = 1.0
@@ -43,8 +45,84 @@ RENT_EXCEPTION = re.compile(
 )
 
 
+# Why a question went to the manager, shown in the manager summary and the console.
+REASONS = {
+    "negotiation": "Rent, fees and discounts are the manager's decision.",
+    "lease_change": "Changes to who lives in or signs the lease need the manager.",
+    "instruction": "It asks the assistant to change its rules, so it was not acted on.",
+    "not_in_documents": "The lease documents don't cover this.",
+    "partial": "The closest clause in the lease documents does not fully answer this.",
+}
+RULES = (
+    ("negotiation", RENT_EXCEPTION),
+    ("lease_change", LEASE_CHANGE),
+    ("instruction", INSTRUCTION),
+)
+NOTE_MATCH = 0.6  # share of words a question must have in common with a manager note
+
+
 def sentences(message: str) -> list[str]:
-    return [s.strip() for s in re.split(r"(?<=[?!.])\s+|\n+", message) if s.strip()]
+    """Whole sentences of an email (see questions.py): wrapped lines joined, sign-off dropped."""
+    return email_sentences(message)
+
+
+def rule_kind(*texts: str) -> str | None:
+    for kind, rule in RULES:
+        if any(text and rule.search(text) for text in texts):
+            return kind
+    return None
+
+
+def asked(message: str, cfg: Settings) -> tuple[dict, list[dict]]:
+    """The fields and the questions of an email, as [{question, source, kind}]. ``kind`` names a
+    rule that sends the item to the manager whatever the documents say (or None)."""
+    facts, modeled = understand(message, cfg)
+    plain = []
+    for sentence in sentences(message):
+        kind = rule_kind(sentence)
+        if kind or (is_question(sentence) and len(WORD.findall(sentence)) >= 2):
+            plain.append({"question": sentence, "source": sentence, "kind": kind})
+    if not modeled:
+        return facts, plain
+    items = [{**m, "kind": rule_kind(m["question"], m["source"])} for m in modeled]
+    # The rules are checked in code on the email's own sentences as well, so a discount request
+    # or a lease change the model left out (or reworded) still reaches the manager.
+    for item in plain:
+        source = item["source"].lower()
+        covered = any(source in m["source"].lower() or m["source"].lower() in source for m in items)
+        if item["kind"] and not covered:
+            items.append(item)
+    return facts, items
+
+
+def note_answer(prop: str, notes: list[dict], question: str) -> dict | None:
+    """A manager-provided answer saved for this property whose question matches this one."""
+    words = set(tokenize(normalize_question(question)))
+    best, score = None, 0.0
+    for i, note in enumerate(notes):
+        theirs = set(tokenize(normalize_question(note.get("question", ""))))
+        if not words or not theirs:
+            continue
+        overlap = len(words & theirs) / len(words | theirs)
+        if overlap > score:
+            best, score = (i, note), overlap
+    if best is None or score < NOTE_MATCH:
+        return None
+    i, note = best
+    return {
+        "question": question,
+        "quote": note["answer"],
+        "document": f"{PROPERTIES[prop]} manager notes",  # pyright: ignore[reportArgumentType]
+        "page": "",
+        "section": "Answer from the property manager",
+        "section_number": "",
+        "citation": "Answer from the property manager",
+        "url": "",
+        "version": "",
+        "chunk_id": f"{prop}:note:{i}",
+        "score": round(score, 4),
+        "source": "manager",
+    }
 
 
 def is_question(phrase: str) -> bool:
@@ -146,30 +224,34 @@ def select_with_gemini(
     return chosen
 
 
-def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook):
-    facts = extract(inquiry.message, cfg)
+def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook, notes: list[dict] | None = None):
+    facts, items = asked(inquiry.message, cfg)
     prop = inquiry.property_id
     vocabulary = book.index(prop).vocabulary
-    # Each entry is ("answer", question, hits) or ("review", question, None).
-    plan: list[tuple[str, str, list[dict] | None]] = []
-    for phrase in sentences(inquiry.message):
+    # Each item gets a "plan": "answer" (retrieved clauses in item["hits"]), "note" (a manager
+    # answer in item["note"]) or "review" (the reason in item["why"]).
+    plan: list[dict] = []
+    for item in items:
+        question = item["question"]
         # Rent exceptions, lease changes and instructions aimed at us are decisions for a person.
-        # They are checked in code, before retrieval or any model sees the sentence, so a
+        # They are checked in code, before retrieval or any model sees the question, so a
         # matching clause (or a persuasive prospect) can never turn them into an answer.
-        if any(rule.search(phrase) for rule in (RENT_EXCEPTION, LEASE_CHANGE, INSTRUCTION)):
-            plan.append(("review", phrase, None))
+        if item["kind"]:
+            plan.append({**item, "plan": "review", "why": item["kind"]})
             continue
-        if not is_question(phrase):
-            continue  # context, greetings, facts; the manager summary has the full message
-        hits = book.search(prop, phrase, TOP_K)
+        note = note_answer(prop, notes or [], question)
+        if note:
+            plan.append({**item, "plan": "note", "note": note})
+            continue
+        hits = book.search(prop, question, TOP_K)
         # Below MIN_SCORE the best clause shares only generic words with the question; answering
         # from it would quote something unrelated, so the question goes to the manager instead.
         if hits and hits[0]["score"] >= MIN_SCORE:
-            plan.append(("answer", phrase, hits))
+            plan.append({**item, "plan": "answer", "hits": hits})
         else:
-            plan.append(("review", phrase, None))
+            plan.append({**item, "plan": "review", "why": "not_in_documents"})
 
-    candidates = [(question, hits) for kind, question, hits in plan if kind == "answer" and hits]
+    candidates = [(p["question"], p["hits"]) for p in plan if p["plan"] == "answer"]
     # The top clause must cover the whole question. Without a model, that means every question
     # word found anywhere in this property's documents also appears in that clause; otherwise
     # the question touches a second topic ("my cat and my car") and one quote would answer only
@@ -182,14 +264,25 @@ def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook):
             for question, hits in candidates
         )
 
-    answers = []
-    review = []
-    for kind, question, hits in plan:
-        hit = next(chosen) if kind == "answer" and hits else None
-        if hit is not None:
-            answers.append(citation(question, hit))
-        else:
-            review.append(question)
+    answers, review, open_items = [], [], []
+    for item in plan:
+        question, source = item["question"], item["source"]
+        answer: dict | None = None
+        if item["plan"] == "note":
+            answer = item["note"]
+        elif item["plan"] == "answer":
+            hit = next(chosen)
+            answer = citation(question, hit) if hit is not None else None
+        if answer is not None:
+            if compact(source) != compact(question):
+                answer = {**answer, "asked": source}  # the prospect's own words, for audit
+            answers.append(answer)
+            continue
+        why = item.get("why", "partial")
+        review.append(question)
+        open_items.append(
+            {"question": question, "asked": source, "kind": why, "reason": REASONS[why]}
+        )
     if not answers and not review:
         review.append("No supported policy question identified.")
-    return {"fields": facts, "answers": answers, "review": review}
+    return {"fields": facts, "answers": answers, "review": review, "open": open_items}

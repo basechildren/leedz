@@ -167,10 +167,11 @@ def test_live_call_uses_handbook_and_flags(tmp_path, fake_live):
     summary = final["deliveries"]["manager"]["body"]
     assert "Agent: Hi, I'm an AI assistant for Aspen Court." in summary
     assert "Caller: Can I have a cat? Can you lower the rent?" in summary
-    assert "Review: Can you give me a discount on rent?" in summary
-    assert "Review: Tour on Saturday (scheduling)" in summary
+    needs = summary.split("Needs your answer", 1)[1]
+    assert ". Can you give me a discount on rent?\n   Why:" in needs
+    assert ". Tour on Saturday (scheduling)\n" in needs
     # The caller's own rent request is flagged by code even though the model searched instead.
-    assert "Review: Can you lower the rent? (asked on the call)" in summary
+    assert ". Can you lower the rent? (asked on the call)\n" in needs
     assert final["deliveries"]["prospect"]["subject"].startswith("Recap of our call")
 
 
