@@ -146,6 +146,21 @@ export function InquiryDetail({
                 </p>
                 <p className="muted">{d.subject}</p>
                 <pre>{d.body}</pre>
+                {!!d.attachments?.length && (
+                  <ul className="attachments">
+                    {d.attachments.map((a) => (
+                      <li key={a.id}>
+                        <a
+                          href={`/api/properties/${inquiry.input.property_id}/photos/${a.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Attached: {a.name || a.id}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ))
           ) : (

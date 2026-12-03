@@ -577,9 +577,108 @@ label select {
   align-items: end;
   margin-bottom: 12px;
 }
+.profile-form label {
+  align-content: start;
+}
+.profile-grid textarea {
+  field-sizing: content;
+  min-height: 3.4em;
+  max-height: 14em;
+}
+.profile-meta {
+  margin-top: -12px;
+}
+.profile-warning {
+  padding: 12px 14px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  background: #fff8e5;
+}
+.fair-housing {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-tint);
+}
+.profile-form label.flagged textarea,
+.profile-form label.flagged input {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px rgb(154 103 0 / 20%);
+}
+.profile-sub {
+  margin: 20px 0 8px;
+  font-size: 15px;
+}
+.profile-table {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+}
+.profile-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 4px 6px;
+}
+.profile-table td {
+  padding: 4px 6px;
+}
+.profile-table input {
+  width: 100%;
+}
+.profile-row {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+.profile-row.rooms {
+  grid-template-columns: minmax(0, 1fr) 140px minmax(0, 2fr) auto;
+}
+.profile-row.tenants {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.photo-card {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.photo-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--subtle);
+}
+.photo-card figcaption {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+}
+.photo-card figcaption input {
+  flex: 1;
+  min-width: 0;
+}
+.button.upload {
+  display: inline-flex;
+  cursor: pointer;
+}
+.attachments {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
 @media (max-width: 620px) {
   .profile-photo,
-  .profile-question {
+  .profile-question,
+  .profile-row.rooms,
+  .profile-row.tenants {
     grid-template-columns: 1fr;
   }
 }

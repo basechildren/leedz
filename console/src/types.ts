@@ -21,7 +21,7 @@ export type Answer = {
   chunk_id?: string;
   version?: string;
   asked?: string;
-  source?: "manager" | "profile" | "privacy";
+  source?: "manager" | "profile" | "privacy" | "photos";
 };
 export type OpenQuestion = {
   question: string;
@@ -35,6 +35,7 @@ export type OpenQuestion = {
     | "tenant_privacy"
     | "profile_needed"
     | "tour_request"
+    | "conflict"
     | "";
   reason: string;
 };
@@ -65,6 +66,7 @@ export type Delivery = {
   mode: string;
   provider_id?: string;
   reason?: string;
+  attachments?: { id: string; name: string }[];
 };
 export type Inquiry = {
   id: string;

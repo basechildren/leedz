@@ -91,7 +91,7 @@ export function FollowUpForm({
                         checked={!!keep[o.question]}
                         onChange={(e) => setKeep({ ...keep, [o.question]: e.target.checked })}
                       />
-                      Save to property notes
+                      Save to property details
                     </label>
                   </>
                 )}
@@ -101,7 +101,7 @@ export function FollowUpForm({
           {terminal && (
             <div className="actions">
               <button className="button" type="button" onClick={onEditProfile}>
-                Edit property profile
+                Edit property details
               </button>
               <button className="button primary" disabled={!ready || sending} onClick={() => void send()}>
                 {sending ? "Sending…" : "Send follow-up"}
