@@ -8,7 +8,7 @@ Terraform will try to recreate anything it did not create itself.
 Each step says what the resource is, what LeadPulse uses it for and why it is configured that
 way, then gives the commands and a **check** with the output to expect. Steps marked **Exists in
 leadpulse-cu** were already present in the course project; run the check and skip the commands if
-it passes. When you are done, [step 12](#12-verify-everything) runs one script that checks it all.
+it passes. When you are done, [step 13](#13-verify-everything) runs one script that checks it all.
 
 ## How the pieces fit
 
@@ -23,6 +23,7 @@ flowchart LR
   worker -.->|optional| gemini[Vertex AI Gemini]
   tasks -.->|after 10 failed deliveries| dead{{leadpulse-dead}} --> inspect[[leadpulse-inspect]]
   sched[Cloud Scheduler<br/>leadpulse-sweep, every minute] -->|POST /ops/sweep<br/>OIDC as leadpulse-trigger| api
+  gmail([Gmail test inbox]) -.->|optional: users.watch| gevents{{leadpulse-gmail-events}} -.->|push, OIDC| api
   worker -.->|optional: call first| twilio[Twilio] <-->|signed webhooks + media stream| voice[leadpulse-voice<br/>Cloud Run, public]
   voice -.-> live[Gemini Live]
 ```
@@ -39,7 +40,9 @@ flowchart LR
    the second delivery back off.
 4. A message that keeps failing is moved to `leadpulse-dead` after 10 attempts, so it stops
    retrying and you can read it from `leadpulse-inspect`.
-5. Optional: with Twilio configured, an inquiry with a phone number is called first. The voice
+5. Optional: with Gmail configured, a new email triggers a Gmail notification that Pub/Sub pushes
+   to the API, which reads the new messages and stores them as inquiries (step 12).
+6. Optional: with Twilio configured, an inquiry with a phone number is called first. The voice
    service answers Twilio's webhooks and runs the conversation on Gemini Live.
 
 ## Concepts you'll meet
@@ -705,7 +708,186 @@ Vertex AI with your application-default credentials, so it spends credits.
    update `VOICE_BASE_URL` and run step 4 again. Delete the override file afterwards so
    `make voice-up` goes back to the simulated phone.
 
-## 12. Verify everything
+## 12. Optional: Gmail intake (push)
+
+**What:** LeadPulse reads a dedicated test inbox (`leadpulse.cu@gmail.com`) and turns each email
+into an inquiry. **How it works:** Gmail's `users.watch` publishes a small notification ("the
+mailbox changed; historyId is now N", no message content) to a Pub/Sub topic. A push subscription
+delivers it to the API's `/gmail/push`, which reads `history.list` from the last position it
+stored and creates one inquiry per new email through the same idempotent path as the API
+(`gmail:<message id>`), so the worker picks it up within a second or two. A Scheduler job runs
+`/ops/gmail-sync` every 5 minutes as a safety net, and another renews the watch daily, because a
+watch expires after 7 days. **Not set up in leadpulse-cu.**
+
+Sending is separate: with `DELIVERY_MODE=capture` (the default) the replies are stored on the
+inquiry and nothing is sent. Set `DELIVERY_MODE=gmail` only if you want real replies, and then
+only to the two addresses in `GMAIL_TEST_RECIPIENT` and `MANAGER_EMAIL`; the code refuses any
+other recipient.
+
+1. **OAuth client and consent screen.** In the Cloud console for `leadpulse-cu`:
+   *Google Auth Platform → Branding*: app name LeadPulse, your email as support and developer
+   contact. *Audience*: User type **External**, publishing status **Testing**, and add
+   `leadpulse.cu@gmail.com` under **Test users**. *Data access*: add the scope
+   `https://www.googleapis.com/auth/gmail.modify`. *Clients → Create client*: type **Desktop
+   app**, then download the JSON.
+
+   Testing mode keeps the app private to the listed test users and needs no Google review. The
+   trade-off: Google expires refresh tokens of Testing apps after 7 days, so repeat steps 2 and 3
+   weekly (or before a demo).
+
+2. **Authorize once** on your Mac, signed in to the browser as the test inbox. `gmail.modify` is
+   the one scope the code needs: read messages and history, `users.watch`, relabel, import and
+   send. It cannot permanently delete mail.
+
+   ```bash
+   gcloud services enable gmail.googleapis.com
+   uv run --with google-auth-oauthlib python scripts/gmail_auth.py ~/Downloads/client_secret_XXXX.json
+   ```
+
+   This writes `.leadpulse/authorized.json` (gitignored): the client id and secret plus a refresh
+   token, which is what `Credentials.from_authorized_user_file` reads.
+
+3. **Secret, and who may read it.** The API reads the inbox; the worker needs it only to send.
+
+   ```bash
+   gcloud secrets create gmail-authorized --replication-policy=automatic \
+     --data-file=.leadpulse/authorized.json
+   for sa in $API_SA $WORKER_SA; do
+     gcloud secrets add-iam-policy-binding gmail-authorized \
+       --member=serviceAccount:$sa --role=roles/secretmanager.secretAccessor
+   done
+   ```
+
+   After re-authorizing (step 2), add a new version instead:
+   `gcloud secrets versions add gmail-authorized --data-file=.leadpulse/authorized.json`.
+   Running services read `latest` when a new instance starts; force that with any `services update`.
+
+4. **Mount it and point the code at it.** `--update-secrets` with a path mounts the secret as a
+   file. `MANAGER_EMAIL` and `GMAIL_TEST_RECIPIENT` are the only addresses Gmail delivery will
+   send to.
+
+   ```bash
+   for svc in leadpulse-api leadpulse-worker; do
+     gcloud run services update $svc --region=$REGION \
+       --update-secrets=/secrets/gmail/authorized.json=gmail-authorized:latest \
+       --update-env-vars=GMAIL_CREDENTIALS_FILE=/secrets/gmail/authorized.json,MANAGER_EMAIL=$MANAGER_EMAIL,GMAIL_TEST_RECIPIENT=you@example.com
+   done
+   ```
+
+   For real replies add `,DELIVERY_MODE=gmail` to that variable list; leave it out to keep
+   capture mode.
+
+5. **Topic, and Gmail's right to publish.** Gmail publishes as its own service account,
+   `gmail-api-push@system.gserviceaccount.com`, so that account needs the publisher role on this
+   one topic. Without it `users.watch` fails with a permission error.
+
+   ```bash
+   gcloud pubsub topics create leadpulse-gmail-events
+   gcloud pubsub topics add-iam-policy-binding leadpulse-gmail-events \
+     --member=serviceAccount:gmail-api-push@system.gserviceaccount.com --role=roles/pubsub.publisher
+   ```
+
+6. **Push subscription to the API.** Same pattern as the worker's (step 8): an OIDC token as
+   `trigger` with the API's URL as audience. 60 s is plenty for one history read; failures go to
+   the same dead-letter topic.
+
+   ```bash
+   gcloud pubsub subscriptions create leadpulse-gmail-push --topic=leadpulse-gmail-events \
+     --ack-deadline=60 \
+     --push-endpoint="$API_URL/gmail/push" \
+     --push-auth-service-account=$TRIGGER_SA --push-auth-token-audience="$API_URL" \
+     --dead-letter-topic=leadpulse-dead --max-delivery-attempts=10 \
+     --min-retry-delay=10s --max-retry-delay=120s
+   gcloud pubsub subscriptions add-iam-policy-binding leadpulse-gmail-push \
+     --member=serviceAccount:$PUBSUB_AGENT --role=roles/pubsub.subscriber
+   ```
+
+   The API answers 204 when everything new is stored and 503 on a transient Gmail error, so
+   Pub/Sub retries; a burst of notifications is read in one pass.
+
+7. **The two Scheduler jobs.** `gmail-sync` catches anything a missed push left behind; it reads
+   from the same position as the push, so the two never create duplicates. `gmail-watch` renews
+   the 7-day watch every morning.
+
+   ```bash
+   gcloud scheduler jobs create http leadpulse-gmail-sync --location=$REGION \
+     --schedule='*/5 * * * *' --uri="$API_URL/ops/gmail-sync" --http-method=POST \
+     --oidc-service-account-email=$TRIGGER_SA --oidc-token-audience="$API_URL"
+   gcloud scheduler jobs create http leadpulse-gmail-watch --location=$REGION \
+     --schedule='0 6 * * *' --uri="$API_URL/ops/gmail-watch" --http-method=POST \
+     --oidc-service-account-email=$TRIGGER_SA --oidc-token-audience="$API_URL"
+   ```
+
+8. **Start the watch now** instead of waiting for 6:00. The first call also stores the starting
+   position, so mail that arrived earlier is left to the label poll.
+
+   ```bash
+   gcloud scheduler jobs run leadpulse-gmail-watch --location=$REGION
+   ```
+
+**Check:** send an email to the inbox from another account, mentioning a property ("Is parking
+included at Maple Flats?"). It appears in the console within a few seconds, and its timeline shows
+"Push notification received". Then:
+
+```bash
+infra/verify-cloud.sh --with-gmail
+```
+
+expects every Gmail line to pass and the Status page's Gmail row to read "Push active, expires …,
+last event … ago".
+
+**Which property?** An email is routed by its `LeadPulse/<property>` label if it has one, then a
+`+<property>` address (`leadpulse.cu+maple-flats@gmail.com`), then the property's name in the
+subject or body. An email that names no property is skipped and logged.
+
+**Load from the inbox.** `scripts/gmail_load.py` imports persona emails into the inbox with
+`users.messages.import`: they arrive in INBOX like real mail, keep the persona's From address and
+send nothing. Each carries a run id, which keeps it on the free path (deterministic extraction,
+emails captured). It prints when each one was picked up and by which path:
+
+```bash
+uv run python scripts/gmail_load.py --count 10 --property maple-flats \
+  --credentials .leadpulse/authorized.json --api-url "$API_URL"
+```
+
+## Open the console against the cloud
+
+The console is served by the private API, so open it through a local proxy that adds your
+identity token to every request:
+
+```bash
+gcloud run services proxy leadpulse-api --region=$REGION --port=8011
+```
+
+Then open http://localhost:8011. If gcloud says `cloud-run-proxy binary not installed`, install
+the component once with `gcloud components install cloud-run-proxy` (or, for a Homebrew gcloud
+where that is disabled, download `cloud-run-proxy` from its GitHub releases into your PATH). Port
+8011 leaves 8010 free for `make up`.
+
+What you will see:
+
+- **Inbox:** the inquiries in Firestore, newest first. **Hide load test** filters out load runs.
+- **Status:** the services this deployment actually has: API, worker, Firestore, Pub/Sub, Cloud
+  Storage and Cloud Scheduler, each with its latest result and time. Gemini, Gmail, email
+  delivery, Redis and voice appear in grey as **Not configured** unless you set them up; grey is
+  never an outage. The checks run when the page loads after a pause, so the first view takes up
+  to 2 seconds.
+- **Documents:** the three lease packets, read from the bucket under `HANDBOOK_PREFIX`.
+
+## Updating to a new image
+
+After changes on `main`, build and push as in step 2, then roll both services onto the new
+digest. Their env, secrets and IAM stay as they are:
+
+```bash
+gcloud run services update leadpulse-api --region=$REGION --image="$IMAGE"
+gcloud run services update leadpulse-worker --region=$REGION --image="$IMAGE"
+```
+
+Add `leadpulse-voice` if it exists. `infra/verify-cloud.sh` then reports
+"running image is the one built from HEAD".
+
+## 13. Verify everything
 
 [`verify-cloud.sh`](verify-cloud.sh) checks every step above in about 30 seconds and prints one
 PASS, WARN or FAIL line per check, with the fix for each failure. It only reads, apart from one
@@ -733,6 +915,7 @@ it would cost money or send mail:
 |---|---|
 | `--with-gemini` | run the smoke inquiry even though the worker uses Gemini (one extraction call) |
 | `--with-email` | run it even though `DELIVERY_MODE` is not `capture` (sends two real emails) |
+| `--with-gmail` | also check Gmail push: the topic and Gmail's publisher grant, the push subscription, the secret mount, the sync and watch jobs, the watch expiry and the last push; runs one `/ops/gmail-sync`, which only reads |
 | `--with-voice` | also check the voice service, its `allUsers` invoker, `VOICE_BASE_URL`, the Twilio secret and the worker's Twilio settings; never places a call |
 | `--no-smoke` | skip the smoke inquiry |
 

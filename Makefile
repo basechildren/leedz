@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: mailbox help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop voice-up voice-down brand
+.PHONY: mailbox help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop gmail-load voice-up voice-down brand
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -49,8 +49,12 @@ e2e: mailbox ## Recreate the stack with failpoints (2 workers) and run the end-t
 	docker compose -f docker-compose.yaml -f docker-compose.e2e.yaml up -d --build --force-recreate --remove-orphans --scale worker=2
 	E2E=1 uv run pytest tests/e2e -v
 
-gmail-drop: ## Drop the persona emails into the fake Gmail inbox (picked up by the scheduler)
+gmail-drop: ## Drop the persona emails into the fake Gmail inbox (picked up by push)
 	uv run python scripts/gmail_drop.py
+
+N ?= 10
+gmail-load: ## Import N persona emails into the Gmail inbox and time their pickup (N=10 PROPERTY=...)
+	uv run python scripts/gmail_load.py --count $(N) $(if $(PROPERTY),--property $(PROPERTY))
 
 voice-up: mailbox ## Start the stack plus the Gemini Live phone at :8030 (USES VERTEX AI CREDITS)
 	VOICE_MODE=simulated docker compose --profile voice up -d --build --remove-orphans

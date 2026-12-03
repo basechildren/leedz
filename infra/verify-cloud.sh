@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Verify a LeadPulse deployment on Google Cloud, end to end.
 #
-# Usage: infra/verify-cloud.sh [--with-gemini] [--with-voice] [--with-email] [--no-smoke]
+# Usage: infra/verify-cloud.sh [--with-gemini] [--with-gmail] [--with-voice] [--with-email] [--no-smoke]
 #   PROJECT, REGION and PROJECT_NUMBER come from the environment (defaults: the course project).
 #
 # Everything is read-only except one smoke inquiry, which is stored in Firestore like any other.
 # The smoke inquiry is skipped when it would cost money or send mail:
 #   - the worker uses Gemini      -> pass --with-gemini to run it anyway
 #   - DELIVERY_MODE is not capture -> pass --with-email to run it anyway
+# --with-gmail also checks Gmail push (topic, Gmail's publisher grant, push subscription, secret
+# mount, the sync and watch jobs, the watch expiry) and runs one /ops/gmail-sync, which only reads
+# the inbox (skipped when DELIVERY_MODE=gmail unless --with-email, since new mail would be answered).
 # Nothing here calls Twilio or places a call. Needs gcloud, curl and jq.
 # Exit status: 0 when no check failed, 1 otherwise. WARN never fails the run.
 
@@ -21,14 +24,15 @@ TRIGGER_SA="leadpulse-trigger@$PROJECT.iam.gserviceaccount.com"
 REPO="$REGION-docker.pkg.dev/$PROJECT/leadpulse/app"
 PUBSUB_AGENT="service-$PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com"
 
-WITH_GEMINI=0 WITH_VOICE=0 WITH_EMAIL=0 SMOKE=1
+WITH_GEMINI=0 WITH_GMAIL=0 WITH_VOICE=0 WITH_EMAIL=0 SMOKE=1
 for arg in "$@"; do
   case $arg in
     --with-gemini) WITH_GEMINI=1 ;;
+    --with-gmail) WITH_GMAIL=1 ;;
     --with-voice) WITH_VOICE=1 ;;
     --with-email) WITH_EMAIL=1 ;;
     --no-smoke) SMOKE=0 ;;
-    -h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -347,7 +351,62 @@ case $BACKLOG in
   *) warn "leadpulse-inspect holds $BACKLOG dead letters" "gcloud pubsub subscriptions pull leadpulse-inspect --limit=5" ;;
 esac
 
-# --- 12. optional: voice ----------------------------------------------------------------------
+# --- 12. optional: Gmail intake --------------------------------------------------------------
+# Push needs four things in a row: Gmail may publish to the topic (gmail-api-push grant), the push
+# subscription reaches the API with an OIDC token, the API can read the inbox (the secret), and a
+# watch that has not expired. A missing piece leaves only the 5-minute poll.
+if [ "$WITH_GMAIL" = 1 ]; then
+  section "Gmail intake (optional)"
+  GMAIL_PUSHER="serviceAccount:gmail-api-push@system.gserviceaccount.com"
+  check "gmail.googleapis.com enabled" "gcloud services enable gmail.googleapis.com" is_one_of gmail.googleapis.com "$ENABLED"
+  check "topic leadpulse-gmail-events exists" "gcloud pubsub topics create leadpulse-gmail-events" \
+    is_one_of "projects/$PROJECT/topics/leadpulse-gmail-events" "$TOPICS"
+  EVENTS_POLICY=$(gc pubsub topics get-iam-policy leadpulse-gmail-events --format=json 2>/dev/null || echo '{}')
+  check "Gmail may publish to it (gmail-api-push@system.gserviceaccount.com)" \
+    "gcloud pubsub topics add-iam-policy-binding leadpulse-gmail-events --member=$GMAIL_PUSHER --role=roles/pubsub.publisher" \
+    has_binding "$EVENTS_POLICY" roles/pubsub.publisher "$GMAIL_PUSHER"
+  GSUB=$(gc pubsub subscriptions describe leadpulse-gmail-push --format=json 2>/dev/null || echo '{}')
+  gendpoint=$(jq -r '.pushConfig.pushEndpoint // ""' <<<"$GSUB")
+  check "leadpulse-gmail-push pushes to <api URL>/gmail/push ($gendpoint)" "see manual-setup.md, Gmail push" \
+    is_one_of "${gendpoint%/gmail/push}" "$API_URLS"
+  check "it uses OIDC as leadpulse-trigger with the API URL as audience" "update --push-auth-service-account / --push-auth-token-audience" \
+    is_one_of "$(jq -r '.pushConfig.oidcToken.audience // ""' <<<"$GSUB")" "$API_URLS"
+  check "it dead-letters to leadpulse-dead" "update --dead-letter-topic=leadpulse-dead" \
+    test "$(jq -r '.deadLetterPolicy.deadLetterTopic // ""' <<<"$GSUB")" = "projects/$PROJECT/topics/leadpulse-dead"
+  check "secret gmail-authorized exists" "create it from authorized.json" gc secrets describe gmail-authorized
+  for svc in api worker; do
+    if [ "$svc" = api ]; then json=$API_JSON; else json=$WORKER_JSON; fi
+    check "leadpulse-$svc mounts the secret at /secrets/gmail" "--update-secrets=/secrets/gmail/authorized.json=gmail-authorized:latest" \
+      jq -e 'any(.spec.template.spec.containers[0].volumeMounts[]?; .mountPath == "/secrets/gmail")' <<<"$json"
+    check "leadpulse-$svc GMAIL_CREDENTIALS_FILE=/secrets/gmail/authorized.json" "--update-env-vars=GMAIL_CREDENTIALS_FILE=/secrets/gmail/authorized.json" \
+      test "$(env_of "$json" GMAIL_CREDENTIALS_FILE)" = /secrets/gmail/authorized.json
+  done
+  for job in leadpulse-gmail-sync leadpulse-gmail-watch; do
+    JJSON=$(gc scheduler jobs describe "$job" --location "$REGION" --format=json 2>/dev/null || echo '{}')
+    check "$job is ENABLED" "create it (manual-setup.md, Gmail push)" test "$(jq -r '.state // ""' <<<"$JJSON")" = ENABLED
+    if [ "$(jq -r '.lastAttemptTime // ""' <<<"$JJSON")" = "" ]; then
+      :
+    elif [ "$(jq -r '.status.code // 0' <<<"$JJSON")" = 0 ]; then
+      pass "$job last attempt OK"
+    else
+      warn "$job last attempt failed" "gcloud logging read 'resource.type=cloud_scheduler_job' --limit=5"
+    fi
+  done
+  GSTATUS=$(jq -r '[.groups[].services[] | select(.id == "gmail")][0] | "\(.state)|\(.detail)"' <<<"$STATUS" 2>/dev/null || echo "|")
+  case $GSTATUS in
+    operational\|*) pass "Status page: ${GSTATUS#*|}" ;;
+    *) fail "Status page Gmail row: ${GSTATUS:-missing}" "POST /ops/gmail-watch once, and check the secret mount" ;;
+  esac
+  case $GSTATUS in *"last event none yet"*) warn "no push received yet" "send a test email to the inbox, then rerun" ;; esac
+  if [ "$(env_of "$API_JSON" DELIVERY_MODE)" = gmail ] && [ "$WITH_EMAIL" = 0 ]; then
+    warn "skipped /ops/gmail-sync: DELIVERY_MODE=gmail would answer any new mail" "rerun with --with-email"
+  else
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 -X POST -H "Authorization: Bearer $TOKEN" "$API_URL/ops/gmail-sync")
+    if [ "$code" = 200 ]; then pass "POST /ops/gmail-sync returned 200"; else fail "POST /ops/gmail-sync returned $code" "gcloud run services logs read leadpulse-api --region $REGION"; fi
+  fi
+fi
+
+# --- 13. optional: voice ----------------------------------------------------------------------
 # Never places a call. A FAIL on VOICE_BASE_URL breaks Twilio's signature check (every webhook
 # gets 403); a missing allUsers binding makes Twilio's webhooks fail before they reach the app.
 if [ "$WITH_VOICE" = 1 ]; then
