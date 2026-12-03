@@ -84,3 +84,41 @@ def test_load_endpoint_and_inbox_filter(cfg):
         assert [r["input"]["source_id"] for r in hidden] == ["real-1"]
         assert client.get("/api/load/Bad!").status_code == 400
         assert client.post("/api/load/run7/gmail", json={"count": 2}).status_code == 409
+
+
+def test_runs_record_the_worker_setup_they_ran_against(cfg):
+    with TestClient(create_app(cfg)) as client:
+        body = {"size": 4, "workers": 2, "group": "sweep1", "setup": {"min_instances": 2}}
+        assert client.post("/api/load/wk2run", json=body).status_code == 201
+        client.post("/api/load/other1", json={"size": 1})
+        assert client.post("/api/load/bad1", json={"size": 500}).status_code == 400
+        assert client.post("/api/load/bad2", json={"size": 1, "workers": 0}).status_code == 400
+        assert client.post("/api/load/BAD", json={"size": 1}).status_code == 400
+        runs = client.get("/api/load").json()
+        assert [r["run"] for r in runs] == ["other1", "wk2run"]  # newest first
+        assert runs[1]["label"] == "2 workers" and runs[1]["setup"] == {"min_instances": "2"}
+        for n in range(4):
+            client.post(
+                "/api/inquiries",
+                headers={"Idempotency-Key": f"load-wk2run-{n}"},
+                json={"property_id": "pine-court", "message": "Is parking included?",
+                      "load_run": "wk2run"},
+            )  # fmt: skip
+        deadline = time.monotonic() + 20
+        while (m := client.get("/api/load/wk2run").json())["completed"] < 4:
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        assert m["info"]["workers"] == 2 and m["info"]["group"] == "sweep1"
+        assert client.get("/api/load/nope1").json()["info"] is None
+
+
+def test_the_registry_keeps_recent_runs_once():
+    from leadpulse import loadtest
+
+    registry = None
+    for n in range(loadtest.KEEP_RUNS + 5):
+        registry = loadtest.register(registry, loadtest.run_info(f"r{n:04d}", {"size": 1}))
+    registry = loadtest.register(registry, loadtest.run_info("r0104", {"size": 2}))
+    runs = registry["runs"]
+    assert len(runs) == loadtest.KEEP_RUNS and runs[0] == {**runs[0], "run": "r0104", "size": 2}
+    assert [r["run"] for r in runs].count("r0104") == 1

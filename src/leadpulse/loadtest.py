@@ -17,6 +17,8 @@ from leadpulse.models import PROPERTIES, TERMINAL
 
 MAX_RUN = 200
 RUN_ID = re.compile(r"^[a-z0-9]{4,16}$")
+REGISTRY = "load-runs"  # meta document listing recent runs and the setup each ran against
+KEEP_RUNS = 100
 HEADER = "X-LeadPulse-Load-Run"
 QUESTIONS = [
     "Can I bring my indoor cat? Would the owner consider a lower rent?",
@@ -118,3 +120,41 @@ def email(run_id: str, n: int, prop: str, question: str) -> bytes:
     msg[HEADER] = run_id
     msg.set_content(question)
     return bytes(msg)
+
+
+def run_info(run_id: str, body: dict, now: float | None = None) -> dict:
+    """Validate what a client says about a run: its size, source and the worker setup."""
+    size = int(body.get("size", 0))
+    if not 1 <= size <= MAX_RUN:
+        raise ValueError(f"size must be 1 to {MAX_RUN}")
+    source = body.get("source", "api")
+    if source not in ("api", "gmail"):
+        raise ValueError("source must be api or gmail")
+    workers = body.get("workers")
+    if workers is not None and not (isinstance(workers, int) and 1 <= workers <= 100):
+        raise ValueError("workers must be a whole number from 1 to 100")
+    group = body.get("group")
+    if group is not None and not RUN_ID.fullmatch(str(group)):
+        raise ValueError("a group id is 4 to 16 lowercase letters or digits")
+    setup = body.get("setup") or {}
+    if not isinstance(setup, dict) or len(setup) > 10:
+        raise ValueError("setup is an object of at most 10 settings")
+    setup = {str(k)[:40]: str(v)[:80] for k, v in setup.items()}
+    named = f"{workers} worker{'s' if workers != 1 else ''}" if workers else ""
+    label = str(body.get("label") or named)[:60]
+    return {
+        "run": run_id,
+        "size": size,
+        "source": source,
+        "label": label,
+        "workers": workers,
+        "group": group,
+        "setup": setup,
+        "started": time.time() if now is None else now,
+    }
+
+
+def register(registry: dict | None, info: dict) -> dict:
+    """The registry with this run first (replacing an earlier entry for the same id)."""
+    runs = [r for r in (registry or {}).get("runs", []) if r["run"] != info["run"]]
+    return {"runs": [info, *runs][:KEEP_RUNS]}

@@ -114,4 +114,15 @@ export type LoadMetrics = {
   e2e_ms: Percentiles | null;
   stages: (Percentiles & { name: string })[];
   series: { t: number; ms: number }[];
+  info: LoadRunInfo | null;
+};
+export type LoadRunInfo = {
+  run: string;
+  size: number;
+  source: "api" | "gmail";
+  label: string;
+  workers: number | null;
+  group: string | null;
+  setup: Record<string, string>;
+  started: number;
 };

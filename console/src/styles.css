@@ -780,6 +780,79 @@ table.stages th {
   font-weight: 400;
   font-size: 12px;
 }
+.segmented {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 24px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.segmented button {
+  border: 0;
+  padding: 6px 14px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.segmented button + button {
+  border-left: 1px solid var(--line);
+}
+.segmented button.active {
+  background: var(--accent-tint);
+  color: var(--text);
+  font-weight: 500;
+}
+.compare-hint {
+  flex: 1;
+  min-width: 240px;
+  font-size: 13px;
+}
+.run-picker {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.run-picker label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+table.stages.compare {
+  margin-top: 16px;
+}
+.compare-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 32px;
+}
+.compare-chart .bar-fill {
+  fill: var(--accent);
+}
+.compare-chart .value-label {
+  fill: var(--text);
+  font-size: 11px;
+}
+.chart .series.dashed {
+  stroke-dasharray: 6 4;
+}
+.chart .series.dotted {
+  stroke-dasharray: 2 3;
+}
+.chart .series.muted-line {
+  stroke: var(--muted);
+}
+.compare-chart .point {
+  fill: var(--accent);
+}
+.compare-chart .point.queue {
+  fill: var(--muted);
+}
 .service-ms {
   display: flex;
   flex-wrap: wrap;
@@ -803,6 +876,9 @@ table.stages th {
   color: var(--muted);
 }
 @media (max-width: 720px) {
+  .compare-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

@@ -998,6 +998,51 @@ which Firestore's automatic single-field index serves. Update **both** services:
 does not know the load tag and would run load inquiries through Gemini. Gmail as a load source
 appears only after step 12.
 
+## Comparing worker counts (1, 2, 4, 8)
+
+[`scripts/worker_sweep.sh`](../scripts/worker_sweep.sh) runs one tagged load run per worker count
+and labels each "N workers". The console's Load test page, under **Compare runs**, then shows them
+side by side: throughput, end-to-end p50/p95/p99 and queue wait. Every run records the setup it
+ran against: platform, min and max instances, and concurrency. It needs the new image on both
+services (see above), plus `gcloud`, `jq` and `uv` on your machine:
+
+```bash
+PROJECT=$PROJECT REGION=$REGION scripts/worker_sweep.sh --size 200            # 1 2 4 8
+PROJECT=$PROJECT REGION=$REGION scripts/worker_sweep.sh --size 200 --workers "1 4"
+```
+
+For each N it sets `leadpulse-worker` to `--min-instances=N --max-instances=N`, so cold starts
+stay out of the numbers. It waits 20 seconds, sends 200 inquiries through the API with your
+identity token, and waits until they finish. When the script ends, it puts back the worker's
+original min and max. That also happens on Ctrl-C or an error, because the restore runs from an
+`EXIT` trap. Each update rolls out a new worker revision, so the sweep leaves four or five
+revisions behind; traffic stays on the latest one.
+
+Cost: min instances bill while set, whether busy or not. Eight instances of 1 vCPU and 1 GiB cost
+about $0.01 a minute at list prices, so a full sweep of 1+2+4+8 costs a few cents. Load inquiries
+use the deterministic extractor and captured email, so there are no Gemini calls and no mail.
+If the script is killed with `kill -9` or the laptop sleeps, the trap cannot run. Check and put
+the values back by hand:
+
+```bash
+gcloud run services describe leadpulse-worker --region=$REGION \
+  --format='value(spec.template.metadata.annotations)' | tr ';' '\n' | grep -i scale
+gcloud run services update leadpulse-worker --region=$REGION --min-instances=0 --max-instances=2
+```
+
+Locally, `make worker-sweep` does the same with `docker compose --scale worker=N` behind the
+nginx `workers` proxy. See [`docs/evidence/local-load.md`](../docs/evidence/local-load.md) for
+the numbers.
+
+**Why there is no "Run sweep" button in the console.** To change the worker's instance counts,
+the API's service account would need `roles/run.developer` on the `leadpulse-worker` service.
+Bind it on that one service, not the project. It would also need `roles/iam.serviceAccountUser`
+on the worker's service account, because deploying a revision acts as that account. That would
+let anyone who can reach the API redeploy the worker, change its env, or point it at another image
+as the worker's identity. It would also let them leave min instances billing if a request died
+halfway through. A script run under your own gcloud login keeps that power with you, and its
+`EXIT` trap restores the settings. The console only reads and compares the runs.
+
 ## 13. Verify everything
 
 [`verify-cloud.sh`](verify-cloud.sh) checks every step above in about 30 seconds and prints one

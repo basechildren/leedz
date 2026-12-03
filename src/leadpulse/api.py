@@ -238,11 +238,30 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             raise HTTPException(400, "A run id is 4 to 16 lowercase letters or digits")
         return run
 
+    def registered() -> list[dict]:
+        return (svc().store.meta(loadtest.REGISTRY) or {}).get("runs", [])
+
+    @app.get("/api/load")
+    def load_runs():
+        """Recent load runs with the worker setup each ran against (newest first)."""
+        return registered()
+
+    @app.post("/api/load/{run}", status_code=201)
+    def start_load_run(run: str, body: dict):
+        """Record a run before its inquiries are sent: size, source and the worker setup."""
+        try:
+            info = loadtest.run_info(run_id(run), body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        svc().store.mutate_meta(loadtest.REGISTRY, lambda old: loadtest.register(old, info))
+        return info
+
     @app.get("/api/load/{run}")
     def load_metrics(run: str):
         """Live numbers for one load test run, from the stored timestamps of its inquiries."""
         rows = svc().store.by_load_run(run_id(run), loadtest.MAX_RUN + 10)
-        return loadtest.metrics(run, rows)
+        info = next((r for r in registered() if r["run"] == run), None)
+        return {**loadtest.metrics(run, rows), "info": info}
 
     @app.post("/api/load/{run}/gmail")
     def load_from_gmail(run: str, body: dict):

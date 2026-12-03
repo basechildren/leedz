@@ -1,5 +1,49 @@
 # Local load test
 
+## Worker sweep: 1, 2, 4 and 8 workers (`make worker-sweep`)
+
+Produced by `scripts/worker_sweep.sh --local --size 200` on 2026-12-03, three sweeps back to back.
+For each N the script scales the compose `worker` service to N containers behind the nginx
+`workers` proxy, which stands in for Cloud Run's load balancer, then sends one tagged run of 200
+inquiries through the API, 8 at a time from one client. It waits until all 200 are finished and
+records the run as "N workers" in the run registry. Latencies come from each inquiry's stored
+timestamps: end to end is accepted → completed, and queue is published → claimed by a worker.
+Every run finished 200/200 with no failures. The console's Load test page, under **Compare runs**,
+shows the latest sweep ([screenshot](screens/load-test-compare.png)).
+
+| sweep | workers | per second | p50 ms | p95 ms | p99 ms | queue p50 ms |
+|---|---|---|---|---|---|---|
+| 1 | 1 | 109.6 | 763 | 1081 | 1095 | 604 |
+| 1 | 2 | 19.8 | 483 | 753 | 4071 | 392 |
+| 1 | 4 | 19.7 | 271 | 2050 | 2072 | 205 |
+| 1 | 8 | 18.4 | 150 | 323 | 4095 | 53 |
+| 2 | 1 | 97.1 | 591 | 880 | 893 | 475 |
+| 2 | 2 | 173.2 | 482 | 636 | 640 | 401 |
+| 2 | 4 | 96.4 | 259 | 315 | 2061 | 161 |
+| 2 | 8 | 24.5 | 278 | 2065 | 2144 | 182 |
+| 3 | 1 | 106.0 | 840 | 1195 | 1204 | 723 |
+| 3 | 2 | 93.1 | 283 | 376 | 2095 | 205 |
+| 3 | 4 | 91.5 | 240 | 2074 | 2092 | 180 |
+| 3 | 8 | 18.4 | 179 | 2079 | 6098 | 76 |
+
+What it shows:
+
+- **More workers cut the queue wait and the median.** Median queue wait fell from 475–723 ms
+  with one worker to 53–182 ms with eight. Median end-to-end latency fell from 591–840 ms to
+  150–278 ms. A worker spends about 20 ms on an inquiry, so one worker keeps up with the arrival
+  rate, but inquiries wait in line behind each other.
+- **Throughput here is set by the client and the emulator, not by the workers.** One client
+  sending 8 at a time caps the arrival rate at about 100 a second. A run's throughput is
+  completions divided by the time from first accept to last completion, so a single straggler
+  stretches it. Stragglers come from the Pub/Sub emulator, which re-pushes a message after about
+  2 seconds when a push lands on a worker that is still starting or busy. The p99 of about 2,000
+  and 4,000 ms is that same 2-second step, and it appears more often with 8 workers. That
+  explains throughput drops such as 18 per second; the worker tier was not overloaded.
+- To measure capacity rather than latency, the client would have to send faster than the
+  workers can process (`load_run.py` with more inquiries in flight, or several clients). In the
+  cloud, Pub/Sub push and Cloud Run scaling replace the emulator and nginx; see the cloud sweep in
+  `infra/manual-setup.md`.
+
 Produced by `make bench` (scripts/bench_stack.py) on 2026-12-01 23:41 MST.
 
 Setup: the docker compose stack (API, nginx, `worker` × N, Pub/Sub and Firestore

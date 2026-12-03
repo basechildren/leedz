@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: mailbox help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop gmail-load voice-up voice-down brand eval
+.PHONY: mailbox help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop gmail-load voice-up voice-down brand eval worker-sweep
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -41,6 +41,9 @@ bench: ## Load test the compose stack with 1 and 4 workers; writes docs/evidence
 
 eval: ## Score retrieval, field extraction and escalation on eval/questions.jsonl; writes docs/evidence/eval.md
 	uv run python scripts/eval.py
+
+worker-sweep: ## Run SIZE (200) tagged inquiries against 1, 2, 4 and 8 local workers; compare them in the console
+	scripts/worker_sweep.sh --local --size $(or $(SIZE),200)
 
 packets: ## Rebuild the property packets from documents/templates and documents/properties
 	uv run python scripts/make_packets.py

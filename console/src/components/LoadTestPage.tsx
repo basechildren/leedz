@@ -2,6 +2,7 @@ import { useState } from "react";
 import { request } from "../api";
 import type { Config, LoadMetrics, StatusReport } from "../types";
 import { usePoll } from "../usePoll";
+import { CompareRuns } from "./CompareRuns";
 
 const SIZES = [10, 50, 100, 200];
 const BATCH = 8; // requests in flight at once from this browser
@@ -28,16 +29,16 @@ function Chart({ points }: { points: LoadMetrics["series"] }) {
   }
   const maxT = Math.max(...points.map((p) => p.t), 1);
   const maxMs = Math.max(...points.map((p) => p.ms), 1);
-  const x = (t: number) => (t / maxT) * (width - 48) + 44;
+  const x = (t: number) => (t / maxT) * (width - 64) + 60;
   const y = (v: number) => height - 20 - (v / maxMs) * (height - 32);
   const line = points.map((p) => `${x(p.t).toFixed(1)},${y(p.ms).toFixed(1)}`).join(" ");
   return (
     <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img"
       aria-label={`End-to-end latency over ${maxT.toFixed(1)} seconds, up to ${Math.round(maxMs)} ms`}>
-      <line className="axis" x1={44} y1={height - 20} x2={width - 4} y2={height - 20} />
-      <line className="axis" x1={44} y1={12} x2={44} y2={height - 20} />
-      <text className="axis-label" x={40} y={16} textAnchor="end">{Math.round(maxMs)} ms</text>
-      <text className="axis-label" x={40} y={height - 20} textAnchor="end">0</text>
+      <line className="axis" x1={60} y1={height - 20} x2={width - 4} y2={height - 20} />
+      <line className="axis" x1={60} y1={12} x2={60} y2={height - 20} />
+      <text className="axis-label" x={56} y={16} textAnchor="end">{Math.round(maxMs)} ms</text>
+      <text className="axis-label" x={56} y={height - 20} textAnchor="end">0</text>
       <text className="axis-label" x={width - 4} y={height - 4} textAnchor="end">{maxT.toFixed(1)} s</text>
       <polyline className="series" points={line} />
     </svg>
@@ -53,6 +54,7 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
   const [chosen, setChosen] = useState<string[]>([]);
   const [run, setRun] = useState<Run | null>(null);
   const [metrics, setMetrics] = useState<LoadMetrics | null>(null);
+  const [view, setView] = useState<"run" | "compare">("run");
 
   const props = chosen.length ? chosen : Object.keys(properties);
   const running = !!run && !run.error && (!metrics || metrics.completed < run.size);
@@ -72,6 +74,12 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
     setRun(current);
     setMetrics(null);
     try {
+      // Recorded first, so Compare runs lists it with its size and source.
+      await request(`/api/load/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ size, source }),
+      });
       if (source === "gmail") {
         await request(`/api/load/${id}/gmail`, {
           method: "POST",
@@ -116,6 +124,13 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
         inquiries always use deterministic extraction and only capture their emails, so a run
         spends no model credits and sends no mail.
       </p>
+      <div className="segmented" role="tablist" aria-label="Load test view">
+        <button role="tab" aria-selected={view === "run"} className={view === "run" ? "active" : ""}
+          onClick={() => setView("run")}>New run</button>
+        <button role="tab" aria-selected={view === "compare"} className={view === "compare" ? "active" : ""}
+          onClick={() => setView("compare")}>Compare runs</button>
+      </div>
+      {view === "compare" ? <CompareRuns /> : <>
 
       <section className="load-controls" aria-label="Run settings">
         <label>
@@ -186,6 +201,8 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
           </table>
         </>
       )}
+
+      </>}
 
       <h2>Services right now</h2>
       <ul className="service-ms tabular">
