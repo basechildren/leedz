@@ -23,7 +23,9 @@ def stack_ready():
                 for s in group["services"]
                 if s["state"] != "not_configured"
             ]
-            if services and all(s["history"] and s["state"] == "operational" for s in services):
+            # The last raw result, not just the state: one bad check still reads "operational".
+            good = [s["history"] and s["history"][-1]["state"] == "operational" for s in services]
+            if services and all(good):
                 return
         except OSError:
             pass

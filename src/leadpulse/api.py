@@ -44,7 +44,10 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
 
     checks, unconfigured = service_status.deployment_checks(cfg, svc)
     monitor = service_status.Monitor(
-        checks, interval=cfg.status_interval_seconds, unconfigured=unconfigured
+        checks,
+        interval=cfg.status_interval_seconds,
+        unconfigured=unconfigured,
+        grace=cfg.status_grace_seconds,
     )
 
     @asynccontextmanager
@@ -101,10 +104,18 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
                 t = threading.Thread(target=loop, daemon=True)
                 t.start()
                 threads.append(t)
-        if cfg.role == "api":
-            monitor.start()
+        if cfg.role == "worker":
+
+            def report():
+                # The Status page runs on the API; it reads the worker's modes from here.
+                try:
+                    settings = service_status.worker_settings(cfg)
+                    svc().store.mutate_meta(service_status.WORKER_CONFIG, lambda _: settings)
+                except Exception:
+                    log.exception("could not record the worker settings")
+
+            threading.Thread(target=report, daemon=True).start()
         yield
-        monitor.stop()
         stop.set()
         for t in threads:
             t.join(timeout=10)

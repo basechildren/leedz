@@ -53,7 +53,8 @@ Terraform set the rest; these are the ones you are likely to change:
 | `CACHE_MODE` | `memory` | Retrieval cache: `memory`, `redis` (with `REDIS_URL`) or `off` |
 | `WORKER_THREADS` | `1` | In-process workers for the `local` profile |
 | `LEASE_SECONDS` | `120` | How long a worker's claim on an inquiry lasts |
-| `STATUS_INTERVAL_SECONDS` | `10` | How often the Status page re-checks each service |
+| `STATUS_INTERVAL_SECONDS` | `10` | Minimum seconds between Status checks (they run when the page asks) |
+| `STATUS_GRACE_SECONDS` | `60` | A new instance's warm-up: results show as "Warming up" and open no incidents |
 | `HANDBOOK_BUCKET` | empty | Cloud Storage bucket with the lease packets; empty reads the bundled packets |
 
 ## Submit from the CLI

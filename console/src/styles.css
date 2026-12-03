@@ -537,9 +537,8 @@ label select {
   margin: -4px 0 0 16px;
   font-size: 12px;
 }
-.services li.unconfigured .service-name {
-  color: var(--muted);
-  font-weight: 400;
+.not-enabled {
+  margin-top: 4px;
 }
 .state.warn {
   color: var(--warn);

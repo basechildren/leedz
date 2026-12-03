@@ -868,10 +868,14 @@ What you will see:
 
 - **Inbox:** the inquiries in Firestore, newest first. **Hide load test** filters out load runs.
 - **Status:** the services this deployment actually has: API, worker, Firestore, Pub/Sub, Cloud
-  Storage and Cloud Scheduler, each with its latest result and time. Gemini, Gmail, email
-  delivery, Redis and voice appear in grey as **Not configured** unless you set them up; grey is
-  never an outage. The checks run when the page loads after a pause, so the first view takes up
-  to 2 seconds.
+  Storage and Cloud Scheduler, each with its latest result and time, plus Gemini and email
+  delivery when the **worker** uses them (the worker records its settings in Firestore at
+  startup, since the API's own env may differ). Services you have not turned on are named once
+  in a "Not enabled" line at the bottom. Checks run only while the page is open, at most every
+  10 seconds, inside the page's own request, so they are timed while the API has CPU. A new
+  instance shows "Warming up" for its first minute, a service turns slow or down only after two
+  bad checks in a row, and each service has its own slow threshold (500 ms for Firestore and
+  Pub/Sub, 800 ms for Cloud Storage, 1 s for the scheduler and worker checks).
 - **Load test:** sends 10, 50, 100 or 200 inquiries from your browser (8 at a time, each with
   its own `Idempotency-Key`) or, with Gmail set up, imports them into the inbox and lets the push
   pick them up. Every inquiry carries the run id, and the worker always handles a load inquiry

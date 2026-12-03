@@ -85,7 +85,11 @@ def test_stack_is_healthy():
     deadline = time.monotonic() + 40  # the scheduler's first sweep and watch run a few s in
     while True:
         found = services()
-        states = {name: s["state"] for name, s in found.items() if s["state"] != "not_configured"}
+        states = {
+            name: s["history"][-1]["state"] if s["history"] else s["state"]
+            for name, s in found.items()
+            if s["state"] != "not_configured"
+        }
         if states == dict.fromkeys(expected, "operational") or time.monotonic() > deadline:
             break
         time.sleep(1)
@@ -358,3 +362,23 @@ def test_load_panel_runs_a_tagged_batch_and_reports_metrics():
     assert not [r for r in hidden if r["input"].get("load_run") == run_id]
     _, shown = call("/api/inquiries?hide_load=false&limit=200")
     assert len([r for r in shown if r["input"].get("load_run") == run_id]) == 10
+
+
+def test_status_page_names_unused_services_once_at_the_end():
+    """Services this deployment does not use are not listed; a footer names them."""
+    from playwright.sync_api import sync_playwright
+
+    off = [s["name"] for s in services().values() if s["state"] == "not_configured"]
+    assert "Gemini" in off
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page()
+        page.goto(API)
+        page.get_by_role("button", name="Status", exact=True).click()
+        footer = page.locator(".not-enabled")
+        footer.wait_for()
+        assert footer.inner_text() == "Not enabled: " + ", ".join(off)
+        listed = page.locator(".services .service-name").all_inner_texts()
+        assert "API" in listed and not set(off) & set(listed)
+        assert page.get_by_text("Not configured").count() == 0
+        browser.close()

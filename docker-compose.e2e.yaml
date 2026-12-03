@@ -9,6 +9,7 @@ services:
     environment:
       <<: *e2e-env
       STATUS_INTERVAL_SECONDS: "2"
+      STATUS_GRACE_SECONDS: "3"
   worker:
     environment: *e2e-env
   init:

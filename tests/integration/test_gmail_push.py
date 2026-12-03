@@ -180,7 +180,9 @@ def test_our_own_mail_is_ignored(workflow, mailbox):
 def test_push_endpoint(workflow, mailbox, monkeypatch):
     monkeypatch.setattr(requests, "Session", lambda: Session(mailbox.client))
     drop(mailbox, "m1")
-    fast_status = workflow.cfg.model_copy(update={"status_interval_seconds": 0.01})
+    fast_status = workflow.cfg.model_copy(
+        update={"status_interval_seconds": 0.01, "status_grace_seconds": 0}
+    )
     with TestClient(create_app(fast_status, workflow)) as client:
         assert client.post("/ops/gmail-watch").status_code == 200
         drop(mailbox, "m2")

@@ -45,7 +45,8 @@ def wait_healthy(timeout: float = 180) -> None:
                 for s in group["services"]
                 if s["state"] != "not_configured"
             ]
-            if services and all(s["history"] and s["state"] == "operational" for s in services):
+            good = [s["history"] and s["history"][-1]["state"] == "operational" for s in services]
+            if services and all(good):
                 return
         except OSError:
             pass

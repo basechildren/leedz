@@ -11,7 +11,8 @@ const STATE: Record<ServiceState, [string, string]> = {
   operational: ["Normal", "ok"],
   degraded: ["Slow", "warn"],
   down: ["Down", "bad"],
-  not_configured: ["Not configured", "idle"],
+  not_configured: ["Not enabled", "idle"],
+  warming_up: ["Warming up", "idle"],
 };
 
 function History({ service, window }: { service: ServiceStatus; window: number }) {
@@ -43,6 +44,11 @@ export function StatusPage({ report, environment }: { report: StatusReport | nul
   }
   const [headline, tone] = OVERALL[report.overall];
   const minutes = Math.round((report.window * report.interval) / 60);
+  // Services this deployment does not use are left out of the list and named once at the end.
+  const off = report.groups.flatMap((g) => g.services).filter((s) => s.state === "not_configured");
+  const groups = report.groups
+    .map((g) => ({ ...g, services: g.services.filter((s) => s.state !== "not_configured") }))
+    .filter((g) => g.services.length);
   return (
     <div className="content">
       <h1>Status</h1>
@@ -51,30 +57,24 @@ export function StatusPage({ report, environment }: { report: StatusReport | nul
         {headline}
       </p>
 
-      {report.groups.map((group) => (
+      {groups.map((group) => (
         <section className="group" key={group.name}>
           <h2>{group.name}</h2>
           <ul className="services">
             {group.services.map((s) => (
-              <li key={s.id} className={s.state === "not_configured" ? "unconfigured" : undefined}>
+              <li key={s.id}>
                 <div className="service-line">
                   <span className={"dot " + STATE[s.state][1]} aria-hidden="true" />
                   <span className="service-name">{s.name}</span>
                   <span className="muted service-desc">{s.description}</span>
-                  <span className="muted tabular service-stat">
-                    {s.state === "not_configured" ? (
-                      "Not configured"
-                    ) : (
-                      <>
-                        {s.state !== "operational" && <span className={"state " + STATE[s.state][1]}>{STATE[s.state][0]} · </span>}
-                        {s.ms !== null ? `${Math.round(s.ms)} ms · ` : ""}
-                        {s.uptime !== null ? `${s.uptime}%` : "—"}
-                      </>
-                    )}
+                  <span className="muted tabular service-stat" title={`Slow above ${s.slow_ms} ms`}>
+                    {s.state !== "operational" && <span className={"state " + STATE[s.state][1]}>{STATE[s.state][0]} · </span>}
+                    {s.ms !== null ? `${Math.round(s.ms)} ms · ` : ""}
+                    {s.uptime !== null ? `${s.uptime}%` : "—"}
                   </span>
                 </div>
                 {s.detail && s.detail !== "ok" && <p className="muted service-detail">{s.detail}</p>}
-                {s.state !== "not_configured" && <History service={s} window={report.window} />}
+                <History service={s} window={report.window} />
               </li>
             ))}
           </ul>
@@ -105,11 +105,21 @@ export function StatusPage({ report, environment }: { report: StatusReport | nul
       </section>
 
       <p className="footnote muted">
-        Checked every {report.interval} s against {environment}, and again whenever this page
-        loads after a gap. Grey services are not part of this deployment. Bars show the last {minutes}{" "}
-        minutes; responses slower than {report.degraded_ms} ms count as slow. History resets when
-        the API restarts (since {clock(report.started)}).
+        Checked against {environment} while this page is open, at most every {report.interval} s.
+        Bars cover the last {minutes} minutes. A service counts as slow or down after two bad
+        checks in a row; hover a service for its slow threshold. Since {clock(report.started)}.
       </p>
+      {off.length > 0 && (
+        <p className="footnote muted not-enabled">
+          Not enabled:{" "}
+          {off.map((s, i) => (
+            <span key={s.id} title={s.detail}>
+              {s.name}
+              {i < off.length - 1 ? ", " : ""}
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }

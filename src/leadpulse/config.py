@@ -55,8 +55,10 @@ class Settings(BaseSettings):
     samples_dir: str = ""
     # Local stack only: Dependencies shown on the Status page, as "name=url" pairs.
     system_checks: str = ""
-    # How often the API re-checks those services for the status page.
+    # The Status page re-checks services when its last check is older than this (on demand only).
     status_interval_seconds: float = Field(default=10, gt=0)
+    # Results in a new instance's first seconds are shown as "warming up" and open no incidents.
+    status_grace_seconds: float = Field(default=60, ge=0)
 
 
 @lru_cache

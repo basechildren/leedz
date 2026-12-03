@@ -1,10 +1,18 @@
 """Health checks with an in-memory history per service, uptime and derived incidents.
 
 A check is either a URL (probed over HTTP or Redis) or a function that returns a detail string,
-raises Slow for a degraded result, or raises anything else for an outage. Checks run in a
-background loop when CPU is available, and on demand inside GET /api/status when the last result is
-stale, which is what keeps the page populated on Cloud Run, where an idle instance gets no CPU and
-a new instance starts with no history.
+raises Slow for a degraded result, NotConfigured for a service this deployment does not use, or
+anything else for an outage.
+
+Checks run only on demand, inside GET /api/status when the last run is older than the interval,
+so each one is timed while the request holds the CPU. (On Cloud Run with CPU throttling a
+background loop gets almost no CPU between requests; its checks overran and showed as outages.)
+Three rules keep the page from crying wolf:
+- results in an instance's first GRACE_SECONDS (client creation, token fetches) show as
+  "warming up" and never open incidents;
+- a service is reported slow or down only after CONFIRM bad checks in a row, and an incident of
+  the same service and state that ended less than MERGE_SECONDS earlier is reopened, not repeated;
+- each service has its own slow threshold, in SLOW_MS below.
 """
 
 import threading
@@ -16,16 +24,43 @@ from dataclasses import dataclass, field
 from urllib.request import urlopen
 
 HISTORY = 90
-DEGRADED_MS = 250.0
 MAX_INCIDENTS = 20
 CHECK_TIMEOUT = 2.0
+GRACE_SECONDS = 60.0  # default warm-up of a new instance (STATUS_GRACE_SECONDS overrides)
+CONFIRM = 2  # bad checks in a row before a service counts as slow or down
+MERGE_SECONDS = 120.0  # a repeat incident starting this soon after the last one continues it
+
+# Slow thresholds in ms, per service. A check is timed around the call itself; clients are
+# created once and reused. Cloud calls (a Firestore query, a GCS metadata read) routinely take
+# 100-400 ms from Cloud Run, so they get more room than the local URL probes (DEGRADED_MS).
+DEGRADED_MS = 250.0
+SLOW_MS = {
+    "firestore": 500.0,
+    "pubsub": 500.0,  # a Firestore query for outbox entries still pending
+    "gcs": 800.0,
+    "scheduler": 1000.0,  # a Firestore read of the sweep heartbeat
+    "worker": 1000.0,  # a Firestore query of recent inquiries
+    "gemini": 500.0,
+    "mail": 500.0,
+    "gmail": 800.0,
+}
 
 OPERATIONAL, DEGRADED, DOWN = "operational", "degraded", "down"
 NOT_CONFIGURED = "not_configured"
+WARMING = "warming_up"
+BAD = (DEGRADED, DOWN)
+
+
+def slow_ms(name: str) -> float:
+    return SLOW_MS.get(name, DEGRADED_MS)
 
 
 class Slow(Exception):
     """Raised by a check whose service works but needs attention (shown as degraded)."""
+
+
+class NotConfigured(Exception):
+    """Raised by a check whose service this deployment does not use (decided at check time)."""
 
 
 Check = str | Callable[[], str]
@@ -61,30 +96,29 @@ def fetch(url: str) -> str:
 
 
 def probe(check: Check) -> tuple[str, float, str]:
-    """Run one check: (state, latency in ms, detail)."""
+    """Run one check: (state, latency in ms, detail). Slowness is judged later, per service."""
     started = time.perf_counter()
     try:
         detail = fetch(check) if isinstance(check, str) else check()
         state = OPERATIONAL
     except Slow as exc:
         state, detail = DEGRADED, str(exc)
+    except NotConfigured as exc:
+        state, detail = NOT_CONFIGURED, str(exc)
     except Exception as exc:
         state, detail = DOWN, str(exc)[:120] or type(exc).__name__
-    ms = round((time.perf_counter() - started) * 1000, 1)
-    if state == OPERATIONAL and ms > DEGRADED_MS:
-        state = DEGRADED
-    return state, ms, detail
+    return state, round((time.perf_counter() - started) * 1000, 1), detail
 
 
-def state_of(ok: bool, ms: float) -> str:
+def state_of(ok: bool, ms: float, limit: float = DEGRADED_MS) -> str:
     if not ok:
         return DOWN
-    return DEGRADED if ms > DEGRADED_MS else OPERATIONAL
+    return DEGRADED if ms > limit else OPERATIONAL
 
 
 def overall(states: list[str]) -> str:
     """Banner state from the current state of every configured service."""
-    states = [s for s in states if s != NOT_CONFIGURED]
+    states = [s for s in states if s not in (NOT_CONFIGURED, WARMING)]
     if not states or all(s == OPERATIONAL for s in states):
         return "operational"
     down = states.count(DOWN)
@@ -101,12 +135,7 @@ class Service:
     check: Check | None  # None: not configured in this deployment
     note: str = ""
     history: deque = field(default_factory=lambda: deque(maxlen=HISTORY))
-
-    @property
-    def state(self) -> str:
-        if self.check is None:
-            return NOT_CONFIGURED
-        return self.history[-1]["state"] if self.history else OPERATIONAL
+    warming: dict | None = None  # the latest result from the warm-up period, shown but not kept
 
 
 class Monitor:
@@ -116,19 +145,37 @@ class Monitor:
         interval: float = 10.0,
         check: Callable[[Check], tuple[str, float, str]] = probe,
         unconfigured: list[tuple[str, str]] | None = None,
+        grace: float = 0.0,
+        confirm: int = CONFIRM,
     ):
         self.services = {name: Service(name, c) for name, c in checks}
         for name, note in unconfigured or []:
             self.services[name] = Service(name, None, note)
         self.interval = interval
         self.check = check
+        self.grace = grace
+        self.confirm = max(1, confirm)
         self.started = time.time()
         self.last_run = 0.0
         self.incidents: deque = deque(maxlen=MAX_INCIDENTS)
         self._open: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._running = threading.Lock()
-        self._stop = threading.Event()
+
+    def _confirmed(self, service: Service) -> bool:
+        """The last CONFIRM results are all slow or down."""
+        recent = list(service.history)[-self.confirm :]
+        return len(recent) == self.confirm and all(h["state"] in BAD for h in recent)
+
+    def state(self, service: Service) -> str:
+        if service.check is None:
+            return NOT_CONFIGURED
+        if not service.history:
+            return WARMING if service.warming else OPERATIONAL
+        last = service.history[-1]["state"]
+        if last in BAD and not self._confirmed(service):
+            return OPERATIONAL  # one bad check: shown in the bar, rechecked before it counts
+        return last
 
     def record(
         self,
@@ -140,17 +187,36 @@ class Monitor:
     ):
         """Add one check result (ok flag or explicit state) and open or close incidents."""
         at = time.time() if at is None else at
-        state = ok if isinstance(ok, str) else state_of(ok, ms)
+        limit = slow_ms(name)
+        state = ok if isinstance(ok, str) else state_of(ok, ms, limit)
+        if state == OPERATIONAL and ms > limit:
+            state = DEGRADED
+        entry = {"t": at, "state": state, "ms": ms, "detail": detail}
         with self._lock:
             service = self.services[name]
-            service.history.append({"t": at, "state": state, "ms": ms, "detail": detail})
+            if self.grace and self.started <= at < self.started + self.grace:
+                service.warming = entry  # first calls create clients and fetch tokens
+                return
+            service.history.append(entry)
             incident = self._open.get(name)
-            if state != OPERATIONAL and incident is None:
-                incident = {"service": name, "state": state, "start": at, "end": None}
+            if incident is None and self._confirmed(service):
+                recent = list(service.history)[-self.confirm :]
+                worst = DOWN if any(h["state"] == DOWN for h in recent) else DEGRADED
+                last = next((i for i in self.incidents if i["service"] == name), None)
+                if (
+                    last is not None
+                    and last["state"] == worst
+                    and recent[0]["t"] - last["end"] <= MERGE_SECONDS
+                ):
+                    last["end"] = None  # the same trouble again: continue that incident
+                    incident = last
+                else:
+                    incident = {"service": name, "state": worst, "start": recent[0]["t"]}
+                    incident["end"] = None
+                    self.incidents.appendleft(incident)
                 self._open[name] = incident
-                self.incidents.appendleft(incident)
             elif incident is not None:
-                if state == OPERATIONAL:
+                if state not in BAD:  # back to normal, or the service was turned off
                     incident["end"] = at
                     del self._open[name]
                 elif state == DOWN:
@@ -177,20 +243,9 @@ class Monitor:
             self._running.release()
 
     def refresh_if_stale(self) -> None:
-        """Check now when the last run is older than two intervals (or never happened)."""
-        if time.time() - self.last_run > 2 * self.interval:
+        """Check now when the last run is older than the interval (or never happened)."""
+        if time.time() - self.last_run >= self.interval:
             self.check_all()
-
-    def start(self) -> None:
-        def loop():
-            while not self._stop.is_set():
-                self.check_all()
-                self._stop.wait(self.interval)
-
-        threading.Thread(target=loop, daemon=True, name="status-monitor").start()
-
-    def stop(self) -> None:
-        self._stop.set()
 
     def snapshot(self, emulated: bool = False) -> dict:
         with self._lock:
@@ -199,17 +254,24 @@ class Monitor:
                 group, title, description = SERVICES.get(name, ("Other", name, ""))
                 history = list(service.history)
                 up = sum(h["state"] != DOWN for h in history)
-                last = history[-1] if history else None
+                state = self.state(service)
+                last = history[-1] if history else service.warming
+                detail = last["detail"] if last else ""
                 if service.check is None:
-                    last = {"ms": None, "detail": service.note}
+                    last, detail = {"ms": None}, service.note
+                elif state == WARMING:
+                    detail = "Warming up: results count after the first minute"
+                elif last and last["state"] in BAD and state not in BAD:
+                    detail = f"{detail} (checking again)" if detail else "checking again"
                 groups.setdefault(group, []).append(
                     {
                         "id": name,
                         "name": title,
                         "description": description,
-                        "state": service.state,
+                        "state": state,
                         "ms": last["ms"] if last else None,
-                        "detail": last["detail"] if last else "",
+                        "detail": detail,
+                        "slow_ms": slow_ms(name),
                         "uptime": round(100 * up / len(history), 2) if history else None,
                         "history": history,
                     }
@@ -222,7 +284,7 @@ class Monitor:
                 }
                 for i in self.incidents
             ]
-            states = [s.state for s in self.services.values()]
+            states = [self.state(s) for s in self.services.values()]
         label = {"Google Cloud": "Google Cloud (emulated locally)"} if emulated else {}
         return {
             "overall": overall(states),
@@ -235,6 +297,25 @@ class Monitor:
             ],
             "incidents": incidents,
         }
+
+
+WORKER_CONFIG = "worker-config"  # meta document the worker writes at startup
+
+
+def worker_settings(cfg) -> dict:
+    """What the worker runs with, for the Status page; no secrets, only modes and names."""
+    from pathlib import Path
+
+    creds = cfg.gmail_credentials_file
+    return {
+        "llm_backend": cfg.llm_backend,
+        "gemini_model": cfg.gemini_model,
+        "delivery_mode": cfg.delivery_mode,
+        "smtp_host": cfg.smtp_host if cfg.delivery_mode == "smtp" else "",
+        "gmail_credentials": bool(creds and Path(creds).is_file()),
+        "git_sha": cfg.git_sha,
+        "t": time.time(),
+    }
 
 
 STUCK_SECONDS = 120  # an inquiry waiting longer than this for a publish or a worker needs attention
@@ -288,12 +369,16 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
         done = [r["completed"] for r in rows if r.get("completed")]
         return f"last inquiry finished {ago(max(done))}" if done else "idle, no inquiries yet"
 
-    def packets() -> str:
-        from google.cloud import storage
+    blobs: list = []  # the client is built once; each check times only the metadata read
 
-        name = f"{cfg.handbook_prefix}/aspen-court/manifest.json"
-        client = storage.Client(project=cfg.google_cloud_project)
-        client.bucket(cfg.handbook_bucket).blob(name).reload(timeout=int(CHECK_TIMEOUT))
+    def packets() -> str:
+        if not blobs:
+            from google.cloud import storage
+
+            name = f"{cfg.handbook_prefix}/aspen-court/manifest.json"
+            client = storage.Client(project=cfg.google_cloud_project)
+            blobs.append(client.bucket(cfg.handbook_bucket).blob(name))
+        blobs[0].reload(timeout=int(CHECK_TIMEOUT))
         return f"{cfg.handbook_prefix}/ readable"
 
     def sweep() -> str:
@@ -340,7 +425,38 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
         checks.append(("redis", cfg.redis_url))
     elif not urls:
         off.append(("redis", "Not used: each instance caches search results in memory"))
-    if cfg.llm_backend == "gemini":
+
+    def reported() -> dict:
+        """The settings the worker last reported (it writes them at startup), else the API's."""
+        worker = svc().store.meta(WORKER_CONFIG)
+        return worker or {**worker_settings(cfg), "from_api": True}
+
+    def gemini() -> str:
+        seen = reported()
+        where = (
+            "this API's settings; no worker has reported yet"
+            if seen.get("from_api")
+            else ("worker")
+        )
+        if seen["llm_backend"] != "gemini":
+            raise NotConfigured(f"Deterministic extraction (LLM_BACKEND=fake on the {where})")
+        return f"{seen['gemini_model']} on the {where} (not called by this check)"
+
+    def mail() -> str:
+        seen = reported()
+        mode = seen["delivery_mode"]
+        if mode == "capture":
+            raise NotConfigured("Capture mode: emails are stored on the inquiry, not sent")
+        if mode == "gmail" and not seen.get("gmail_credentials"):
+            raise RuntimeError("DELIVERY_MODE=gmail but the worker has no Gmail credentials")
+        if mode == "gmail":
+            return "Gmail API, to the manager and the test recipient only (not called)"
+        return f"SMTP via {seen.get('smtp_host')} (not called by this check)"
+
+    cloud = cfg.profile == "gcp" and not urls
+    if cloud:  # the worker's settings decide these, and the worker may differ from the API
+        checks += [("gemini", gemini), ("mail", mail)]
+    elif cfg.llm_backend == "gemini":
         model = cfg.gemini_model
         checks.append(("gemini", lambda: f"{model} configured (not called by this check)"))
     else:
@@ -349,7 +465,9 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
         checks.append(("gmail", gmail_push))
     else:
         off.append(("gmail", "No Gmail credentials; inquiries arrive through the API"))
-    if cfg.delivery_mode == "capture":
+    if cloud:
+        pass
+    elif cfg.delivery_mode == "capture":
         off.append(("mail", "Capture mode: emails are stored on the inquiry, not sent"))
     elif cfg.delivery_mode == "gmail" and cfg.gmail_credentials_file:
         checks.append(("mail", gmail_credentials))
