@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: mailbox help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop gmail-load voice-up voice-down brand
+.PHONY: mailbox help install ui dev up down logs test lint format bench packets demo-personas e2e gmail-drop gmail-load voice-up voice-down brand eval
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ format: ## Auto-format and auto-fix Python code
 
 bench: ## Load test the compose stack with 1 and 4 workers; writes docs/evidence/local-load.md
 	uv run python scripts/bench_stack.py --workers 1 4
+
+eval: ## Score retrieval, field extraction and escalation on eval/questions.jsonl; writes docs/evidence/eval.md
+	uv run python scripts/eval.py
 
 packets: ## Rebuild the property packets from documents/templates and documents/properties
 	uv run python scripts/make_packets.py
