@@ -2,18 +2,74 @@
 
 This guide builds the same deployment as the Terraform in [`foundation`](foundation/main.tf) and
 [`application`](application/main.tf), one `gcloud` command at a time. Every name, role and setting
-below comes from that Terraform. Use either this guide or Terraform for a project, not both: Terraform
-will try to recreate anything it did not create itself.
+below comes from that Terraform. Use either this guide or Terraform for a project, not both:
+Terraform will try to recreate anything it did not create itself.
 
-Each step has a **why**, the commands and a **check**. Steps marked **Exists in leadpulse-cu** were
-already present in the course project when it was last inspected; run the check, and skip the
-commands if the check passes.
+Each step says what the resource is, what LeadPulse uses it for and why it is configured that
+way, then gives the commands and a **check** with the output to expect. Steps marked **Exists in
+leadpulse-cu** were already present in the course project; run the check and skip the commands if
+it passes. When you are done, [step 12](#12-verify-everything) runs one script that checks it all.
+
+## How the pieces fit
+
+```mermaid
+flowchart LR
+  user([Console / curl]) -->|POST /api/inquiries<br/>identity token| api[leadpulse-api<br/>Cloud Run, private]
+  api -->|one transaction:<br/>inquiry + outbox| fs[(Firestore<br/>leadpulse_inquiries)]
+  api -->|publish id| tasks{{Pub/Sub topic<br/>leadpulse-tasks}}
+  tasks -->|push subscription leadpulse-worker<br/>OIDC token as leadpulse-trigger| worker[leadpulse-worker<br/>Cloud Run, private,<br/>1 request per instance]
+  worker -->|claim with lease,<br/>write result + delivery records| fs
+  worker -->|read lease packets| gcs[(Cloud Storage<br/>packets/&lt;hash&gt;/)]
+  worker -.->|optional| gemini[Vertex AI Gemini]
+  tasks -.->|after 10 failed deliveries| dead{{leadpulse-dead}} --> inspect[[leadpulse-inspect]]
+  sched[Cloud Scheduler<br/>leadpulse-sweep, every minute] -->|POST /ops/sweep<br/>OIDC as leadpulse-trigger| api
+  worker -.->|optional: call first| twilio[Twilio] <-->|signed webhooks + media stream| voice[leadpulse-voice<br/>Cloud Run, public]
+  voice -.-> live[Gemini Live]
+```
+
+1. The API stores the inquiry and an outbox marker ("this still needs publishing") in one
+   Firestore transaction, then publishes the inquiry id to `leadpulse-tasks` and marks the outbox
+   done. If the publish is lost, the marker stays pending.
+2. Pub/Sub pushes the id to the worker's `/tasks` endpoint with a signed token. The worker claims
+   the inquiry (a lease plus a generation number), retrieves the matching lease clauses from the
+   packet in Cloud Storage, writes the answers, and records both emails. With the default
+   `DELIVERY_MODE=capture` the emails are stored on the inquiry, not sent.
+3. Every minute Cloud Scheduler calls `/ops/sweep`, which republishes any inquiry whose outbox is
+   still pending. Duplicates are harmless: a finished inquiry is a no-op and a live lease makes
+   the second delivery back off.
+4. A message that keeps failing is moved to `leadpulse-dead` after 10 attempts, so it stops
+   retrying and you can read it from `leadpulse-inspect`.
+5. Optional: with Twilio configured, an inquiry with a phone number is called first. The voice
+   service answers Twilio's webhooks and runs the conversation on Gemini Live.
+
+## Concepts you'll meet
+
+- **Service account:** a Google identity for software, not a person. Each Cloud Run service runs
+  as one, and IAM roles decide what that code may touch.
+- **IAM binding:** "member X has role Y on resource Z". Roles can be granted on the project, a
+  bucket, a topic, a secret or a single service, and the narrowest one that works is the right one.
+- **Invoker (`roles/run.invoker`):** permission to call a private Cloud Run service. Without it,
+  Cloud Run answers 403 before the request reaches the app.
+- **OIDC push:** Pub/Sub and Cloud Scheduler can attach a Google-signed identity token to each
+  request they send. Cloud Run checks the token's account (must be an invoker) and its audience
+  (must be the service URL).
+- **ADC (Application Default Credentials):** how Google client libraries find credentials. On
+  Cloud Run it is the service's account; on your laptop it is what
+  `gcloud auth application-default login` saved.
+- **Outbox:** a field on the inquiry saying "publish still pending", written in the same
+  transaction as the inquiry, so an accepted inquiry can never be silently dropped.
+- **Dead-letter topic:** where Pub/Sub moves a message after too many failed deliveries, instead
+  of retrying it forever.
+- **Digest:** the `sha256:` content address of an image. A tag like `:main` can be moved; a
+  digest cannot, so deploying by digest pins exactly what runs.
 
 ## Prerequisites
 
-- `gcloud` (tested with 594), Docker with `buildx`, and a clone of this repository on `main`.
+- `gcloud` (tested with 594), Docker with `buildx`, `jq`, and a clone of this repository on `main`.
 - A Google account with Owner (or Editor plus Project IAM Admin) on the project, and billing enabled.
-- Run every command from the repository root in **one** terminal, so the variables below stay set.
+- Run every command from the repository root in **one** terminal, so the variables stay set.
+- The command blocks contain no `#` comments, because interactive zsh (the macOS default) treats
+  `#` as a literal unless `setopt interactivecomments` is on.
 
 ```bash
 gcloud auth login
@@ -21,14 +77,19 @@ gcloud auth application-default login
 gcloud config set project leadpulse-cu
 ```
 
-Set these once. Change `OPERATOR` to your own account.
+`auth login` is for `gcloud` itself; `application-default login` is for code and tools on your
+laptop that use the Google client libraries (ADC).
+
+Set these once. `OPERATOR` is the account allowed to call the private API and open the console.
+`WORKER_LIMIT` is the maximum number of worker instances (1, 2, 4 or 8). `MANAGER_EMAIL` is where
+manager summaries go.
 
 ```bash
 PROJECT_ID=leadpulse-cu
 PROJECT_NUMBER=825143605547
 REGION=us-central1
-OPERATOR=user:you@example.com          # who may call the private API and open the console
-WORKER_LIMIT=2                         # max worker instances: 1, 2, 4 or 8
+OPERATOR=user:you@example.com
+WORKER_LIMIT=2
 MANAGER_EMAIL=manager@example.test
 
 REPO=$REGION-docker.pkg.dev/$PROJECT_ID/leadpulse/app
@@ -41,7 +102,7 @@ VOICE_SA=leadpulse-voice@$PROJECT_ID.$SA
 PUBSUB_AGENT=service-$PROJECT_NUMBER@gcp-sa-pubsub.$SA
 ```
 
-Check that you are pointed at the right project (the number must match):
+**Check:** prints `825143605547`. A different number means you are pointed at the wrong project.
 
 ```bash
 gcloud projects describe $PROJECT_ID --format='value(projectNumber)'
@@ -49,7 +110,9 @@ gcloud projects describe $PROJECT_ID --format='value(projectNumber)'
 
 ## 1. Enable the APIs
 
-**Why:** every service below needs its API turned on first. **Exists in leadpulse-cu.**
+**What:** each Google Cloud product has an API that must be switched on per project before
+anything can be created in it. **Used for:** everything below; `aiplatform` only matters for
+Gemini and `secretmanager` only for Gmail or Twilio. Enabling is free. **Exists in leadpulse-cu.**
 
 ```bash
 gcloud services enable artifactregistry.googleapis.com cloudbuild.googleapis.com \
@@ -58,7 +121,7 @@ gcloud services enable artifactregistry.googleapis.com cloudbuild.googleapis.com
   aiplatform.googleapis.com secretmanager.googleapis.com
 ```
 
-**Check:** 11 lines.
+**Check:** 11 lines, one per API.
 
 ```bash
 gcloud services list --enabled --format='value(config.name)' \
@@ -67,15 +130,20 @@ gcloud services list --enabled --format='value(config.name)' \
 
 ## 2. Artifact Registry, then build and push the image
 
-**Why:** Cloud Run pulls the container from here. One image runs the API, worker and voice
-service; `ROLE` picks which. **The repository exists in leadpulse-cu; the image on Cloud Run is
-old, so build a new one.**
+**What:** Artifact Registry is a private container registry in the project. **Used for:** the one
+LeadPulse image. The API, worker and voice service all run it; the `ROLE` env var decides which
+routes it serves. **The repository exists in leadpulse-cu; build a new image whenever `main`
+changes.**
 
 ```bash
 gcloud artifacts repositories create leadpulse --repository-format=docker --location=$REGION
 ```
 
-Build from `main` for `linux/amd64` (Cloud Run does not run arm64 images):
+`--location` puts the registry next to Cloud Run, so pulls stay in-region.
+
+Build from `main` for `linux/amd64`. Cloud Run does not run arm64 images, which is what a Mac
+builds by default. `GIT_SHA` is baked into the image and shown by `/health`, so you can tell which
+commit is running.
 
 ```bash
 git switch main && git pull
@@ -88,75 +156,102 @@ IMAGE="$REPO@$DIGEST"
 echo "$IMAGE"
 ```
 
-**Check:** the tag is listed, and `IMAGE` ends in `@sha256:` plus 64 hex characters.
+`configure-docker` lets Docker push to the registry with your gcloud login. The services are
+deployed with `$IMAGE`, the digest, so a later push to the same tag cannot change what runs.
+
+**Check:** one row with your tag; `echo` printed a path ending in `@sha256:` and 64 hex digits.
 
 ```bash
 gcloud artifacts docker tags list $REPO --filter="tag~$TAG"
 ```
 
-Deploy by digest, not by tag, so a later push cannot change what is running.
-
 ## 3. Bucket and lease packets
 
-**Why:** the worker reads each property's lease PDFs and `manifest.json` from Cloud Storage.
-The packets go under a prefix made from their content hash, so a rebuilt packet gets a new path
-and a running worker never sees half-old, half-new files. **The bucket exists in leadpulse-cu but
-holds only the old `handbooks/` folder; upload the packets.**
+**What:** a Cloud Storage bucket. **Used for:** the lease packets, one folder per property with
+the lease PDF, the rental application and `manifest.json` (where each clause sits: page, section,
+text). The worker downloads a property's packet the first time it needs it and builds its search
+index from it. **The bucket exists in leadpulse-cu.**
 
 ```bash
 gcloud storage buckets create gs://$BUCKET --location=$REGION \
   --uniform-bucket-level-access --public-access-prevention
 ```
 
-Compute the same prefix Terraform uses (SHA-256 of the files' SHA-256s, sorted by path, first 12
-characters), then upload:
+- `--uniform-bucket-level-access`: permissions are set on the bucket only, never per object, so
+  there is one place to look.
+- `--public-access-prevention`: nothing in the bucket can ever be made public, even by mistake.
+
+**Why a content-hash prefix:** the packets are uploaded under `packets/<hash>/`, where the hash is
+computed from the files themselves. A rebuilt packet gets a new folder instead of overwriting the
+old one, so a running worker never reads a mix of old and new files, and switching versions is a
+single env var change (`HANDBOOK_PREFIX`) that you can roll back. This command computes the same
+hash Terraform does (SHA-256 over the files' SHA-256s, sorted by path, first 12 characters):
 
 ```bash
 HANDBOOK_PREFIX=packets/$(cd src/leadpulse/packets && for f in $(ls -d */* | LC_ALL=C sort); do
   shasum -a 256 "$f" | cut -c1-64; done | tr -d '\n' | shasum -a 256 | cut -c1-12)
-echo "$HANDBOOK_PREFIX"    # packets/19d552edb31f for the packets on main today
+echo "$HANDBOOK_PREFIX"
 gcloud storage cp --recursive src/leadpulse/packets/* gs://$BUCKET/$HANDBOOK_PREFIX/
 ```
 
-**Check:** nine objects, three per property (`manifest.json` plus two PDFs).
+For the packets on `main` today, `echo` prints `packets/19d552edb31f`.
+
+**Check:** nine objects, three per property.
 
 ```bash
 gcloud storage ls --recursive gs://$BUCKET/$HANDBOOK_PREFIX/
 ```
 
-Keep `HANDBOOK_PREFIX`; the services need it in step 7.
+```text
+gs://…/packets/19d552edb31f/aspen-court/lease.pdf
+gs://…/packets/19d552edb31f/aspen-court/manifest.json
+gs://…/packets/19d552edb31f/aspen-court/rental-application.pdf
+gs://…/packets/19d552edb31f/maple-flats/manifest.json
+…
+```
+
+Keep `HANDBOOK_PREFIX` set; step 7 passes it to the services.
 
 ## 4. Firestore
 
-**Why:** Firestore stores every inquiry and its outbox in one document, so acceptance and the
-"publish this" marker are one transaction. **Exists in leadpulse-cu** (`(default)`, Native mode,
-us-central1).
+**What:** a serverless document database. **Used for:** every inquiry, as one document in the
+`leadpulse_inquiries` collection holding the input, state, outbox flag, worker lease, results and
+delivery records. Keeping all of that in one document means accepting an inquiry and marking it
+"to publish" is a single transaction, and a worker's claim is a transaction on the same document.
+**Exists in leadpulse-cu.**
 
 ```bash
 gcloud firestore databases create --database='(default)' --location=$REGION --type=firestore-native
 ```
 
-**Check:** `type: FIRESTORE_NATIVE` and `locationId: us-central1`.
+- `--database='(default)'`: the client library uses the default database unless told otherwise.
+- `--type=firestore-native`: Native mode supports transactions and the ordered queries the console
+  uses; Datastore mode is a different API.
+- `--location`: permanent. A database cannot be moved after it is created.
+
+**Check:**
 
 ```bash
-gcloud firestore databases describe --database='(default)'
+gcloud firestore databases describe --database='(default)' --format='value(type,locationId)'
 ```
 
-The location of a Firestore database cannot be changed later.
+```text
+FIRESTORE_NATIVE	us-central1
+```
 
 ## 5. Service accounts and IAM
 
-**Why:** each service runs as its own account with only what it needs. `trigger` is the identity
-Pub/Sub and Cloud Scheduler use to call the private services. **`leadpulse-api`, `-worker` and
-`-trigger` exist in leadpulse-cu, with `datastore.user` on api and worker.**
+**What:** one service account per role. **Used for:** least privilege. The API and worker can
+read and write Firestore and read the packets; only the API may publish tasks; and
+`leadpulse-trigger` exists purely as the identity that Pub/Sub and Cloud Scheduler present when
+they call the private services. Nothing runs as `trigger`; it only holds the invoker role. **The
+three accounts and their roles exist in leadpulse-cu.**
 
 ```bash
 for role in api worker trigger; do
   gcloud iam service-accounts create leadpulse-$role --display-name="LeadPulse $role"
 done
 ```
-
-Grant the roles:
 
 ```bash
 for sa in $API_SA $WORKER_SA; do
@@ -167,15 +262,23 @@ for sa in $API_SA $WORKER_SA; do
 done
 ```
 
-| Account | Role | On |
-|---|---|---|
-| api, worker | `roles/datastore.user` | project |
-| api, worker | `roles/storage.objectViewer` | the bucket |
-| api | `roles/pubsub.publisher` | topic `leadpulse-tasks` (step 6) |
-| trigger | `roles/run.invoker` | api and worker services (step 7) |
-| Pub/Sub service agent | `roles/iam.serviceAccountTokenCreator` | the trigger account (step 8) |
+- `roles/datastore.user` is Firestore read/write. It can only be granted on the whole project.
+- `roles/storage.objectViewer` is granted on the bucket, not the project, so these accounts can
+  read the packets and nothing else in Cloud Storage.
+- `--condition=None` avoids an interactive prompt when the project policy already has conditions.
 
-**Check:**
+The full set of grants, including the ones made in later steps:
+
+| Account | Role | On | Why |
+|---|---|---|---|
+| api, worker | `roles/datastore.user` | project | read and write inquiries |
+| api, worker | `roles/storage.objectViewer` | the bucket | read lease packets |
+| api | `roles/pubsub.publisher` | topic `leadpulse-tasks` | publish new inquiries (step 6) |
+| trigger | `roles/run.invoker` | api and worker | Scheduler and Pub/Sub may call them (step 7) |
+| Pub/Sub service agent | `roles/iam.serviceAccountTokenCreator` | the trigger account | sign push tokens as trigger (step 8) |
+| Pub/Sub service agent | `roles/pubsub.publisher` / `subscriber` | `leadpulse-dead` / `leadpulse-worker` | move failed messages to the dead-letter topic (step 8) |
+
+**Check:** the three accounts, then their project roles.
 
 ```bash
 gcloud iam service-accounts list --filter='email~^leadpulse-' --format='value(email)'
@@ -184,11 +287,16 @@ gcloud projects get-iam-policy $PROJECT_ID --flatten=bindings[].members \
 gcloud storage buckets get-iam-policy gs://$BUCKET
 ```
 
+Expect `roles/datastore.user` for api and worker in the second command, and
+`roles/storage.objectViewer` for both in the third.
+
 ## 6. Pub/Sub topics
 
-**Why:** `leadpulse-tasks` carries one message per accepted inquiry to the workers. Messages
-that fail 10 times go to `leadpulse-dead`, where `leadpulse-inspect` keeps them for you to read.
-**Exists in leadpulse-cu**, with both subscriptions.
+**What:** Pub/Sub is a message queue with at-least-once delivery. **Used for:**
+`leadpulse-tasks` carries one message per accepted inquiry (just the id; the data stays in
+Firestore). `leadpulse-dead` receives messages that failed too many times, and
+`leadpulse-inspect` is a plain pull subscription on it so those messages are kept for you to read
+instead of disappearing. **Exists in leadpulse-cu.**
 
 ```bash
 gcloud pubsub topics create leadpulse-tasks
@@ -198,7 +306,9 @@ gcloud pubsub topics add-iam-policy-binding leadpulse-tasks \
   --member=serviceAccount:$API_SA --role=roles/pubsub.publisher
 ```
 
-**Check:**
+The publisher role is on the topic, so the API can publish to `leadpulse-tasks` and nothing else.
+
+**Check:** both topics, and the API account as publisher.
 
 ```bash
 gcloud pubsub topics list --format='value(name)'
@@ -207,15 +317,16 @@ gcloud pubsub topics get-iam-policy leadpulse-tasks
 
 ## 7. Cloud Run: api and worker
 
-**Why:** the API takes inquiries and serves the console; the worker handles one Pub/Sub push at
-a time. Both are private. **Both services exist in leadpulse-cu on an old image; these commands
-replace their configuration and roll out the new image.**
+**What:** Cloud Run runs a container per request and scales instances up and down on its own.
+**Used for:** `leadpulse-api` takes inquiries, serves the console and runs the sweep;
+`leadpulse-worker` only serves Pub/Sub's push endpoint `/tasks`. **Both exist in leadpulse-cu;
+redeploying with these commands replaces their configuration and rolls out `$IMAGE`.**
 
-The env file sets the same variables Terraform sets. `VOICE_MODE` must be `off` without the
-voice service, because the code default is `twilio`.
+The env file sets the same variables Terraform sets on every service. `VOICE_MODE` must be `off`
+without the voice service, because the code default is `twilio`.
 
 ```bash
-write_env() {   # $1 = api | worker | voice
+write_env() {
   cat > /tmp/leadpulse-$1.env.yaml <<EOF
 ROLE: "$1"
 PROFILE: "gcp"
@@ -238,7 +349,13 @@ TWILIO_FROM_NUMBER: "${TWILIO_FROM_NUMBER:-}"
 EOF
 }
 write_env api && write_env worker
+```
 
+`write_env api` writes `/tmp/leadpulse-api.env.yaml` with `ROLE: "api"`; the argument is the role.
+`PROFILE=gcp` selects the Firestore and Pub/Sub code paths (locally, `make up` uses the same path
+against emulators).
+
+```bash
 gcloud run deploy leadpulse-api --image="$IMAGE" --region=$REGION \
   --service-account=$API_SA --no-allow-unauthenticated \
   --cpu=1 --memory=1Gi --timeout=100 --concurrency=20 --min-instances=0 --max-instances=2 \
@@ -250,7 +367,26 @@ gcloud run deploy leadpulse-worker --image="$IMAGE" --region=$REGION \
   --env-vars-file=/tmp/leadpulse-worker.env.yaml
 ```
 
-Give `trigger` and you the right to call them:
+- `--service-account`: the code runs as the role's own account (step 5), not the default compute
+  account, which has Editor on the whole project.
+- `--no-allow-unauthenticated`: no `allUsers` invoker. Cloud Run rejects any request without a
+  valid identity token for an invoker before it reaches the app. The console has no login of its
+  own, so this is what keeps it private.
+- `--timeout=100`: the longest a single request may run. An inquiry normally finishes in about a
+  second; 100 s leaves room for a cold start plus a slow Gemini call, and stays under the push
+  subscription's 110 s ack deadline (step 8).
+- `--min-instances=0`: both services scale to zero when idle and cost nothing between requests.
+  The price is a cold start of a few seconds on the first request.
+- Worker `--concurrency=1`: each worker instance handles one task at a time. Retrieval is
+  CPU-bound, so two tasks on one vCPU would just slow each other down, and with one task per
+  instance `--max-instances` is exactly the number of inquiries processed in parallel. That is the
+  knob the 1/2/4/8 scaling experiments change.
+- API `--concurrency=20`: API requests are short and mostly wait on Firestore, so one instance can
+  serve many at once.
+- `--max-instances`: caps cost and protects Firestore from a burst. Pub/Sub simply waits when the
+  workers are all busy.
+
+Allow `trigger` (for Pub/Sub and Scheduler) and you (for the console) to call the services:
 
 ```bash
 for svc in leadpulse-api leadpulse-worker; do
@@ -264,24 +400,38 @@ API_URL=$(gcloud run services describe leadpulse-api --region=$REGION --format='
 WORKER_URL=$(gcloud run services describe leadpulse-worker --region=$REGION --format='value(status.url)')
 ```
 
-**Check:** both return JSON with `"ok"`; without the token they return 403.
+**Check:** with a token you get the health JSON; without one, 403; and the worker runs the new
+digest.
 
 ```bash
 curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$API_URL/health"
-curl -s -o /dev/null -w '%{http_code}\n' "$API_URL/health"     # 403
+curl -s -o /dev/null -w '%{http_code}\n' "$API_URL/health"
 gcloud run services describe leadpulse-worker --region=$REGION \
-  --format='value(spec.template.spec.containers[0].image)'     # the new digest
+  --format='value(spec.template.spec.containers[0].image)'
+```
+
+```text
+{"status":"ok","version":"0.1.0","git_sha":"<your TAG>"}
+403
+us-central1-docker.pkg.dev/leadpulse-cu/leadpulse/app@sha256:<your DIGEST>
 ```
 
 ## 8. Push subscription to the worker
 
-**Why:** Pub/Sub pushes each task to `$WORKER_URL/tasks` with an OIDC token signed for the
-`trigger` account, so the private worker accepts it. It needs the worker URL, so it comes after
+**What:** a push subscription makes Pub/Sub deliver each message as an HTTPS POST instead of
+waiting for a client to pull it. **Used for:** sending each task to `$WORKER_URL/tasks`. The
+worker replies 204 (done, or nothing to do), 503 (another worker holds the lease, so retry later)
+or 400 (a malformed message that can never succeed). It needs the worker URL, so it comes after
 step 7. **Exists in leadpulse-cu**, along with the service agent's grants.
 
-The Pub/Sub service agent must exist before it can be granted roles. In a new project, create it
-with `gcloud beta services identity create --service=pubsub.googleapis.com` (needs the `beta`
-component).
+The worker is private, so each push must carry a token. Pub/Sub's own service agent signs that
+token *as* `leadpulse-trigger`, which needs `serviceAccountTokenCreator` on the trigger account.
+The agent also needs to publish to the dead-letter topic and acknowledge on the source
+subscription so it can move a failed message across.
+
+The agent normally exists already. In a brand-new project, create it first with
+`gcloud beta services identity create --service=pubsub.googleapis.com` (needs the `beta`
+component: `gcloud components install beta`).
 
 ```bash
 gcloud iam service-accounts add-iam-policy-binding $TRIGGER_SA \
@@ -300,6 +450,20 @@ gcloud pubsub subscriptions add-iam-policy-binding leadpulse-worker \
   --member=serviceAccount:$PUBSUB_AGENT --role=roles/pubsub.subscriber
 ```
 
+- `--push-auth-service-account` and `--push-auth-token-audience`: Cloud Run accepts the push only
+  if the token's account is an invoker (`trigger`, step 7) and its audience is the service's URL.
+- `--ack-deadline=110`: how long Pub/Sub waits for a response before it assumes the delivery
+  failed and sends it again. It is longer than the worker's 100 s timeout, so Pub/Sub never
+  redelivers a task that is still running. If it were shorter, a slow task would be delivered a
+  second time mid-run and that copy would bounce off the lease with a 503, burning an attempt.
+- `--min-retry-delay` / `--max-retry-delay`: exponential backoff between attempts, so a brief
+  outage (Firestore hiccup, cold start) is retried quickly and a longer one does not hammer the
+  worker.
+- `--max-delivery-attempts=10` and `--dead-letter-topic`: after 10 failed deliveries, roughly 10
+  to 15 minutes of backoff, the message moves to `leadpulse-dead` instead of retrying forever. The
+  worker itself marks an inquiry `FAILED` after 5 claims (`MAX_ATTEMPTS`); the extra Pub/Sub
+  attempts cover 503s from a busy lease, which are not claims.
+
 If the subscription already exists and the worker URL changed, update it instead:
 
 ```bash
@@ -307,16 +471,35 @@ gcloud pubsub subscriptions update leadpulse-worker --push-endpoint="$WORKER_URL
   --push-auth-service-account=$TRIGGER_SA --push-auth-token-audience="$WORKER_URL"
 ```
 
-**Check:** the endpoint is `$WORKER_URL/tasks` and `maxDeliveryAttempts: 10`.
+**Check:**
 
 ```bash
-gcloud pubsub subscriptions describe leadpulse-worker
+gcloud pubsub subscriptions describe leadpulse-worker \
+  --format='yaml(ackDeadlineSeconds,pushConfig,deadLetterPolicy,retryPolicy)'
+```
+
+```text
+ackDeadlineSeconds: 110
+deadLetterPolicy:
+  deadLetterTopic: projects/leadpulse-cu/topics/leadpulse-dead
+  maxDeliveryAttempts: 10
+pushConfig:
+  oidcToken:
+    audience: https://leadpulse-worker-….run.app
+    serviceAccountEmail: leadpulse-trigger@leadpulse-cu.iam.gserviceaccount.com
+  pushEndpoint: https://leadpulse-worker-….run.app/tasks
+retryPolicy:
+  maximumBackoff: 120s
+  minimumBackoff: 10s
 ```
 
 ## 9. Scheduler sweep
 
-**Why:** once a minute the sweep republishes any inquiry whose publish was lost or whose worker
-lease expired. **Exists in leadpulse-cu.**
+**What:** Cloud Scheduler is a managed cron that makes HTTP calls. **Used for:** calling
+`POST /ops/sweep` on the API once a minute. The sweep finds inquiries whose outbox is still
+pending, meaning the API stored them but the publish to Pub/Sub failed or the instance died in
+between, and publishes them again. A sweep that finds nothing does nothing. **Exists in
+leadpulse-cu.**
 
 ```bash
 gcloud scheduler jobs create http leadpulse-sweep --location=$REGION \
@@ -324,18 +507,32 @@ gcloud scheduler jobs create http leadpulse-sweep --location=$REGION \
   --oidc-service-account-email=$TRIGGER_SA --oidc-token-audience="$API_URL"
 ```
 
-If it exists but points at an old URL, use `gcloud scheduler jobs update http` with the same flags.
+- `--schedule='* * * * *'`: cron syntax for every minute, which bounds how long a lost publish can
+  sit before it is retried.
+- `--oidc-service-account-email` / `--oidc-token-audience`: same idea as the push subscription.
+  The API is private, so Scheduler presents a token as `trigger` for the API's URL.
 
-**Check:** `state: ENABLED` and a recent `lastAttemptTime` with no error status.
+If the job exists but points at an old URL, run `gcloud scheduler jobs update http
+leadpulse-sweep` with the same flags.
+
+**Check:** `ENABLED`, the API URL, and a recent attempt. An empty status means the last call
+succeeded; a failing job shows a `code` there.
 
 ```bash
-gcloud scheduler jobs describe leadpulse-sweep --location=$REGION
+gcloud scheduler jobs describe leadpulse-sweep --location=$REGION \
+  --format='value(state,httpTarget.uri,lastAttemptTime,status)'
+```
+
+```text
+ENABLED	https://leadpulse-api-….run.app/ops/sweep	2026-…Z
 ```
 
 ## 10. Optional: Gemini extraction
 
-**Why:** replaces the deterministic extractor with a Vertex AI model. **This spends credits.**
-Not set up in leadpulse-cu.
+**What:** Vertex AI's Gemini models. **Used for:** reading the inquiry's free text (name, budget,
+move-in date, the questions). The default `fake` backend is deterministic and free; the lease
+answers come from retrieval either way, and Gemini never writes the cited quote. **This spends
+credits.** Without the role the worker logs `PermissionDenied` from `aiplatform`.
 
 ```bash
 gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$WORKER_SA \
@@ -344,31 +541,45 @@ gcloud run services update leadpulse-worker --region=$REGION \
   --update-env-vars=LLM_BACKEND=gemini,GEMINI_MODEL=gemini-3.1-flash-lite
 ```
 
-**Check:** submit an inquiry (smoke test below) and look for the model in the worker log.
+`--update-env-vars` changes only the named variables and keeps the rest, and rolls out a new
+revision.
+
+**Check:** submit an inquiry (smoke test below) and look for the model in the worker log:
+
+```bash
+gcloud run services logs read leadpulse-worker --region=$REGION --limit=20
+```
+
 To turn it off: `--update-env-vars=LLM_BACKEND=fake`.
 
 ## 11. Optional: voice callbacks over Twilio
 
-**Why:** an inquiry with a phone number gets a call first; the agent answers from the lease on the
-call. **Uses Gemini Live (credits) and Twilio balance. None of this exists in leadpulse-cu.**
+**What:** a third Cloud Run service running the same image with `ROLE=voice`. **Used for:** when
+an inquiry has a phone number, the worker asks Twilio to call it; Twilio fetches call
+instructions from the voice service, streams the audio to it over a WebSocket, and the agent
+answers from the lease using Gemini Live. **Uses Gemini Live (credits) and Twilio balance. Not set
+up in leadpulse-cu.**
 
 1. **Twilio console:** on a trial account, add your cell under *Phone Numbers → Verified Caller
    IDs*. A trial can only call verified numbers, and each call is capped at 10 minutes.
 
-2. **Variables** (never echo the token):
+2. **Variables.** `read -s` reads the token without showing or saving it. `VOICE_BASE_URL` uses
+   Cloud Run's deterministic URL (`<service>-<project number>.<region>.run.app`), which is known
+   before the service exists, so the worker and the voice service can name each other.
+   `VOICE_ALLOWED_NUMBERS` is comma-separated; the agent refuses to call anything else.
 
    ```bash
-   read -s TWILIO_AUTH_TOKEN                      # paste, then Enter
+   read -s TWILIO_AUTH_TOKEN
    TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxx
-   TWILIO_FROM_NUMBER=+1xxxxxxxxxx                # your Twilio number
-   VOICE_ALLOWED_NUMBERS=+1xxxxxxxxxx             # your verified cell; comma-separated for more
+   TWILIO_FROM_NUMBER=+1xxxxxxxxxx
+   VOICE_ALLOWED_NUMBERS=+1xxxxxxxxxx
    VOICE_MIN_INSTANCES=0
-   # Cloud Run's deterministic URL, known before the service exists:
    VOICE_BASE_URL=https://leadpulse-voice-$PROJECT_NUMBER.$REGION.run.app
    VOICE_MODE=twilio
    ```
 
-3. **Secret:**
+3. **Secret.** Secret Manager keeps the token out of env files and revision history; Cloud Run
+   injects it at start-up. `--data-file=-` reads from stdin, so the token never lands on disk.
 
    ```bash
    printf '%s' "$TWILIO_AUTH_TOKEN" | gcloud secrets create twilio-auth-token \
@@ -376,7 +587,9 @@ call. **Uses Gemini Live (credits) and Twilio balance. None of this exists in le
    unset TWILIO_AUTH_TOKEN
    ```
 
-4. **Voice account and roles.** The worker also reads the token, because it places the call.
+4. **Voice account and roles.** Same Firestore and packet access as the worker, plus publishing
+   (a finished call queues the inquiry for its follow-up email) and Vertex AI for Gemini Live. The
+   worker also reads the token, because it is the one that asks Twilio to place the call.
 
    ```bash
    gcloud iam service-accounts create leadpulse-voice --display-name="LeadPulse voice"
@@ -394,10 +607,13 @@ call. **Uses Gemini Live (credits) and Twilio balance. None of this exists in le
    done
    ```
 
-5. **Voice service.** It allows unauthenticated requests because Twilio cannot present a Google
-   identity. The app rejects any webhook without a valid `X-Twilio-Signature` with 403, and the
-   signature covers `VOICE_BASE_URL`, so that must be the exact URL Twilio calls. The 900 s timeout
-   lets one call hold its media WebSocket.
+5. **Voice service.** This one is public (`--allow-unauthenticated`, an `allUsers` invoker)
+   because Twilio cannot present a Google identity token. Instead, the app checks the
+   `X-Twilio-Signature` header on every webhook: Twilio signs the full URL and parameters with your
+   auth token, and anything unsigned or mis-signed gets 403. The media WebSocket uses a one-time
+   token handed out in a signed response. The signature covers the URL, which is why
+   `VOICE_BASE_URL` must be exactly the URL Twilio calls. `--timeout=900` lets one call hold its
+   WebSocket for up to 15 minutes.
 
    ```bash
    write_env voice
@@ -411,8 +627,11 @@ call. **Uses Gemini Live (credits) and Twilio balance. None of this exists in le
      --member=serviceAccount:$TRIGGER_SA --role=roles/run.invoker
    ```
 
-6. **Point the API and worker at it.** Terraform gives all services the same voice variables;
-   only the worker and voice service get the token.
+   `--set-secrets=ENV=secret:version` exposes the secret as an env var.
+
+6. **Point the API and worker at it.** Terraform gives every service the same voice variables;
+   only the worker and the voice service get the token. `--env-vars-file` replaces all plain
+   variables; secrets are kept separately and are not touched.
 
    ```bash
    write_env api && write_env worker
@@ -423,21 +642,20 @@ call. **Uses Gemini Live (credits) and Twilio balance. None of this exists in le
      --update-secrets=TWILIO_AUTH_TOKEN=twilio-auth-token:latest
    ```
 
-   `--env-vars-file` replaces all plain variables; secrets are kept separately and are not touched.
-
-7. **Recording a demo:** set min instances to 1 so Twilio's webhooks never wait for a cold start,
-   and set it back right after, since an idle instance is billed all the time.
+7. **Recording a demo:** with `--min-instances=0` the first webhook of a call can wait several
+   seconds for a cold start, which the caller hears as silence. Keep one instance warm while
+   recording, and set it back right after, because a warm instance is billed all the time.
 
    ```bash
    gcloud run services update leadpulse-voice --region=$REGION --min-instances=1
    gcloud run services update leadpulse-voice --region=$REGION --min-instances=0
    ```
 
-**Check:** `/health` answers without a token, and a webhook without a signature gets 403.
+**Check:** `/health` answers without a token, and an unsigned webhook gets 403.
 
 ```bash
 curl -s "$VOICE_BASE_URL/health"
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$VOICE_BASE_URL/voice/status"   # 403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$VOICE_BASE_URL/voice/status"
 ```
 
 ### Untested: a live call from your laptop
@@ -487,7 +705,41 @@ Vertex AI with your application-default credentials, so it spends credits.
    update `VOICE_BASE_URL` and run step 4 again. Delete the override file afterwards so
    `make voice-up` goes back to the simulated phone.
 
-## Smoke test
+## 12. Verify everything
+
+[`verify-cloud.sh`](verify-cloud.sh) checks every step above in about 30 seconds and prints one
+PASS, WARN or FAIL line per check, with the fix for each failure. It only reads, apart from one
+smoke inquiry.
+
+```bash
+infra/verify-cloud.sh
+```
+
+It covers: your login and the project number; the 11 APIs; both services Ready, serving their
+latest revision, private (403 without a token), with the right env and the same image digest (and
+whether that digest was built from your checkout's HEAD); every service account and IAM grant
+from step 5; the nine packet files under `HANDBOOK_PREFIX`; Firestore Native mode; the push
+subscription's endpoint, OIDC account, audience, ack deadline and dead-letter policy; the sweep
+job's target and last result; `/health` and `/api/status` through your identity token; the
+dead-letter backlog; and an end-to-end smoke inquiry.
+
+The smoke inquiry posts the Aspen Court cat-and-rent question with a fresh `Idempotency-Key`,
+waits for `ESCALATED`, checks the citation (Aspen Court Residential Lease, p. 3, §14) and that
+the rent question went to the manager, prints how long each stage took, then posts the same key
+again and checks it returns the same inquiry without new work. It is skipped automatically when
+it would cost money or send mail:
+
+| Option | Effect |
+|---|---|
+| `--with-gemini` | run the smoke inquiry even though the worker uses Gemini (one extraction call) |
+| `--with-email` | run it even though `DELIVERY_MODE` is not `capture` (sends two real emails) |
+| `--with-voice` | also check the voice service, its `allUsers` invoker, `VOICE_BASE_URL`, the Twilio secret and the worker's Twilio settings; never places a call |
+| `--no-smoke` | skip the smoke inquiry |
+
+`PROJECT`, `REGION` and `PROJECT_NUMBER` default to the course project and can be overridden from
+the environment. The script exits 1 if any check failed; warnings do not fail it.
+
+## Smoke test by hand
 
 Submit the Aspen Court cat inquiry with an identity token:
 
@@ -517,12 +769,12 @@ curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" \
   | grep -m1 '"state"' -A2
 ```
 
-**Logs:**
+**Logs and dead letters** (`leadpulse-inspect` is normally empty):
 
 ```bash
 gcloud run services logs read leadpulse-api --region=$REGION --limit=20
 gcloud run services logs read leadpulse-worker --region=$REGION --limit=20
-gcloud pubsub subscriptions pull leadpulse-inspect --limit=5 --auto-ack   # dead letters, normally empty
+gcloud pubsub subscriptions pull leadpulse-inspect --limit=5 --auto-ack
 ```
 
 **Console:** `gcloud run services proxy leadpulse-api --region=$REGION --port=8011`, then open
@@ -537,10 +789,10 @@ Cloud Run scales the api and worker to zero, so an idle deployment costs little.
 - `leadpulse-voice` with `--min-instances=1` is billed for the whole time it is set.
 - Gemini and Gemini Live are billed per request; Twilio bills each call.
 
-Pause, scale down and remove:
+Pause, scale down and remove (`gcloud scheduler jobs resume` undoes the pause):
 
 ```bash
-gcloud scheduler jobs pause leadpulse-sweep --location=$REGION                 # resume: jobs resume
+gcloud scheduler jobs pause leadpulse-sweep --location=$REGION
 gcloud run services update leadpulse-voice --region=$REGION --min-instances=0
 gcloud run services delete leadpulse-voice --region=$REGION
 gcloud run services delete leadpulse-worker --region=$REGION
@@ -562,3 +814,4 @@ Firestore data stays until you delete it. Check Cloud Billing for the real charg
 | Twilio webhooks get 403 | `VOICE_BASE_URL` differs from the URL Twilio called (scheme, host or a trailing slash). |
 | `--allow-unauthenticated` is refused | An organization policy blocks `allUsers`. The voice service cannot work in that project. |
 | `gcloud run deploy` fails with an exec format error | The image was built for arm64. Rebuild with `--platform linux/amd64`. |
+| A pasted command fails with `command not found: #` | Interactive zsh does not treat `#` as a comment. Run `setopt interactivecomments` or drop the comment. |

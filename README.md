@@ -103,6 +103,8 @@ The [Terraform deployment guide](infra/README.md) covers authentication, buildin
 applying the two Terraform roots, opening the private console via a local proxy and teardown.
 To set it up by hand instead, follow the [gcloud setup guide](infra/manual-setup.md), step by step
 with a check after each.
+Afterwards, `infra/verify-cloud.sh` checks the whole deployment and runs one smoke inquiry
+([what it checks](infra/manual-setup.md#12-verify-everything)).
 The course target is `leadpulse-cu` (`825143605547`) in `us-central1`. The
 [cloud deployment record](docs/evidence/cloud-run.md) identifies the tested image and revision.
 The default deployment captures email. Gmail, Gemini and voice each require separate configuration.
