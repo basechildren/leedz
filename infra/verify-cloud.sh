@@ -290,17 +290,28 @@ if [ "$code" = 0 ] && [ "$last" != never ]; then pass "last attempt OK at $last"
 section "API health"
 TOKEN=$(gcloud auth print-identity-token 2>/dev/null || true)
 api() { curl -s --max-time 30 -H "Authorization: Bearer $TOKEN" "$@"; }
+HEALTH_CODE=$(api -o /dev/null -w '%{http_code}' "$API_URL/health" || echo 000)
 HEALTH=$(api "$API_URL/health" || true)
+API_UP=0
 if jq -e '.status == "ok"' <<<"$HEALTH" >/dev/null 2>&1; then
+  API_UP=1
   pass "GET /health ok (git_sha $(jq -r .git_sha <<<"$HEALTH"))"
 else
-  fail "GET /health returned: ${HEALTH:0:120}" "grant yourself roles/run.invoker on leadpulse-api"
+  case $HEALTH_CODE in
+    401 | 403) fix="grant yourself roles/run.invoker on leadpulse-api" ;;
+    5??) fix="the API is failing, not your access. Right after a scaling or image change, wait a minute and rerun; otherwise read: gcloud run services logs read leadpulse-api --region $REGION --limit=50" ;;
+    000) fix="no answer within 30 s: check the network, then the service logs" ;;
+    *) fix="gcloud run services logs read leadpulse-api --region $REGION --limit=50" ;;
+  esac
+  fail "GET /health answered $HEALTH_CODE: $(tr -s '[:space:]' ' ' <<<"${HEALTH:0:200}" | sed 's/<[^>]*>//g' | cut -c1-80)" "$fix"
 fi
 STATUS=$(api "$API_URL/api/status" || true)
 overall=$(jq -r '.overall // "unreadable"' <<<"$STATUS" 2>/dev/null || echo unreadable)
 case $overall in
   operational) pass "GET /api/status overall: operational" ;;
-  unreadable) fail "GET /api/status did not return JSON" "check leadpulse-api logs" ;;
+  unreadable)
+    if [ "$API_UP" = 1 ]; then fail "GET /api/status did not return JSON" "gcloud run services logs read leadpulse-api --region $REGION --limit=50"
+    else warn "GET /api/status skipped: the API did not answer /health"; fi ;;
   *) warn "GET /api/status overall: $overall" "open the console's Status page for the failing probe" ;;
 esac
 
@@ -363,7 +374,9 @@ fi
 # mail, but only on an image that has the load test (older workers would treat them as normal).
 section "Load test"
 CONFIG=$(api "$API_URL/api/config" || echo '{}')
-if ! jq -e '.load.max' <<<"$CONFIG" >/dev/null 2>&1; then
+if [ "$API_UP" = 0 ]; then
+  warn "skipped: the API did not answer /health (see API health above)"
+elif ! jq -e '.load.max' <<<"$CONFIG" >/dev/null 2>&1; then
   fail "GET /api/config has no load settings: the api runs an image from before the load test" "redeploy api and worker with the current image (Updating to a new image)"
 elif [ "$SMOKE" = 0 ]; then
   pass "load test enabled (up to $(jq -r .load.max <<<"$CONFIG") inquiries a run)"
