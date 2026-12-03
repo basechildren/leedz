@@ -120,6 +120,8 @@ Afterwards, `infra/verify-cloud.sh` checks the whole deployment and runs one smo
 ([what it checks](infra/manual-setup.md#13-verify-everything)).
 The course target is `leadpulse-cu` (`825143605547`) in `us-central1`. The
 [cloud deployment record](docs/evidence/cloud-run.md) identifies the tested image and revision.
+[Cost per 1,000 inquiries](docs/evidence/cost.md): about $0.018 with the deterministic backend and
+$0.48 with Gemini 3.1 Flash-Lite, at list prices from measured per-inquiry operation counts.
 The default deployment captures email. Gmail, Gemini and voice each require separate configuration.
 
 ## Scope
