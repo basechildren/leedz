@@ -50,10 +50,12 @@ class Workflow:
 
         return pubsub_v1.PublisherClient()
 
-    def accept(self, req: Inquiry):
-        return self.accept_new(req)[0]
+    def accept(self, req: Inquiry, extra: dict | None = None):
+        return self.accept_new(req, extra)[0]
 
-    def accept_new(self, req: Inquiry) -> tuple[dict, bool]:
+    def accept_new(self, req: Inquiry, extra: dict | None = None) -> tuple[dict, bool]:
+        """``extra`` holds fields stored with the new document in the same write (how a Gmail
+        message arrived), so nothing that reads it after the task is published misses them."""
         """Store the inquiry idempotently; also says whether this call created it."""
         # The document id is derived from the caller's key (Idempotency-Key, email Message-ID,
         # Gmail id), so a retried submission lands on the same document. The same key with a
@@ -69,7 +71,10 @@ class Workflow:
             if old:
                 if old["input"] != payload:
                     raise Conflict("This source ID already belongs to a different submission")
-                return None
+                # The first path to see the message keeps its record; a document created
+                # without one (an older version, the API) gets this one.
+                missing = {k: v for k, v in (extra or {}).items() if k not in old}
+                return {**old, **missing} if missing else None
             return {
                 "id": key,
                 "input": payload,
@@ -81,6 +86,7 @@ class Workflow:
                 "lease_until": 0,
                 "deliveries": {},
                 "result": None,
+                **(extra or {}),
             }
 
         record = self.store.mutate(key, create)

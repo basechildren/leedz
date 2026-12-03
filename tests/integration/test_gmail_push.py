@@ -15,6 +15,7 @@ from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.gmail import Gmail
 from leadpulse.inbox import KEY, Inbox
+from leadpulse.models import Inquiry
 from leadpulse.workflow import Workflow
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -114,12 +115,12 @@ def test_concurrent_pushes_read_the_mailbox_once(workflow, mailbox):
     started, release = threading.Event(), threading.Event()
     accepted: list[str] = []
 
-    def slow_accept(req):
+    def slow_accept(req, extra=None):
         accepted.append(req.source_id)
         if len(accepted) == 1:
             started.set()
             release.wait(5)
-        return workflow.accept(req)
+        return workflow.accept(req, extra)
 
     inbox = make_inbox(workflow, mailbox, slow_accept)
     inbox.watch(TOPIC)
@@ -198,3 +199,27 @@ def test_push_endpoint(workflow, mailbox, monkeypatch):
         # m1 predates the watch: it is old mail, left to the label poll
         assert client.post("/ops/gmail-sync").json()["accepted"] >= 1
         assert len(gmail_rows(workflow)) == 2
+
+
+def test_intake_is_stored_with_the_new_inquiry(workflow, mailbox):
+    """The intake record is part of the write that creates the inquiry. accept() publishes the
+    task, so a record stamped afterwards could reach a reader (or finish) without it."""
+    seen = []
+
+    def accept_then_read(req, extra=None):
+        row = workflow.accept(req, extra)
+        seen.append(workflow.store.get(row["id"]))  # what a fast worker or reader sees now
+        return row
+
+    inbox = make_inbox(workflow, mailbox, accept_then_read)
+    inbox.watch(TOPIC)
+    drop(mailbox, "fast")
+    assert inbox.sync("push") == 1
+    [row] = seen
+    assert row and row["intake"]["via"] == "push" and row["intake"]["noticed"]
+
+    # The same message read again (the poll path) keeps the first record.
+    again = workflow.accept_new(
+        Inquiry(**row["input"]), {"intake": {"via": "poll", "noticed": 1.0}}
+    )[0]
+    assert again["intake"]["via"] == "push"

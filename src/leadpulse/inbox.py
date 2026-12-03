@@ -36,7 +36,7 @@ LEASE_SECONDS = 60
 MAX_MESSAGES = 500  # per call; the rest waits for the next push or poll
 RESYNC_LIMIT = 50
 
-Accept = Callable[[Inquiry], dict]
+Accept = Callable[[Inquiry, dict], dict]  # (inquiry, extra fields to store with it) -> row
 
 
 def route(msg, label_names: list[str]) -> str | None:
@@ -214,16 +214,10 @@ class Inbox:
         except ValueError as exc:
             log.info("gmail message %s skipped: %s", message_id, exc)
             return 0
-        row = self.accept(req)
         received = int(data.get("internalDate", 0)) / 1000 or None
-        intake = {"via": via, "received": received, "noticed": noticed}
-
-        def mark(old):
-            if old is None or old.get("intake"):
-                return None  # the first path to see the message keeps the record
-            return {**old, "intake": intake}
-
-        self.store.mutate(row["id"], mark)
+        # Stored in the write that creates the inquiry. Stamping it afterwards raced the worker:
+        # accept publishes the task, and an inquiry could be finished before it had an intake.
+        self.accept(req, {"intake": {"via": via, "received": received, "noticed": noticed}})
         return 1
 
     def watch(self, topic: str) -> dict:

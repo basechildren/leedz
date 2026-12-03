@@ -406,9 +406,9 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         svc().store.beat("sweep")  # the Status page shows when the scheduler last ran
         return {"processed": processed}
 
-    def intake(req: Inquiry) -> dict:
+    def intake(req: Inquiry, extra: dict | None = None) -> dict:
         """Store an emailed inquiry; only the call that created it publishes the task."""
-        row, created = svc().accept_new(req)
+        row, created = svc().accept_new(req, extra)
         if created and cfg.profile == "gcp":
             svc().try_dispatch(row)
         return row
