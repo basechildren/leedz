@@ -126,4 +126,15 @@ def test_a_request_to_be_called_is_an_action_not_a_question():
         assert page.get_by_role("button", name="Send follow-up").count() == 0
         if os.environ.get("E2E_SCREENS"):
             page.screenshot(path=os.environ["E2E_SCREENS"] + "/callback-requested.png")
+        page.get_by_label("Your name").fill("Dana")
+        page.get_by_label("Callback note").fill("Spoke for ten minutes.")
+        page.get_by_role("button", name="Mark as called back").click()
+        page.get_by_text("Marked as called back.").wait_for()
+        notice = page.get_by_role("note", name="Callback requested")
+        notice.get_by_text("Spoke for ten minutes.").wait_for()
+        if os.environ.get("E2E_SCREENS"):
+            page.screenshot(path=os.environ["E2E_SCREENS"] + "/called-back.png")
         browser.close()
+
+    done = call("/api/inquiries/" + row["id"])
+    assert done["state"] == "ANSWERED" and done["result"]["callback"]["done"]["by"] == "Dana"

@@ -354,6 +354,10 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    from leadpulse.callbacks import register_callback_routes
+
+    register_callback_routes(app, lambda: svc().store)
+
     @app.post("/api/properties/{property_id}/suggest")
     def suggest_detail(property_id: Property, req: DetailSuggestionRequest):
         """Propose the property-details field a manager's answer fits. Saves nothing."""

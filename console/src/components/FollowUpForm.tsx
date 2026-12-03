@@ -67,7 +67,7 @@ export function FollowUpForm({
     }
   }
 
-  if (!open.length && !sent.length) return <CallbackNotice inquiry={inquiry} />;
+  if (!open.length && !sent.length) return <CallbackNotice inquiry={inquiry} onDone={onSent} onError={onError} />;
   return (
     <section className={open.length ? "block needs" : "block"}>
       <h3>{open.length ? `Needs your answer (${open.length})` : "Your follow-up"}</h3>
@@ -118,7 +118,7 @@ export function FollowUpForm({
           )}
         </>
       )}
-      <CallbackNotice inquiry={inquiry} />
+      <CallbackNotice inquiry={inquiry} onDone={onSent} onError={onError} />
       {!!sent.length && (
         <ul className="followups">
           {sent.map((f) => (
