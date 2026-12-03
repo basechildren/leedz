@@ -113,7 +113,12 @@ def quote_for_call(answer: dict) -> str:
 def cite(answer: dict) -> str:
     if answer.get("source") == "privacy":
         return answer["quote"]
-    if answer.get("source") in {"profile", "manager"}:
+    if answer.get("source") == "photos":
+        return quote_for_call(answer)
+    if answer.get("source") == "profile":
+        section = answer.get("section") or "property"
+        return f"From our property details on {section.lower()}: {quote_for_call(answer)}"
+    if answer.get("source") == "manager":
         return f"From the property manager: {quote_for_call(answer)}"
     return (
         f"The {answer['section'] or 'handbook'} section, page {answer['page']}, says: "
@@ -127,7 +132,7 @@ def opening(record: dict) -> list[str]:
     lines = [
         f"Hi{' ' + name if name else ''}, this is the LeadPulse assistant for {prop}, "
         "calling about the inquiry you just sent us. I'm an automated assistant and "
-        "I can answer questions from the property profile and handbook."
+        "I can answer questions from the property details and lease documents."
     ]
     for answer in record["result"]["answers"]:
         lines.append(

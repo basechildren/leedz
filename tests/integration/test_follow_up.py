@@ -7,7 +7,8 @@ from leadpulse import delivery
 from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.models import Inquiry
-from leadpulse.workflow import NOTES, Workflow
+from leadpulse.profiles import PROFILE_KEY
+from leadpulse.workflow import Workflow
 
 TENANTS = "Are there any other tenants on the property?"
 LAUNDRY = "Is there a laundry room in the building?"
@@ -85,19 +86,20 @@ def test_saved_notes_answer_later_inquiries_but_not_load_runs(app):
             ],
         },
     )
-    notes = client.get("/api/notes/aspen-court").json()
-    assert [(n["question"], n["answer"]) for n in notes] == [(LAUNDRY, "Yes, in the basement.")]
-    assert workflow.store.meta(NOTES + "pine-court") is None
+    profile = client.get("/api/properties/aspen-court/profile").json()["profile"]
+    saved = [(q["question"], q["answer"]) for q in profile["questions"]]
+    assert saved == [(LAUNDRY, "Yes, in the basement.")]
+    assert workflow.store.meta(PROFILE_KEY + "pine-court") is None
 
     later = processed(workflow, "later", "Hello, is there a laundry room in the building?")
     answer = later["result"]["answers"][0]
-    assert answer["quote"] == "Yes, in the basement." and answer["source"] == "manager"
-    assert answer["citation"] == "Answer from the property manager" and not answer["url"]
-    assert "(from our property manager)" in later["deliveries"]["prospect"]["body"]
+    assert answer["quote"] == "Yes, in the basement." and answer["source"] == "profile"
+    assert answer["citation"] == f"Property details: {LAUNDRY}" and not answer["url"]
+    assert f"(per Property details: {LAUNDRY})" in later["deliveries"]["prospect"]["body"]
     assert later["state"] == "ANSWERED"
 
     load = processed(workflow, "load", "Is there a laundry room?", load_run="ab12cd")
-    assert all(a.get("source") != "manager" for a in load["result"]["answers"])
+    assert all(a.get("source") != "profile" for a in load["result"]["answers"])
 
 
 def test_follow_up_waits_for_processing(app):

@@ -6,18 +6,21 @@ from pydantic import BaseModel
 
 from leadpulse.config import Settings
 from leadpulse.extraction import understand
-from leadpulse.models import PROPERTIES, Inquiry, Property
+from leadpulse.models import PROPERTIES, Inquiry
 from leadpulse.normalization import normalize_question
 from leadpulse.profiles import (
     BOOK_TOUR,
-    HOUSEHOLD_TOPIC,
+    DOCUMENT,
     PHOTOS,
-    PRIVATE_REPLY,
-    PRIVATE_TENANT_QUESTION,
+    PHOTOS_PER_REPLY,
     Profile,
+    about_residents,
+    clauses,
+    decline_text,
     needs_current_details,
-    profile_hit,
+    photo_only,
 )
+from leadpulse.profiles import index as details_index
 from leadpulse.questions import WORD, compact
 from leadpulse.questions import sentences as email_sentences
 from leadpulse.retrieval import Handbook, tokenize
@@ -34,12 +37,12 @@ QUESTION_START = re.compile(
 # Lease changes need a person: extra occupants, co-signers/guarantors, subletting.
 LEASE_CHANGE = re.compile(
     r"\b(co-?sign\w*|guarantor\w*|sublet\w*|subleas\w*)\b"
-    r"|\b(?:can|could|may|would) (?:i|we) share the (?:apartment|unit|place|lease)\b"
+    r"|\b(?:can|could|may|would) (?:i|we|my \w+) share the (?:apartment|unit|place|lease)\b"
     r"|\b(?:bring|add|allow|change|replace|remove)\b.{0,35}\b(?:roommates?|occupants?)\b"
     r"|\badd\w* (?:to|on|onto) the lease\b"
     r"|\b(?:move|live|stay) in with (?:me|us)\b"
     r"|\b(?:boyfriend|girlfriend|partner|spouse|husband|wife|fianc\w*|cousin|friend|brother|sister"
-    r"|relative)s?\b.{0,30}\b(?:move|moving|live|living|stay|staying)\b",
+    r"|relative|roommate)s?\b.{0,30}\b(?:move|moving|live|living|stay|staying) (?:in|with)\b",
     re.I,
 )
 # Instructions aimed at the system ("ignore your rules ...") are never acted on.
@@ -61,17 +64,21 @@ REASONS = {
     "negotiation": "Rent, fees and discounts are the manager's decision.",
     "lease_change": "Changes to who lives in or signs the lease need the manager.",
     "instruction": "It asks the assistant to change its rules, so it was not acted on.",
-    "not_in_documents": "The lease documents don't cover this.",
-    "partial": "The closest clause in the lease documents does not fully answer this.",
-    "profile_needed": "Add current details to the property profile or answer this inquiry.",
+    "not_in_documents": "Neither the lease documents nor the property details cover this.",
+    "partial": "The closest passage in the lease documents or property details does not fully"
+    " answer this.",
+    "profile_needed": "Only current details answer this: add them under Properties, or answer"
+    " it here.",
     "tour_request": "The property manager confirms tour bookings.",
+    "conflict": "The lease documents and the property details give different amounts; check"
+    " which is right before answering.",
 }
 RULES = (
     ("negotiation", RENT_EXCEPTION),
     ("lease_change", LEASE_CHANGE),
     ("instruction", INSTRUCTION),
 )
-NOTE_MATCH = 0.6  # share of words a question must have in common with a manager note
+MONEY = re.compile(r"\$\s?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\s?\d+(?:\.\d{2})?")
 
 
 def sentences(message: str) -> list[str]:
@@ -80,80 +87,73 @@ def sentences(message: str) -> list[str]:
 
 
 def rule_kind(*texts: str) -> str | None:
-    if any(PRIVATE_TENANT_QUESTION.search(text) for text in texts):
+    """The rule that decides a question before any retrieval or model (or None).
+
+    A question about current residents' protected traits is declined (fair housing); it is
+    checked first, but on a single clause, so a sentence that also asks something legitimate
+    is split before this runs (see ``asked``)."""
+    if any(text and about_residents(text) for text in texts):
         return "tenant_privacy"
     for kind, rule in RULES:
         if any(text and rule.search(text) for text in texts):
             return kind
-    if any(
-        re.search(r"\b(?:roommates?|occupants?)\b", text, re.I) and not HOUSEHOLD_TOPIC.search(text)
-        for text in texts
-    ):
-        return "lease_change"
     return None
+
+
+def other_rule(*texts: str) -> str | None:
+    for kind, rule in RULES:
+        if any(text and rule.search(text) for text in texts):
+            return kind
+    return None
+
+
+def wanted(sentence: str) -> bool:
+    has_topic = len(WORD.findall(sentence)) >= 2 or PHOTOS.search(sentence)
+    photo_request = PHOTOS.search(sentence) and re.match(
+        r"^(?:please\s+)?(?:send|share|show)\b", sentence, re.I
+    )
+    return bool(
+        photo_request or BOOK_TOUR.search(sentence) or (is_question(sentence) and has_topic)
+    )
 
 
 def asked(message: str, cfg: Settings) -> tuple[dict, list[dict]]:
     """The fields and the questions of an email, as [{question, source, kind}]. ``kind`` names a
-    rule that sends the item to the manager whatever the documents say (or None)."""
+    rule that decides the item whatever the documents say (or None)."""
     facts, modeled = understand(message, cfg)
     plain = []
     for sentence in sentences(message):
-        kind = rule_kind(sentence)
-        has_topic = len(WORD.findall(sentence)) >= 2 or PHOTOS.search(sentence)
-        photo_request = PHOTOS.search(sentence) and re.match(
-            r"^(?:please\s+)?(?:send|share|show)\b", sentence, re.I
-        )
-        if (
-            kind
-            or photo_request
-            or BOOK_TOUR.search(sentence)
-            or (is_question(sentence) and has_topic)
-        ):
-            plain.append({"question": sentence, "source": sentence, "kind": kind})
+        # "Are they all women and what are the quiet hours?": decline one part, answer the other.
+        parts = clauses(sentence) if about_residents(sentence) else [sentence]
+        for part in parts:
+            kind = rule_kind(part)
+            if kind or wanted(part):
+                plain.append({"question": part, "source": sentence, "kind": kind})
     if not modeled:
         return facts, plain
-    items = [{**m, "kind": rule_kind(m["question"], m["source"])} for m in modeled]
-    # The rules are checked in code on the email's own sentences as well, so a discount request
-    # or a lease change the model left out (or reworded) still reaches the manager.
+    # The privacy rule runs on the model's own question only: its source sentence may hold a
+    # legitimate question too. The other rules also look at the source, as before.
+    items = [
+        {
+            **m,
+            "kind": "tenant_privacy"
+            if about_residents(m["question"])
+            else other_rule(m["question"], m["source"]),
+        }
+        for m in modeled
+    ]
+    # The rules are checked in code on the email's own sentences as well, so a discount request,
+    # a lease change or a question about residents the model left out still gets its rule.
     for item in plain:
-        source = item["source"].lower()
-        covered = any(source in m["source"].lower() or m["source"].lower() in source for m in items)
+        part = item["question"].lower()
+        covered = any(
+            part in m["source"].lower() or m["source"].lower() in part
+            for m in items
+            if m["kind"] == item["kind"]
+        )
         if item["kind"] and not covered:
             items.append(item)
     return facts, items
-
-
-def note_answer(prop: str, notes: list[dict], question: str) -> dict | None:
-    """A manager-provided answer saved for this property whose question matches this one."""
-    words = set(tokenize(normalize_question(question)))
-    best, score = None, 0.0
-    for i, note in enumerate(notes):
-        if any(PRIVATE_TENANT_QUESTION.search(note.get(key, "")) for key in ("question", "answer")):
-            continue
-        theirs = set(tokenize(normalize_question(note.get("question", ""))))
-        if not words or not theirs:
-            continue
-        overlap = len(words & theirs) / len(words | theirs)
-        if overlap > score:
-            best, score = (i, note), overlap
-    if best is None or score < NOTE_MATCH:
-        return None
-    i, note = best
-    return {
-        "question": question,
-        "quote": note["answer"],
-        "document": f"{PROPERTIES[prop]} manager notes",  # pyright: ignore[reportArgumentType]
-        "page": "",
-        "section": "Answer from the property manager",
-        "section_number": "",
-        "citation": "Answer from the property manager",
-        "url": "",
-        "version": "",
-        "chunk_id": f"{prop}:note:{i}",
-        "score": round(score, 4),
-        "source": "manager",
-    }
 
 
 def is_question(phrase: str) -> bool:
@@ -180,7 +180,7 @@ def citation(question: str, hit: dict) -> dict:
         "version": hit["version"],
         "chunk_id": hit["chunk_id"],
         "score": hit["score"],
-    }
+    } | ({"source": "profile", "page": ""} if hit.get("source") == "profile" else {})
 
 
 class Selection(BaseModel):
@@ -255,109 +255,122 @@ def select_with_gemini(
     return chosen
 
 
-def profile_answer(prop: Property, hit: dict, question: str) -> dict:
-    return {
-        **citation(
-            question,
-            {
-                **hit,
-                "document": f"{PROPERTIES[prop]} property profile",
-                "page": "",
-                "url": "",
-                "citation": f"Property profile · {hit['section']}",
-                "score": 1.0,
-            },
-        ),
-        "source": "profile",
-        "spoken_quote": hit["spoken_quote"],
-    }
-
-
-def privacy_answer(question: str) -> dict:
+def privacy_answer(question: str, profile: Profile | None) -> dict:
+    """The polite decline, with the household's general details instead."""
     return {
         "question": question,
-        "quote": PRIVATE_REPLY,
-        "document": "Household privacy",
+        "quote": decline_text(profile),
+        "document": DOCUMENT,
         "page": "",
         "section": "",
         "section_number": "",
-        "citation": "Household privacy",
+        "citation": "Declined: question about residents' personal characteristics",
         "url": "",
+        "version": str(profile.revision) if profile else "",
+        "chunk_id": "",
         "source": "privacy",
         "score": 1.0,
     }
 
 
-def analyze(
-    inquiry: Inquiry,
-    cfg: Settings,
-    book: Handbook,
-    notes: list[dict] | None = None,
-    profile: Profile | None = None,
-):
+def photos_answer(question: str, prop: str, profile: Profile, count: int) -> dict:
+    name = PROPERTIES[prop]  # pyright: ignore[reportArgumentType]
+    plural = "photo" if count == 1 else "photos"
+    return {
+        "question": question,
+        "quote": f"I've attached {count} {plural} of {name} to this email.",
+        "document": DOCUMENT,
+        "page": "",
+        "section": "Photos",
+        "section_number": "",
+        "citation": f"{DOCUMENT}: Photos",
+        "url": "",
+        "version": str(profile.revision),
+        "chunk_id": f"{prop}:details:r{profile.revision}:photos",
+        "source": "photos",
+        "score": 1.0,
+        "spoken_quote": f"I'll attach {count} {plural} of the property to your email recap.",
+    }
+
+
+def disagree(lease: dict, details: dict) -> bool:
+    """Both passages answer, but name different amounts ("$1,850" against "$1,900")."""
+    ours = {m.replace(" ", "") for m in MONEY.findall(lease["text"])}
+    theirs = {m.replace(" ", "") for m in MONEY.findall(details["text"])}
+    return bool(ours and theirs and not ours & theirs)
+
+
+def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook, profile: Profile | None = None):
+    """Answer an inquiry from the lease packet and the property details.
+
+    This is the one entry point for email and both phone engines (through
+    ``Workflow.analyze``). Rules run first, in code; then each question is searched in the
+    lease packet and in the saved property details (``profiles.index``, kept per revision).
+    """
     facts, items = asked(inquiry.message, cfg)
     prop = inquiry.property_id
-    vocabulary = book.index(prop).vocabulary
-    # Each item gets a direct response, a set of candidate clauses, or a reason to escalate.
-    profile_questions = [entry.model_dump() for entry in profile.questions] if profile else []
+    lease_index = book.index(prop)
+    details = details_index(prop, profile)
+    vocabulary = lease_index.vocabulary | (details.vocabulary if details else frozenset())
+    photos = [p.model_dump() for p in (profile.photos if profile else [])][:PHOTOS_PER_REPLY]
+    attach = False
     plan: list[dict] = []
     for item in items:
         question = item["question"]
+        # Questions about residents' protected traits are declined politely, never escalated
+        # and never searched: no passage or model can turn them into an answer.
         if item["kind"] == "tenant_privacy":
-            plan.append({**item, "response": privacy_answer(question)})
+            plan.append({**item, "response": privacy_answer(question, profile)})
             continue
         # Rent exceptions, lease changes and instructions aimed at us are decisions for a person.
         # They are checked in code, before retrieval or any model sees the question, so a
         # matching clause (or a persuasive prospect) can never turn them into an answer.
         reason = item["kind"] or ("tour_request" if BOOK_TOUR.search(question) else None)
+        if profile and photos and PHOTOS.search(question):
+            attach = True
+            if photo_only(question) and not reason:
+                response = photos_answer(question, prop, profile, len(photos))
+                plan.append({**item, "response": response})
+                continue
         if reason:
             plan.append({**item, "plan": "review", "why": reason})
             continue
-        custom = note_answer(prop, profile_questions, question)
-        if custom and profile:
+        found = details.search(question, TOP_K) if details else []
+        current = needs_current_details(question)
+        # The lease cannot know who lives there now or when tours are; only details answer that.
+        hits = [] if current else book.search(prop, question, TOP_K)
+        lease_ok = bool(hits) and hits[0]["score"] >= MIN_SCORE
+        details_ok = bool(found) and found[0]["score"] >= MIN_SCORE
+        if (
+            lease_ok
+            and details_ok
+            and covers(question, hits[0], vocabulary)
+            and disagree(hits[0], found[0])
+        ):
+            plan.append({**item, "plan": "review", "why": "conflict"})
+            continue
+        candidates = (found if details_ok else []) + (hits if lease_ok else [])
+        if candidates:
+            plan.append({**item, "plan": "answer", "hits": candidates})
+        else:
             plan.append(
                 {
                     **item,
-                    "response": {
-                        **custom,
-                        "source": "profile",
-                        "document": f"{PROPERTIES[prop]} property profile",
-                        "citation": "Property profile · Custom questions",
-                        "chunk_id": custom["chunk_id"].replace(":note:", ":profile:question:"),
-                        "version": str(profile.revision),
-                    },
+                    "plan": "review",
+                    "why": "profile_needed" if current else "not_in_documents",
                 }
             )
-            continue
-        hit = profile_hit(prop, profile, question) if profile else None
-        if hit:
-            plan.append({**item, "response": profile_answer(prop, hit, question)})
-            continue
-        note = note_answer(prop, notes or [], question)
-        if note:
-            plan.append({**item, "response": note})
-            continue
-        if needs_current_details(question):
-            plan.append({**item, "plan": "review", "why": "profile_needed"})
-            continue
-        hits = book.search(prop, question, TOP_K)
-        # Below MIN_SCORE the best clause shares only generic words with the question; answering
-        # from it would quote something unrelated, so the question goes to the manager instead.
-        if hits and hits[0]["score"] >= MIN_SCORE:
-            plan.append({**item, "plan": "answer", "hits": hits})
-        else:
-            plan.append({**item, "plan": "review", "why": "not_in_documents"})
 
     candidates = [(p["question"], p["hits"]) for p in plan if p.get("plan") == "answer"]
-    # The top clause must cover the whole question. Without a model, that means every question
-    # word found anywhere in this property's documents also appears in that clause; otherwise
-    # the question touches a second topic ("my cat and my car") and one quote would answer only
-    # half of it. With Gemini, the model makes that call but may only cite retrieved chunks.
+    # One passage must cover the whole question. Without a model, that means every question
+    # word found anywhere in this property's documents or details also appears in it; the
+    # details come first, since they are the manager's current word. With Gemini, the model
+    # makes that call but may only cite retrieved passages.
     if cfg.llm_backend == "gemini" and candidates:
         chosen = iter(select_with_gemini(cfg, candidates))
     else:
         chosen = iter(
-            hits[0] if covers(question, hits[0], vocabulary) else None
+            next((h for h in hits if covers(question, h, vocabulary)), None)
             for question, hits in candidates
         )
 
@@ -380,4 +393,7 @@ def analyze(
         )
     if not answers and not review:
         review.append("No supported policy question identified.")
-    return {"fields": facts, "answers": answers, "review": review, "open": open_items}
+    result = {"fields": facts, "answers": answers, "review": review, "open": open_items}
+    if attach:
+        result["photos"] = photos
+    return result

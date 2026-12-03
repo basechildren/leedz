@@ -2,6 +2,7 @@
 endpoint; ROLE=voice the call webhooks.
 """
 
+import asyncio
 import base64
 import json
 import logging
@@ -12,7 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import get_args
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
@@ -31,7 +32,7 @@ from leadpulse.models import (
     InquiryRequest,
     Property,
 )
-from leadpulse.profiles import Profile, template
+from leadpulse.profiles import MAX_PHOTO_BYTES, MAX_PHOTOS, Profile, template, warnings
 from leadpulse.workflow import Busy, Conflict, NotFound, Workflow
 
 log = logging.getLogger("uvicorn.error")
@@ -368,21 +369,61 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    @app.get("/api/notes/{property_id}")
-    def notes(property_id: Property):
-        """Answers the manager saved for a property; new inquiries are answered from them."""
-        return svc().notes(property_id)
+    def profile_view(property_id: Property, profile: Profile, seeded: bool = False) -> dict:
+        return {
+            "fields": template(),
+            "profile": profile.model_dump(mode="json"),
+            "seeded": seeded,
+            "warnings": warnings(profile),
+            "limits": {"photos": MAX_PHOTOS, "photo_bytes": MAX_PHOTO_BYTES},
+        }
 
     @app.get("/api/properties/{property_id}/profile")
     def property_profile(property_id: Property):
-        return {"fields": template(), "profile": svc().profile(property_id)}
+        """The property details the console edits; a first draft from the lease when unsaved."""
+        profile, seeded = svc().profile_draft(property_id)
+        return profile_view(property_id, profile, seeded)
 
-    @app.put("/api/properties/{property_id}/profile", response_model=Profile)
+    @app.put("/api/properties/{property_id}/profile")
     def save_property_profile(property_id: Property, profile: Profile):
+        """Save an edit made from ``revision``; answers use it from the next inquiry on."""
         try:
-            return svc().save_profile(property_id, profile)
+            return profile_view(property_id, svc().save_profile(property_id, profile))
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/properties/{property_id}/photos")
+    async def upload_photo(
+        property_id: Property, request: Request, name: str = "", caption: str = ""
+    ):
+        """Add one photo: the raw image as the request body (JPEG, PNG or WebP, at most 5 MB)."""
+        if int(request.headers.get("content-length") or 0) > MAX_PHOTO_BYTES:
+            raise HTTPException(413, "Photos can be at most 5 MB")
+        data = await request.body()
+        try:
+            profile = await asyncio.to_thread(
+                svc().add_photo, property_id, name[:120], caption[:120], data
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return profile_view(property_id, profile)
+
+    @app.get("/api/properties/{property_id}/photos/{photo_id}")
+    def photo(property_id: Property, photo_id: str):
+        try:
+            item, data = svc().photo(property_id, photo_id)
+        except NotFound as exc:
+            raise HTTPException(404, "Photo not found") from exc
+        return Response(
+            data, media_type=item.content_type, headers={"Cache-Control": "private, max-age=3600"}
+        )
+
+    @app.delete("/api/properties/{property_id}/photos/{photo_id}")
+    def delete_photo(property_id: Property, photo_id: str):
+        try:
+            return profile_view(property_id, svc().remove_photo(property_id, photo_id))
+        except NotFound as exc:
+            raise HTTPException(404, "Photo not found") from exc
 
     @app.get("/api/documents/{property_id}")
     def documents(property_id: Property):

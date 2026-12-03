@@ -11,7 +11,16 @@ from leadpulse.gmail import Gmail
 from leadpulse.models import PROPERTIES
 
 
-def send(cfg: Settings, recipient: str, subject: str, body: str, identifier: str) -> str:
+def send(
+    cfg: Settings,
+    recipient: str,
+    subject: str,
+    body: str,
+    identifier: str,
+    attachments: list[tuple[str, str, bytes]] | None = None,
+) -> str:
+    """Send one email. ``attachments`` is [(file name, content type, bytes)]; capture mode
+    stores only their names on the inquiry."""
     if cfg.delivery_mode == "capture":
         return "capture:" + identifier
     msg = EmailMessage()
@@ -22,6 +31,9 @@ def send(cfg: Settings, recipient: str, subject: str, body: str, identifier: str
     # same Message-ID and a mail server or the recipient can recognise it as a duplicate.
     msg["Message-ID"] = "<" + identifier + "@leadpulse.example.test>"
     msg.set_content(body)
+    for name, content_type, data in attachments or []:
+        main, sub = content_type.split("/", 1)
+        msg.add_attachment(data, maintype=main, subtype=sub, filename=name)
     if cfg.delivery_mode == "smtp":
         with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=8) as server:
             server.send_message(msg)
@@ -41,7 +53,9 @@ def where(answer: dict) -> str:
     if answer.get("source") == "manager":
         return "from our property manager"
     if answer.get("source") == "profile":
-        return "from the property profile"
+        return f"per Property details: {answer.get('section', '')}".rstrip(": ")
+    if answer.get("source") in ("privacy", "photos"):
+        return ""
     document, page = answer.get("document", ""), answer.get("page", "")
     on_page = f", page {page}" if page not in ("", None) else ""
     if answer.get("section_number"):
@@ -166,7 +180,9 @@ def sign_off(property_name: str) -> list[str]:
 def answer_block(answer: dict) -> list[str]:
     if answer.get("source") == "privacy":
         return [answer["quote"], ""]
-    return [answer["question"], f"{answer['quote'].strip()} ({where(answer)})", ""]
+    source = where(answer)
+    quote = answer["quote"].strip()
+    return [answer["question"], f"{quote} ({source})" if source else quote, ""]
 
 
 def follow_up_list(questions: list[str]) -> list[str]:
@@ -205,6 +221,10 @@ def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged
                 continue
             privacy_sent = True
         lines += answer_block(answer)
+    photos = result.get("photos") or []
+    if photos and not any(a.get("source") == "photos" for a in answers):
+        plural = "photo" if len(photos) == 1 else "photos"
+        lines += [f"I've attached {len(photos)} {plural} of {name} to this email.", ""]
     if pending:
         lines += follow_up_list(list(dict.fromkeys(pending)))
     elif not answers:
@@ -235,11 +255,19 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
     if facts:
         lines.append(" · ".join(facts))
     lines.append("")
-    if result["answers"]:
-        lines.append(f"Automated replies ({len(result['answers'])})")
-        for answer in result["answers"]:
+    answered = [a for a in result["answers"] if a.get("source") != "privacy"]
+    declined = [a for a in result["answers"] if a.get("source") == "privacy"]
+    if answered:
+        lines.append(f"Answered ({len(answered)})")
+        for answer in answered:
             lines += [f"- {answer['question']}", f"  {cited(answer)}"]
         lines.append("")
+    if declined:
+        lines.append("Declined: question about residents' personal characteristics")
+        lines += [f"- {a['question']}" for a in declined]
+        lines += ["  The reply shared the household's general details instead.", ""]
+    if result.get("photos"):
+        lines += [f"Photos attached to the reply: {len(result['photos'])}", ""]
     pending = with_call(open_questions(result), flagged)
     if pending:
         lines.append(f"Needs your answer ({len(pending)})")
@@ -250,7 +278,7 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
         lines += [
             "",
             "Answer these on the inquiry's page in the LeadPulse console to send the prospect"
-            " a follow-up. Use Edit property profile to save details for future replies.",
+            " a follow-up. Add lasting answers under Properties so later replies cover them.",
             "",
         ]
     if call:

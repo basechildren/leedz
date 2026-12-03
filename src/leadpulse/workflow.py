@@ -8,19 +8,18 @@ import logging
 import time
 from functools import cached_property
 
-from leadpulse import voice
+from leadpulse import profiles, voice
 from leadpulse.answering import analyze, rule_kind
 from leadpulse.config import Settings
 from leadpulse.delivery import follow_up, messages, open_items, send
 from leadpulse.failpoints import armed, crash
 from leadpulse.models import TERMINAL, Inquiry, Property
-from leadpulse.profiles import PROFILE_KEY, Profile
+from leadpulse.profiles import LEGACY_NOTES, PROFILE_KEY, Photo, Profile, ProfileQuestion
 from leadpulse.retrieval import Handbook
 from leadpulse.storage import FirestoreStore, SQLiteStore, Store
 
 log = logging.getLogger("uvicorn.error")
 MAX_ATTEMPTS = 5
-NOTES = "notes-"  # meta document per property: answers the manager chose to keep
 
 
 class Conflict(Exception):
@@ -137,6 +136,31 @@ class Workflow:
                     continue
         return count
 
+    def reply_photos(self, record: dict, result: dict) -> list[Photo]:
+        """Photos to attach to the prospect's email: those the analysis picked, or, when the
+        phone agent promised photos on the call, the property's first few."""
+        picked = [Photo(**p) for p in result.get("photos") or []]
+        if picked:
+            return picked
+        turns = (record.get("call") or {}).get("turns", [])
+        if any(a.get("source") == "photos" for t in turns for a in t["answers"]):
+            prop = record["input"]["property_id"]
+            return self.profile(prop).photos[: profiles.PHOTOS_PER_REPLY]
+        return []
+
+    def photo_files(self, prop: str, photos: list[Photo], cfg) -> list[tuple[str, str, bytes]]:
+        """(file name, content type, bytes) for each photo; capture mode reads nothing."""
+        if cfg.delivery_mode == "capture":
+            return []
+        out = []
+        for photo in photos:
+            ext = profiles.PHOTO_TYPES[photo.content_type]
+            name = photo.name or f"photo-{photo.id}"
+            if not name.lower().endswith((f".{ext}", ".jpeg" if ext == "jpg" else f".{ext}")):
+                name = f"{name}.{ext}"
+            out.append((name, photo.content_type, profiles.read_photo(self.cfg, prop, photo)))
+        return out
+
     def process(self, key: str):
         # A claim is a lease plus a generation number, taken in one transaction. Pub/Sub may
         # deliver the same task twice or to two workers at once: the second sees a live lease and
@@ -201,6 +225,7 @@ class Workflow:
             # mid-send, and we cannot know whether the email left, so it goes to REVIEW rather
             # than being sent a second time.
             deliveries = record["deliveries"].copy()
+            photos = self.reply_photos(record, result)
             for role, (recipient, subject, body) in messages(record, result, cfg).items():
                 prior = deliveries.get(role, {})
                 if prior.get("status") == "IN_PROGRESS":
@@ -221,10 +246,14 @@ class Workflow:
                     "status": "IN_PROGRESS",
                     "started": time.time(),
                 }
+                attach = photos if role == "prospect" else []
+                if attach:
+                    delivery["attachments"] = [{"id": p.id, "name": p.name} for p in attach]
                 deliveries[role] = delivery
                 save({"deliveries": deliveries})
                 try:
-                    provider_id = send(cfg, recipient, subject, body, key + "-" + role)
+                    files = self.photo_files(record["input"]["property_id"], attach, cfg)
+                    provider_id = send(cfg, recipient, subject, body, key + "-" + role, files)
                     if generation == 1 and role == "prospect":
                         crash(self.cfg, "crash_after_send", source)
                 except Exception as exc:
@@ -266,32 +295,119 @@ class Workflow:
             save({"lease_until": 0, "last_error": type(exc).__name__})
             raise
 
-    def notes(self, prop: Property) -> list[dict]:
-        return list((self.store.meta(NOTES + prop) or {}).get("items", []))
-
     def profile(self, prop: Property) -> Profile:
-        return Profile.model_validate(self.store.meta(PROFILE_KEY + prop) or {})
+        """The saved property details (revision 0 when nothing is saved yet)."""
+        return self._with_legacy(prop, self.store.meta(PROFILE_KEY + prop))
+
+    def _with_legacy(self, prop: Property, stored: dict | None) -> Profile:
+        """Answers kept before profiles existed (``notes-<property>``) join the Q&A; the next
+        save moves them into the profile for good."""
+        profile = Profile.model_validate(stored or {})
+        legacy = (self.store.meta(LEGACY_NOTES + prop) or {}).get("items", [])
+        known = {q.question.lower() for q in profile.questions}
+        extra = [
+            ProfileQuestion(
+                question=n["question"],
+                answer=n["answer"],
+                at=n.get("at", 0),
+                inquiry=n.get("inquiry", ""),
+            )
+            for n in legacy
+            if n["question"].lower() not in known
+        ]
+        if not extra:
+            return profile
+        questions = [*profile.questions, *extra]
+        return profile.model_copy(
+            update={"questions": questions, "revision": profile.revision or 1}
+        )
+
+    def profile_draft(self, prop: Property) -> tuple[Profile, bool]:
+        """What the console edits: the saved profile, or a first draft from the lease packet."""
+        profile = self.profile(prop)
+        if profile.revision:
+            return profile, False
+        return profiles.seed(self.book, prop), True
+
+    def _change_profile(self, prop: Property, change) -> Profile:
+        def apply(old):
+            current = self._with_legacy(prop, old)
+            if not current.revision:
+                current = profiles.seed(self.book, prop)
+            new = change(current)
+            return {
+                **new.model_dump(mode="json"),
+                "revision": current.revision + 1,
+                "updated": time.time(),
+            }
+
+        saved = Profile.model_validate(self.store.mutate_meta(PROFILE_KEY + prop, apply))
+        self.store.mutate_meta(LEGACY_NOTES + prop, lambda old: {"items": []} if old else None)
+        return saved
 
     def save_profile(self, prop: Property, profile: Profile) -> Profile:
-        def save(old):
-            if (old or {}).get("revision", 0) != profile.revision:
-                raise Conflict(
-                    "This profile changed since you opened it. Reopen it for the latest version."
-                )
-            return {**profile.model_dump(mode="json"), "revision": profile.revision + 1}
+        """Save the console's edit. Photos are added and removed through their own endpoints;
+        here only their captions and order change."""
 
-        return Profile.model_validate(self.store.mutate_meta(PROFILE_KEY + prop, save))
+        def change(current: Profile) -> Profile:
+            if current.revision != profile.revision:
+                raise Conflict(
+                    "These property details changed since you opened them. Reload to see the"
+                    " latest version."
+                )
+            stored = {p.id: p for p in current.photos}
+            photos = [
+                stored[p.id].model_copy(update={"caption": p.caption})
+                for p in profile.photos
+                if p.id in stored
+            ]
+            photos += [p for p in current.photos if p.id not in {x.id for x in photos}]
+            return profile.model_copy(update={"photos": photos})
+
+        return self._change_profile(prop, change)
+
+    def add_photo(self, prop: Property, name: str, caption: str, data: bytes) -> Profile:
+        photo = profiles.new_photo(name, caption, data)
+        if len(self.profile(prop).photos) >= profiles.MAX_PHOTOS:
+            raise ValueError(f"A property can have at most {profiles.MAX_PHOTOS} photos")
+        profiles.write_photo(self.cfg, prop, photo, data)
+
+        def change(current: Profile) -> Profile:
+            if len(current.photos) >= profiles.MAX_PHOTOS:
+                raise ValueError(f"A property can have at most {profiles.MAX_PHOTOS} photos")
+            return current.model_copy(update={"photos": [*current.photos, photo]})
+
+        try:
+            return self._change_profile(prop, change)
+        except ValueError:
+            profiles.delete_photo(self.cfg, prop, photo)
+            raise
+
+    def photo(self, prop: Property, photo_id: str) -> tuple[Photo, bytes]:
+        photo = next((p for p in self.profile(prop).photos if p.id == photo_id), None)
+        if photo is None:
+            raise NotFound(photo_id)
+        return photo, profiles.read_photo(self.cfg, prop, photo)
+
+    def remove_photo(self, prop: Property, photo_id: str) -> Profile:
+        photo = next((p for p in self.profile(prop).photos if p.id == photo_id), None)
+        if photo is None:
+            raise NotFound(photo_id)
+        updated = self._change_profile(
+            prop,
+            lambda current: current.model_copy(
+                update={"photos": [p for p in current.photos if p.id != photo_id]}
+            ),
+        )
+        profiles.delete_photo(self.cfg, prop, photo)
+        return updated
 
     def analyze(self, inquiry: Inquiry, cfg: Settings | None = None):
+        """Answer one inquiry or one spoken question: the shared entry point for email, the
+        Twilio speech path and the live phone agent. Load runs never read the profile."""
         if inquiry.load_run:
             return analyze(inquiry, cfg or self.cfg, self.book)
-        return analyze(
-            inquiry,
-            cfg or self.cfg,
-            self.book,
-            self.notes(inquiry.property_id),
-            self.profile(inquiry.property_id),
-        )
+        return analyze(inquiry, cfg or self.cfg, self.book, self.profile(inquiry.property_id))
 
     def follow_up(self, key: str, follow_up_id: str, replies: list[dict]) -> dict:
         """Send the prospect the manager's answers to open questions, once per follow_up_id.
@@ -398,24 +514,29 @@ class Workflow:
         assert final is not None
         return final
 
-    def save_notes(self, prop: str, answered: list[dict], key: str) -> None:
-        """Keep the manager's answers; later inquiries about the same thing get them."""
+    def save_notes(self, prop: Property, answered: list[dict], key: str) -> None:
+        """Keep the manager's answers in the property details' Q&A, where they can be edited
+        or deleted; later inquiries about the same thing are answered from them."""
         now = time.time()
 
-        def add(old):
-            items = list((old or {}).get("items", []))
+        def change(current: Profile) -> Profile:
+            questions = list(current.questions)
             for a in answered:
+                entry = ProfileQuestion(
+                    question=a["question"], answer=a["answer"], at=now, inquiry=key
+                )
                 same = [
-                    i for i, n in enumerate(items) if n["question"].lower() == a["question"].lower()
+                    i
+                    for i, q in enumerate(questions)
+                    if q.question.lower() == entry.question.lower()
                 ]
-                note = {**a, "at": now, "inquiry": key}
                 if same:
-                    items[same[0]] = note
+                    questions[same[0]] = entry.model_copy(update={"id": questions[same[0]].id})
                 else:
-                    items.append(note)
-            return {"items": items}
+                    questions.append(entry)
+            return current.model_copy(update={"questions": questions})
 
-        self.store.mutate_meta(NOTES + prop, add)
+        self._change_profile(prop, change)
 
     def call_first(self, record, save):
         """Phone the prospect before any email; returns the parked record if a call started."""
