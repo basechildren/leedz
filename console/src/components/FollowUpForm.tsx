@@ -3,6 +3,7 @@ import { request } from "../api";
 import { clock, waiting } from "../format";
 import type { Inquiry } from "../types";
 import { AnswerSuggestion, RecheckQuestions } from "./AnswerSuggestion";
+import { CallbackNotice } from "./CallbackNotice";
 
 // randomUUID needs a secure context (https or localhost); a LAN address over http falls back.
 const newId = () =>
@@ -66,7 +67,7 @@ export function FollowUpForm({
     }
   }
 
-  if (!open.length && !sent.length) return null;
+  if (!open.length && !sent.length) return <CallbackNotice inquiry={inquiry} />;
   return (
     <section className={open.length ? "block needs" : "block"}>
       <h3>{open.length ? `Needs your answer (${open.length})` : "Your follow-up"}</h3>
@@ -117,6 +118,7 @@ export function FollowUpForm({
           )}
         </>
       )}
+      <CallbackNotice inquiry={inquiry} />
       {!!sent.length && (
         <ul className="followups">
           {sent.map((f) => (
