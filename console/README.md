@@ -20,7 +20,8 @@ src/
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills
     StatusPage.tsx            banner, grouped services with history bars, incidents
-    CallStage.tsx             full-screen live call view (animated orb) and its minimized pill
+    CallStage.tsx             full-screen live call view and its minimized pill
+    Orb.tsx                   the call view's canvas orb (cursor tilt, speaker colours, level ring) and waves
     LoadTestPage.tsx          load-test runs; CompareRuns.tsx compares them
     SystemMap.tsx             live architecture map at the top of Load test (icons in public/icons/)
     StatusBadge.tsx           inquiry state label

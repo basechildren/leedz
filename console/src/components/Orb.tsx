@@ -15,7 +15,7 @@ const BLOBS: { color: RGB; speed: number; orbit: number; size: number; phase: nu
 const PARTICLES = Array.from({ length: 70 }, (_, i) => ({
   angle: (i / 70) * Math.PI * 2 + Math.sin(i * 12.9898) * 3,
   radius: 1.15 + ((i * 37) % 23) / 60,
-  tilt: ((i * 53) % 17) / 17 - 0.5,
+  tilt: (((i * 53) % 17) / 17 - 0.5) * 1.8,
   speed: 0.15 + ((i * 29) % 11) / 40,
   size: 0.6 + ((i * 17) % 7) / 5,
 }));
