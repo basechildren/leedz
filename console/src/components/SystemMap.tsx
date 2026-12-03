@@ -1,91 +1,153 @@
 import { useState } from "react";
 import type { Config, Inquiry, LoadMetrics, ServiceState, StatusReport } from "../types";
 
-// The architecture as it runs: where each node sits (percent of the map) and which status
-// check it reports. Icons are read from /icons/<icon>.svg; a missing file shows initials.
+// The architecture from the project proposal (Figure 1), plus the voice callback service that
+// was future work there. Positions are percent of a 1080 x 580 map; icons are in /icons/.
+const W = 1080;
+const H = 580;
+
 type NodeId =
-  | "gmail"
+  | "clients"
+  | "inbox"
   | "api"
-  | "scheduler"
-  | "pubsub"
-  | "worker"
-  | "voice"
-  | "gemini"
   | "firestore"
+  | "tasks"
+  | "gemini"
+  | "worker"
+  | "events"
+  | "dead"
+  | "voice"
+  | "scheduler"
+  | "redis"
   | "gcs"
-  | "mail"
+  | "gmail"
   | "twilio";
-const NODES: Record<NodeId, { name: string; x: number; y: number; icon: string; service?: string[] }> = {
-  gmail: { name: "Gmail intake", x: 8, y: 36, icon: "gmail", service: ["gmail", "fake-gmail"] },
-  api: { name: "API", x: 28, y: 36, icon: "cloud-run", service: ["api"] },
-  scheduler: { name: "Cloud Scheduler", x: 28, y: 84, icon: "cloud-scheduler", service: ["scheduler"] },
-  pubsub: { name: "Pub/Sub", x: 48, y: 36, icon: "pubsub", service: ["pubsub"] },
-  worker: { name: "Worker", x: 68, y: 36, icon: "cloud-run", service: ["worker"] },
-  voice: { name: "Voice agent", x: 68, y: 88, icon: "cloud-run", service: ["voice"] },
-  gemini: { name: "Gemini", x: 91, y: 8, icon: "vertex-ai", service: ["gemini"] },
-  firestore: { name: "Firestore", x: 91, y: 28, icon: "firestore", service: ["firestore"] },
-  gcs: { name: "Cloud Storage", x: 91, y: 48, icon: "cloud-storage", service: ["gcs"] },
-  mail: { name: "Email delivery", x: 91, y: 68, icon: "gmail", service: ["mail", "mailpit"] },
-  twilio: { name: "Twilio", x: 91, y: 88, icon: "twilio" },
+
+type Node = {
+  name: string;
+  sub: string;
+  x: number;
+  y: number;
+  icon?: string;
+  service?: string[]; // status check ids; the first one reported decides the health dot
+  tone?: "danger";
 };
-const EDGES: [NodeId, NodeId][] = [
-  ["gmail", "api"],
-  ["api", "pubsub"],
-  ["scheduler", "api"],
-  ["pubsub", "worker"],
-  ["worker", "gemini"],
-  ["worker", "firestore"],
-  ["worker", "gcs"],
-  ["worker", "mail"],
-  ["worker", "voice"],
-  ["voice", "twilio"],
+
+const NODES: Record<NodeId, Node> = {
+  clients: { name: "Test clients", sub: "Console · Locust", x: 9, y: 40 },
+  inbox: {
+    name: "Test Gmail inbox",
+    sub: "Prospect email",
+    x: 9,
+    y: 64,
+    icon: "gmail",
+    service: ["fake-gmail", "gmail"],
+  },
+  api: { name: "API service", sub: "Cloud Run · FastAPI", x: 29, y: 40, icon: "cloud-run", service: ["api"] },
+  firestore: {
+    name: "Firestore",
+    sub: "Inquiries · outbox · claims",
+    x: 50,
+    y: 13,
+    icon: "firestore",
+    service: ["firestore"],
+  },
+  gemini: { name: "Gemini API", sub: "Vertex AI", x: 71, y: 13, icon: "vertex-ai", service: ["gemini"] },
+  tasks: { name: "Pub/Sub", sub: "lead-tasks · auth push", x: 50, y: 40, icon: "pubsub", service: ["pubsub"] },
+  worker: {
+    name: "Inquiry worker",
+    sub: "Cloud Run · Python",
+    x: 71,
+    y: 40,
+    icon: "cloud-run",
+    service: ["worker"],
+  },
+  events: { name: "Pub/Sub", sub: "gmail-events", x: 29, y: 64, icon: "pubsub", service: ["gmail"] },
+  dead: {
+    name: "Dead-letter topic",
+    sub: "Inspection subscription",
+    x: 50,
+    y: 64,
+    icon: "pubsub",
+    service: ["pubsub"],
+    tone: "danger",
+  },
+  voice: { name: "Voice agent", sub: "Cloud Run · Gemini Live", x: 71, y: 64, icon: "cloud-run", service: ["voice"] },
+  scheduler: {
+    name: "Cloud Scheduler",
+    sub: "Watch + recovery",
+    x: 29,
+    y: 88,
+    icon: "cloud-scheduler",
+    service: ["scheduler"],
+  },
+  redis: { name: "Redis", sub: "Retrieval cache", x: 50, y: 88, icon: "redis", service: ["redis"] },
+  gcs: { name: "Cloud Storage", sub: "PDFs · chunks · BM25S", x: 71, y: 88, icon: "cloud-storage", service: ["gcs"] },
+  gmail: {
+    name: "Gmail API",
+    sub: "Summary · prospect reply",
+    x: 91,
+    y: 40,
+    icon: "gmail",
+    service: ["mail", "mailpit"],
+  },
+  twilio: { name: "Twilio", sub: "Programmable Voice", x: 91, y: 64, icon: "twilio" },
+};
+
+type Edge = {
+  from: NodeId;
+  to: NodeId;
+  points: [number, number][]; // percent, drawn as right-angled lines
+  label?: [string, number, number];
+  style?: "dashed" | "danger";
+  both?: boolean; // arrowheads at both ends
+};
+const EDGES: Edge[] = [
+  { from: "clients", to: "api", points: [[17, 40], [21, 40]], both: true },
+  {
+    from: "api",
+    to: "inbox",
+    points: [[24, 46.5], [24, 52], [9, 52], [9, 57.5]],
+    label: ["Fetch history / mail", 15, 49.5],
+  },
+  { from: "inbox", to: "events", points: [[17, 64], [21, 64]] },
+  { from: "events", to: "api", points: [[29, 57.5], [29, 46.5]], label: ["Push event", 33.5, 52] },
+  { from: "api", to: "tasks", points: [[37, 40], [42, 40]] },
+  {
+    from: "api",
+    to: "firestore",
+    points: [[29, 33.5], [29, 13], [42, 13]],
+    label: ["Accept / read", 35, 10.5],
+    both: true,
+  },
+  { from: "tasks", to: "worker", points: [[58, 40], [63, 40]] },
+  { from: "worker", to: "firestore", points: [[63, 36.5], [61, 36.5], [61, 13], [58, 13]], both: true },
+  { from: "worker", to: "gemini", points: [[71, 33.5], [71, 19.5]], label: ["Extract / answer", 71, 26.5], both: true },
+  { from: "tasks", to: "dead", points: [[50, 46.5], [50, 57.5]], label: ["Delivery failures", 50, 52], style: "danger" },
+  { from: "worker", to: "gmail", points: [[79, 40], [83, 40]] },
+  {
+    from: "scheduler",
+    to: "api",
+    points: [[37, 88], [39.5, 88], [39.5, 44], [37, 44]],
+    label: ["Scheduled maintenance", 39.5, 76],
+    style: "dashed",
+  },
+  {
+    from: "worker",
+    to: "redis",
+    points: [[66, 46.5], [66, 51], [61, 51], [61, 88], [58, 88]],
+    label: ["Private network", 61, 78],
+  },
+  {
+    from: "worker",
+    to: "gcs",
+    points: [[79, 44], [81, 44], [81, 88], [79, 88]],
+    label: ["Read index", 81, 76],
+    both: true,
+  },
+  { from: "worker", to: "voice", points: [[71, 46.5], [71, 57.5]], label: ["Callback", 71, 52] },
+  { from: "voice", to: "twilio", points: [[79, 64], [83, 64]], both: true },
 ];
-const HALF_W = 8; // half a node's width, in percent of the map
-
-const initials = (name: string) =>
-  name
-    .split(/[\s/]+/)
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 2);
-
-function Icon({ name, icon }: { name: string; icon: string }) {
-  const [missing, setMissing] = useState(false);
-  if (missing) return <span className="node-icon fallback">{initials(name)}</span>;
-  return <img className="node-icon" src={`/icons/${icon}.svg`} alt="" onError={() => setMissing(true)} />;
-}
-
-/** Live counts per node, from the inquiries the console already polls and the running load
- * test (no extra requests). */
-function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: number | null, config: Config | null) {
-  const now = Date.now() / 1000;
-  const minute = (t?: number | null) => !!t && now - t < 60;
-  const open = rows.filter((r) => !r.completed && r.state !== "CALLING");
-  const queued = open.filter((r) => r.dispatched && !r.claimed).length;
-  const processing = open.filter((r) => r.claimed).length;
-  const calling = rows.filter((r) => r.state === "CALLING").length;
-  const load = metrics && metrics.in_flight > 0 ? metrics.in_flight : 0;
-  const busy = processing + load;
-  const intake = rows.filter((r) => r.intake && minute(r.intake.noticed)).length;
-  const accepted = rows.filter((r) => minute(r.created)).length;
-  const sent = rows.filter((r) => minute(r.completed)).length;
-  const rate = metrics && load ? `${metrics.throughput_per_s.toFixed(1)}/s` : "";
-  const nodes: Record<NodeId, [string, number]> = {
-    gmail: [config?.gmail ? `${intake} received / min` : "Not connected", intake],
-    api: [load ? `${metrics?.accepted ?? 0} this run` : `${accepted} accepted / min`, accepted + load],
-    scheduler: ["Outbox sweep / min", 0],
-    pubsub: [load ? `${queued + load} in flight` : `${queued} queued`, queued + load],
-    worker: [`${busy} busy${workers ? ` · ${workers} up` : ""}`, busy],
-    voice: [calling ? `${calling} on a call` : config?.voice === "off" ? "Off" : "Idle", calling],
-    gemini: [busy ? "Extracting" : "Idle", busy],
-    firestore: [`${rows.length} recent inquiries`, busy + accepted],
-    gcs: [busy ? "Reading leases" : "Idle", busy],
-    mail: load ? ["Capturing replies", load] : [`${sent} sent / min`, sent],
-    twilio: [calling ? "Live call" : "Idle", calling],
-  };
-  const edges: Partial<Record<string, string>> = { "pubsub-worker": rate };
-  return { nodes, edges };
-}
 
 const TONE: Record<ServiceState, string> = {
   operational: "ok",
@@ -95,7 +157,60 @@ const TONE: Record<ServiceState, string> = {
   warming_up: "idle",
 };
 
-/** The pipeline as a live map: each service with its health and what it is doing now. */
+function Icon({ icon }: { icon?: string }) {
+  const [missing, setMissing] = useState(false);
+  if (!icon || missing) {
+    return (
+      <svg className="node-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M3 8h18" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+  return <img className="node-icon" src={`/icons/${icon}.svg`} alt="" onError={() => setMissing(true)} />;
+}
+
+/** Live counts per node, from the inquiries the console already polls and the running load
+ * test, so the map adds no requests. [text, how busy] */
+function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: number | null, config: Config | null) {
+  const rate = metrics && metrics.in_flight > 0 ? ` · ${metrics.throughput_per_s.toFixed(0)}/s` : "";
+  const now = Date.now() / 1000;
+  const minute = (t?: number | null) => !!t && now - t < 60;
+  const open = rows.filter((r) => !r.completed && r.state !== "CALLING");
+  const queued = open.filter((r) => r.dispatched && !r.claimed).length;
+  const processing = open.filter((r) => r.claimed).length;
+  const calling = rows.filter((r) => r.state === "CALLING").length;
+  const load = metrics && metrics.in_flight > 0 ? metrics.in_flight : 0;
+  const busy = processing + load;
+  const pushed = rows.filter((r) => r.intake?.via === "push" && minute(r.intake.noticed)).length;
+  const intake = rows.filter((r) => r.intake && minute(r.intake.noticed)).length;
+  const accepted = rows.filter((r) => minute(r.created)).length;
+  const sent = rows.filter((r) => minute(r.completed)).length;
+  const failed = rows.filter((r) => r.state === "FAILED").length;
+  const result: Record<NodeId, [string, number]> = {
+    clients: [load ? `Load test: ${metrics?.accepted ?? 0} sent` : `${accepted} / min`, load + accepted],
+    inbox: [config?.gmail ? `${intake} / min` : "Not connected", intake],
+    api: [load ? `${metrics?.accepted ?? 0} accepted` : `${accepted} accepted / min`, accepted + load],
+    firestore: [`${rows.length} recent inquiries`, busy + accepted],
+    gemini: [busy ? "Extracting" : "Idle", busy],
+    tasks: [load ? `${queued + load} in flight${rate}` : `${queued} queued`, queued + load],
+    worker: [`${busy} busy${workers ? ` · ${workers} up` : ""}`, busy],
+    events: [`${pushed} pushed / min`, pushed],
+    dead: [failed ? `${failed} failed` : "Empty", failed],
+    voice: [calling ? `${calling} on a call` : "Idle", calling],
+    scheduler: ["Sweep every minute", 0],
+    redis: [busy ? "Caching lookups" : "Idle", busy],
+    gcs: [busy ? "Reading leases" : "Idle", busy],
+    gmail: [load ? "Capturing replies" : `${sent} sent / min`, load || sent],
+    twilio: [calling ? "Live call" : "Idle", calling],
+  };
+  return result;
+}
+
+const px = ([x, y]: [number, number]) => `${(x / 100) * W},${(y / 100) * H}`;
+
+/** The proposal's architecture as a live map: each service with its health and what it is
+ * doing now. Lines animate while work moves along them. */
 export function SystemMap({
   report,
   rows,
@@ -110,63 +225,97 @@ export function SystemMap({
   config: Config | null;
 }) {
   const services = new Map((report?.groups ?? []).flatMap((g) => g.services).map((s) => [s.id, s]));
-  const { nodes, edges } = activity(rows, metrics, workers, config);
+  const live = activity(rows, metrics, workers, config);
   const state = (id: NodeId) => {
-    const ids = NODES[id].service ?? [];
-    const found = ids.map((s) => services.get(s)).find(Boolean);
+    if (id === "clients") return "ok";
     if (id === "twilio") return config?.voice === "twilio" ? "idle" : "off";
-    // A service with no check here (the local SQLite profile runs the queue and worker in
-    // process) still does its job, so it shows without a health colour.
+    const found = (NODES[id].service ?? []).map((s) => services.get(s)).find(Boolean);
+    // No check here (the local SQLite profile runs the queue and worker in process): the
+    // service still does its job, so it shows without a health colour.
     return found ? TONE[found.state] : "idle";
   };
 
   return (
-    <section className="system-map" aria-label="System map">
-      <svg className="map-edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {EDGES.map(([from, to]) => {
-          const a = NODES[from];
-          const b = NODES[to];
-          const vertical = Math.abs(a.x - b.x) < 1;
-          const [x1, y1, x2, y2] = vertical
-            ? [a.x, a.y + (b.y < a.y ? -7 : 7), b.x, b.y + (b.y < a.y ? 7 : -7)]
-            : [a.x + HALF_W, a.y, b.x - HALF_W, b.y];
-          const mid = (x1 + x2) / 2;
-          const d = vertical ? `M${x1},${y1} L${x2},${y2}` : `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
-          // Work flows along an edge when both ends are doing it.
-          const live = nodes[from][1] > 0 && nodes[to][1] > 0 && state(from) !== "off" && state(to) !== "off";
-          return <path key={from + to} d={d} className={live ? "edge live" : "edge"} />;
-        })}
-      </svg>
-      {EDGES.map(([from, to]) => {
-        const label = edges[`${from}-${to}`];
-        if (!label) return null;
-        const x = (NODES[from].x + NODES[to].x) / 2;
-        return (
-          <span key={from + to} className="edge-label" style={{ left: `${x}%`, top: `${NODES[from].y - 7}%` }}>
-            {label}
-          </span>
-        );
-      })}
-      {(Object.keys(NODES) as NodeId[]).map((id) => {
-        const node = NODES[id];
-        const [detail, count] = nodes[id];
-        const tone = state(id);
-        return (
-          <div
-            key={id}
-            className={`map-node ${tone}${count > 0 && tone !== "off" ? " busy" : ""}`}
-            style={{ left: `${node.x}%`, top: `${node.y}%` }}
-            title={tone === "off" ? "Not used by this deployment" : undefined}
-          >
-            <Icon name={node.name} icon={node.icon} />
-            <span className="node-text">
-              <span className="node-name">{node.name}</span>
-              <span className="node-detail">{tone === "off" ? "Not enabled" : detail}</span>
+    <div className="map-scroll">
+      <section className="system-map" aria-label="System architecture, live">
+        <div className="map-cloud" style={{ left: "19.5%", top: "2%", width: "64%", height: "96%" }}>
+          <span>Google Cloud project</span>
+          <span className="muted">API / worker: us-central1</span>
+        </div>
+        <span className="map-column" style={{ left: "9%", top: "29%" }}>
+          Inputs
+        </span>
+        <span className="map-column" style={{ left: "91%", top: "29%" }}>
+          Outputs
+        </span>
+
+        <svg className="map-edges" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+          <defs>
+            {["idle", "live", "danger"].map((kind) => (
+              <marker
+                key={kind}
+                id={`arrow-${kind}`}
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto-start-reverse"
+              >
+                <path d="M0,1 L9,5 L0,9 z" className={`arrow ${kind}`} />
+              </marker>
+            ))}
+          </defs>
+          {EDGES.map((e) => {
+            const flowing =
+              live[e.from][1] > 0 && live[e.to][1] > 0 && state(e.from) !== "off" && state(e.to) !== "off";
+            const kind = e.style === "danger" ? "danger" : flowing ? "live" : "idle";
+            return (
+              <polyline
+                key={e.from + e.to}
+                points={e.points.map(px).join(" ")}
+                className={`edge ${kind}${e.style === "dashed" ? " dashed" : ""}${flowing ? " flowing" : ""}`}
+                markerEnd={`url(#arrow-${kind})`}
+                markerStart={e.both ? `url(#arrow-${kind})` : undefined}
+              />
+            );
+          })}
+        </svg>
+
+        {EDGES.filter((e) => e.label).map((e) => {
+          const [text, x, y] = e.label!;
+          return (
+            <span key={text} className="edge-label" style={{ left: `${x}%`, top: `${y}%` }}>
+              {text}
             </span>
-            <span className={`dot ${tone}`} aria-hidden="true" />
-          </div>
-        );
-      })}
-    </section>
+          );
+        })}
+
+        {(Object.keys(NODES) as NodeId[]).map((id) => {
+          const node = NODES[id];
+          const [detail, count] = live[id];
+          const tone = state(id);
+          const classes = ["map-node", tone, node.tone ?? "", count > 0 && tone !== "off" ? "busy" : ""];
+          return (
+            <div
+              key={id}
+              className={classes.filter(Boolean).join(" ")}
+              style={{ left: `${node.x}%`, top: `${node.y}%` }}
+              title={tone === "off" ? "Not enabled in this deployment" : undefined}
+            >
+              <span className="node-title">
+                <Icon icon={node.icon} />
+                <span className="node-name">{node.name}</span>
+              </span>
+              <span className="node-sub">{node.sub}</span>
+              <span className="node-live">
+                <span className={`dot ${tone}`} aria-hidden="true" />
+                {tone === "off" ? "Not enabled" : detail}
+              </span>
+            </div>
+          );
+        })}
+      </section>
+    </div>
   );
 }

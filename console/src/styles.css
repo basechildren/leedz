@@ -1652,18 +1652,40 @@ dialog.confirm h2 {
   text-transform: capitalize;
 }
 
-/* System map at the top of Load test: services with their health and live work, and the
-   paths between them. Edges carrying work animate. */
+/* System map at the top of Load test: the proposal's architecture, each service with its
+   health and live work. Lines carrying work animate. */
+.map-scroll {
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
 .system-map {
   position: relative;
-  aspect-ratio: 1080 / 420;
-  min-height: 380px;
-  margin-bottom: 8px;
+  min-width: 1000px;
+  aspect-ratio: 1080 / 580;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background:
-    radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 16px 16px,
-    var(--surface);
+  background: var(--surface);
+}
+.map-cloud {
+  position: absolute;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border: 1px solid #d6e2f0;
+  border-radius: 16px;
+  background: #f6f9fd;
+  font-size: 12px;
+  font-weight: 600;
+}
+.map-cloud .muted {
+  font-weight: 400;
+}
+.map-column {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 .map-edges {
   position: absolute;
@@ -1673,55 +1695,111 @@ dialog.confirm h2 {
 }
 .edge {
   fill: none;
-  stroke: var(--idle);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
+  stroke: #9aa5b4;
+  stroke-width: 1.25;
+  stroke-linejoin: round;
 }
-.edge.live {
+.edge.dashed {
+  stroke-dasharray: 4 4;
+}
+.edge.danger {
+  stroke: var(--bad);
+  stroke-dasharray: 4 4;
+}
+.edge.flowing {
   stroke: var(--accent);
-  stroke-dasharray: 6 6;
-  animation: flow 600ms linear infinite;
+  stroke-width: 2;
+  stroke-dasharray: 8 6;
+  animation: flow 700ms linear infinite;
+}
+.arrow.idle {
+  fill: #9aa5b4;
+}
+.arrow.live {
+  fill: var(--accent);
+}
+.arrow.danger {
+  fill: var(--bad);
 }
 @keyframes flow {
   to {
-    stroke-dashoffset: -12;
+    stroke-dashoffset: -14;
   }
 }
 .edge-label {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 0 6px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  background: #f6f9fd;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .map-node {
   position: absolute;
   transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
   width: 16%;
-  min-width: 140px;
-  padding: 8px 10px;
+  padding: 8px 8px 7px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+  text-align: center;
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .map-node.busy {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-tint);
 }
-.map-node.off {
-  opacity: 0.5;
+.map-node.danger {
+  border-color: #f3c2c5;
+  background: #fff6f6;
 }
-.map-node .dot {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+.map-node.danger .node-name {
+  color: var(--bad);
+}
+.map-node.off {
+  opacity: 0.45;
+}
+.node-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.node-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  color: var(--muted);
+}
+.node-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.node-sub {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.node-live {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.map-node.busy .node-live {
+  color: var(--accent);
+  font-weight: 500;
+}
+.node-live .dot {
   width: 6px;
   height: 6px;
 }
@@ -1732,40 +1810,8 @@ dialog.confirm h2 {
   background: transparent;
   border: 1px solid var(--idle);
 }
-.node-icon {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-}
-.node-icon.fallback {
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  background: var(--accent-tint);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-}
-.node-text {
-  display: grid;
-  min-width: 0;
-  line-height: 1.3;
-}
-.node-name {
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.node-detail {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 @media (prefers-reduced-motion: reduce) {
-  .edge.live {
+  .edge.flowing {
     animation: none;
   }
 }
