@@ -30,14 +30,6 @@ log = logging.getLogger("uvicorn.error")
 def create_app(settings: Settings | None = None, workflow: Workflow | None = None) -> FastAPI:
     cfg = settings or get_settings()
 
-    checks: list[tuple[str, str]] = []
-    for item in cfg.system_checks.split(","):
-        if "=" in item:
-            name, url = item.split("=", 1)
-            checks.append((name.strip(), url.strip()))
-    if cfg.cache_mode == "redis":
-        checks.append(("redis", cfg.redis_url))
-    monitor = service_status.Monitor(checks, interval=cfg.status_interval_seconds)
     init_lock = threading.Lock()
 
     def svc() -> Workflow:
@@ -46,6 +38,11 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             if workflow is None:
                 workflow = Workflow(cfg)
             return workflow
+
+    checks, unconfigured = service_status.deployment_checks(cfg, svc)
+    monitor = service_status.Monitor(
+        checks, interval=cfg.status_interval_seconds, unconfigured=unconfigured
+    )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -101,7 +98,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
                 t = threading.Thread(target=loop, daemon=True)
                 t.start()
                 threads.append(t)
-        if cfg.role == "api" and checks:
+        if cfg.role == "api":
             monitor.start()
         yield
         monitor.stop()
@@ -156,6 +153,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.get("/api/status")
     def status_page():
         """Status page data: overall state, per-service history and uptime, recent incidents."""
+        monitor.refresh_if_stale()
         return monitor.snapshot(emulated=bool(os.environ.get("FIRESTORE_EMULATOR_HOST")))
 
     def samples() -> list[dict]:
@@ -245,7 +243,9 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
 
     @app.post("/ops/sweep")
     def sweep():
-        return {"processed": svc().sweep()}
+        processed = svc().sweep()
+        svc().store.beat("sweep")  # the Status page shows when the scheduler last ran
+        return {"processed": processed}
 
     @app.post("/ops/gmail-sync")
     def gmail_sync():

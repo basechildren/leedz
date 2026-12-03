@@ -533,6 +533,14 @@ label select {
   font-size: 13px;
   white-space: nowrap;
 }
+.service-detail {
+  margin: -4px 0 0 16px;
+  font-size: 12px;
+}
+.services li.unconfigured .service-name {
+  color: var(--muted);
+  font-weight: 400;
+}
 .state.warn {
   color: var(--warn);
 }

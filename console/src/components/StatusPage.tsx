@@ -11,6 +11,7 @@ const STATE: Record<ServiceState, [string, string]> = {
   operational: ["Normal", "ok"],
   degraded: ["Slow", "warn"],
   down: ["Down", "bad"],
+  not_configured: ["Not configured", "idle"],
 };
 
 function History({ service, window }: { service: ServiceStatus; window: number }) {
@@ -55,18 +56,25 @@ export function StatusPage({ report, environment }: { report: StatusReport | nul
           <h2>{group.name}</h2>
           <ul className="services">
             {group.services.map((s) => (
-              <li key={s.id}>
+              <li key={s.id} className={s.state === "not_configured" ? "unconfigured" : undefined}>
                 <div className="service-line">
                   <span className={"dot " + STATE[s.state][1]} aria-hidden="true" />
                   <span className="service-name">{s.name}</span>
                   <span className="muted service-desc">{s.description}</span>
                   <span className="muted tabular service-stat">
-                    {s.state !== "operational" && <span className={"state " + STATE[s.state][1]}>{STATE[s.state][0]} · </span>}
-                    {s.ms !== null ? `${Math.round(s.ms)} ms · ` : ""}
-                    {s.uptime !== null ? `${s.uptime}%` : "—"}
+                    {s.state === "not_configured" ? (
+                      "Not configured"
+                    ) : (
+                      <>
+                        {s.state !== "operational" && <span className={"state " + STATE[s.state][1]}>{STATE[s.state][0]} · </span>}
+                        {s.ms !== null ? `${Math.round(s.ms)} ms · ` : ""}
+                        {s.uptime !== null ? `${s.uptime}%` : "—"}
+                      </>
+                    )}
                   </span>
                 </div>
-                <History service={s} window={report.window} />
+                {s.detail && s.detail !== "ok" && <p className="muted service-detail">{s.detail}</p>}
+                {s.state !== "not_configured" && <History service={s} window={report.window} />}
               </li>
             ))}
           </ul>
@@ -97,7 +105,8 @@ export function StatusPage({ report, environment }: { report: StatusReport | nul
       </section>
 
       <p className="footnote muted">
-        Checked every {report.interval} s against {environment}. Bars show the last {minutes}{" "}
+        Checked every {report.interval} s against {environment}, and again whenever this page
+        loads after a gap. Grey services are not part of this deployment. Bars show the last {minutes}{" "}
         minutes; responses slower than {report.degraded_ms} ms count as slow. History resets when
         the API restarts (since {clock(report.started)}).
       </p>

@@ -65,7 +65,7 @@ export type Sample = {
 };
 export type DocumentInfo = { slug: string; title: string; pages: number; url: string };
 
-export type ServiceState = "operational" | "degraded" | "down";
+export type ServiceState = "operational" | "degraded" | "down" | "not_configured";
 export type Tick = { t: number; state: ServiceState; ms: number; detail: string };
 export type ServiceStatus = {
   id: string;

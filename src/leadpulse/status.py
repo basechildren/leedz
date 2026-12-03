@@ -1,48 +1,79 @@
-"""Background health checks with an in-memory history per service, uptime and derived incidents."""
+"""Health checks with an in-memory history per service, uptime and derived incidents.
+
+A check is either a URL (probed over HTTP or Redis) or a function that returns a detail string,
+raises Slow for a degraded result, or raises anything else for an outage. Checks run in a
+background loop when CPU is available, and on demand inside GET /api/status when the last result is
+stale, which is what keeps the page populated on Cloud Run, where an idle instance gets no CPU and
+a new instance starts with no history.
+"""
 
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import dataclass, field
 from urllib.request import urlopen
 
 HISTORY = 90
 DEGRADED_MS = 250.0
 MAX_INCIDENTS = 20
+CHECK_TIMEOUT = 2.0
 
 OPERATIONAL, DEGRADED, DOWN = "operational", "degraded", "down"
+NOT_CONFIGURED = "not_configured"
+
+
+class Slow(Exception):
+    """Raised by a check whose service works but needs attention (shown as degraded)."""
+
+
+Check = str | Callable[[], str]
 
 # name -> (group, display name, description). Unknown names are shown under "Other".
 SERVICES = {
     "api": ("Application", "API", "Intake, console and read API"),
     "worker": ("Application", "Worker", "Processes queued inquiries"),
-    "voice": ("Application", "Voice agent", "Simulated phone calls"),
+    "voice": ("Application", "Voice agent", "Phone callbacks"),
     "pubsub": ("Google Cloud", "Pub/Sub", "Task queue with push delivery and dead letters"),
     "firestore": ("Google Cloud", "Firestore", "Inquiries, outbox and worker claims"),
     "gcs": ("Google Cloud", "Cloud Storage", "Lease document packets"),
+    "scheduler": ("Google Cloud", "Cloud Scheduler", "Outbox sweep every minute"),
+    "gemini": ("Google Cloud", "Gemini", "Inquiry extraction on Vertex AI"),
     "redis": ("Supporting", "Redis", "Retrieval result cache"),
     "mailpit": ("Supporting", "Mail", "Outgoing email (captured by Mailpit)"),
+    "mail": ("Supporting", "Email delivery", "Prospect replies and manager summaries"),
     "fake-gmail": ("Supporting", "Gmail inbox", "Inbound email intake (local mailbox)"),
+    "gmail": ("Supporting", "Gmail inbox", "Inbound email intake"),
 }
 GROUP_ORDER = ["Application", "Google Cloud", "Supporting", "Other"]
 
 
-def probe(url: str) -> tuple[bool, float, str]:
-    """One check: (ok, latency in ms, detail)."""
+def fetch(url: str) -> str:
+    if url.startswith("redis://"):
+        from redis import Redis
+
+        Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1).ping()
+    else:
+        with urlopen(url, timeout=CHECK_TIMEOUT) as response:
+            response.read(256)
+    return "ok"
+
+
+def probe(check: Check) -> tuple[str, float, str]:
+    """Run one check: (state, latency in ms, detail)."""
     started = time.perf_counter()
     try:
-        if url.startswith("redis://"):
-            from redis import Redis
-
-            Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1).ping()
-        else:
-            with urlopen(url, timeout=2) as response:
-                response.read(256)
-        ok, detail = True, "ok"
+        detail = fetch(check) if isinstance(check, str) else check()
+        state = OPERATIONAL
+    except Slow as exc:
+        state, detail = DEGRADED, str(exc)
     except Exception as exc:
-        ok, detail = False, type(exc).__name__
-    return ok, round((time.perf_counter() - started) * 1000, 1), detail
+        state, detail = DOWN, str(exc)[:120] or type(exc).__name__
+    ms = round((time.perf_counter() - started) * 1000, 1)
+    if state == OPERATIONAL and ms > DEGRADED_MS:
+        state = DEGRADED
+    return state, ms, detail
 
 
 def state_of(ok: bool, ms: float) -> str:
@@ -52,7 +83,8 @@ def state_of(ok: bool, ms: float) -> str:
 
 
 def overall(states: list[str]) -> str:
-    """Banner state from the current state of every service."""
+    """Banner state from the current state of every configured service."""
+    states = [s for s in states if s != NOT_CONFIGURED]
     if not states or all(s == OPERATIONAL for s in states):
         return "operational"
     down = states.count(DOWN)
@@ -66,34 +98,49 @@ def overall(states: list[str]) -> str:
 @dataclass
 class Service:
     name: str
-    url: str
+    check: Check | None  # None: not configured in this deployment
+    note: str = ""
     history: deque = field(default_factory=lambda: deque(maxlen=HISTORY))
 
     @property
     def state(self) -> str:
+        if self.check is None:
+            return NOT_CONFIGURED
         return self.history[-1]["state"] if self.history else OPERATIONAL
 
 
 class Monitor:
     def __init__(
         self,
-        checks: list[tuple[str, str]],
+        checks: list[tuple[str, Check]],
         interval: float = 10.0,
-        check: Callable[[str], tuple[bool, float, str]] = probe,
+        check: Callable[[Check], tuple[str, float, str]] = probe,
+        unconfigured: list[tuple[str, str]] | None = None,
     ):
-        self.services = {name: Service(name, url) for name, url in checks}
+        self.services = {name: Service(name, c) for name, c in checks}
+        for name, note in unconfigured or []:
+            self.services[name] = Service(name, None, note)
         self.interval = interval
         self.check = check
         self.started = time.time()
+        self.last_run = 0.0
         self.incidents: deque = deque(maxlen=MAX_INCIDENTS)
         self._open: dict[str, dict] = {}
         self._lock = threading.Lock()
+        self._running = threading.Lock()
         self._stop = threading.Event()
 
-    def record(self, name: str, ok: bool, ms: float, detail: str = "", at: float | None = None):
-        """Add one check result and open or close incidents on state changes."""
+    def record(
+        self,
+        name: str,
+        ok: bool | str,
+        ms: float,
+        detail: str = "",
+        at: float | None = None,
+    ):
+        """Add one check result (ok flag or explicit state) and open or close incidents."""
         at = time.time() if at is None else at
-        state = state_of(ok, ms)
+        state = ok if isinstance(ok, str) else state_of(ok, ms)
         with self._lock:
             service = self.services[name]
             service.history.append({"t": at, "state": state, "ms": ms, "detail": detail})
@@ -110,9 +157,29 @@ class Monitor:
                     incident["state"] = DOWN  # a degraded spell that became an outage
 
     def check_all(self) -> None:
-        for name, service in self.services.items():
-            ok, ms, detail = self.check(service.url)
-            self.record(name, ok, ms, detail)
+        """Run every configured check in parallel; a check that hangs counts as down."""
+        active = {n: s.check for n, s in self.services.items() if s.check is not None}
+        if not active or not self._running.acquire(blocking=False):
+            return  # another request or the loop is already checking
+        try:
+            pool = ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="status-check")
+            futures = {n: pool.submit(self.check, c) for n, c in active.items()}
+            deadline = time.monotonic() + CHECK_TIMEOUT + 0.5
+            for name, future in futures.items():
+                try:
+                    state, ms, detail = future.result(timeout=max(0.0, deadline - time.monotonic()))
+                except TimeoutError:
+                    state, ms, detail = DOWN, CHECK_TIMEOUT * 1000, "timed out"
+                self.record(name, state, ms, detail)
+            pool.shutdown(wait=False, cancel_futures=True)
+            self.last_run = time.time()
+        finally:
+            self._running.release()
+
+    def refresh_if_stale(self) -> None:
+        """Check now when the last run is older than two intervals (or never happened)."""
+        if time.time() - self.last_run > 2 * self.interval:
+            self.check_all()
 
     def start(self) -> None:
         def loop():
@@ -133,6 +200,8 @@ class Monitor:
                 history = list(service.history)
                 up = sum(h["state"] != DOWN for h in history)
                 last = history[-1] if history else None
+                if service.check is None:
+                    last = {"ms": None, "detail": service.note}
                 groups.setdefault(group, []).append(
                     {
                         "id": name,
@@ -166,3 +235,109 @@ class Monitor:
             ],
             "incidents": incidents,
         }
+
+
+STUCK_SECONDS = 120  # an inquiry waiting longer than this for a publish or a worker needs attention
+SWEEP_LATE_SECONDS = 180  # the sweep runs every minute; three missed runs is an outage
+
+
+def ago(t: float) -> str:
+    seconds = max(0, time.time() - t)
+    return f"{seconds:.0f} s ago" if seconds < 120 else f"{seconds / 60:.0f} min ago"
+
+
+def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str, str]]]:
+    """The checks for this deployment and the services it does not use.
+
+    The local Compose stack lists URL probes in SYSTEM_CHECKS. In the cloud there is nothing to
+    probe by URL without extra IAM, so each service is checked through what LeadPulse itself can
+    see: a Firestore read, the packet manifest, the outbox and recent inquiries, and the heartbeat
+    that /ops/sweep writes. Nothing here calls Gemini, Gmail or Twilio.
+    """
+    checks: list[tuple[str, Check]] = [("api", lambda: "serving this page")]
+    off: list[tuple[str, str]] = []
+    urls = [i.split("=", 1) for i in cfg.system_checks.split(",") if "=" in i]
+    for name, url in urls:
+        if name.strip() != "api":
+            checks.append((name.strip(), url.strip()))
+
+    def firestore() -> str:
+        svc().store.recent(1)
+        return "read ok"
+
+    def outbox() -> str:
+        now = time.time()
+        late = [r for r in svc().store.pending(50) if now - r["created"] > STUCK_SECONDS]
+        if late:
+            raise Slow(f"{len(late)} inquiries waiting to be published; the sweep retries them")
+        return "nothing waiting to be published"
+
+    def worker() -> str:
+        now = time.time()
+        rows = svc().store.recent(50)
+        waiting = [
+            r
+            for r in rows
+            if r["state"] in ("RECEIVED", "PROCESSING")
+            and r.get("outbox") == "done"
+            and r.get("lease_until", 0) < now
+            and now - (r.get("dispatched") or r["created"]) > STUCK_SECONDS
+        ]
+        if waiting:
+            raise RuntimeError(f"{len(waiting)} queued inquiries not picked up for over 2 min")
+        done = [r["completed"] for r in rows if r.get("completed")]
+        return f"last inquiry finished {ago(max(done))}" if done else "idle, no inquiries yet"
+
+    def packets() -> str:
+        from google.cloud import storage
+
+        name = f"{cfg.handbook_prefix}/aspen-court/manifest.json"
+        client = storage.Client(project=cfg.google_cloud_project)
+        client.bucket(cfg.handbook_bucket).blob(name).reload(timeout=int(CHECK_TIMEOUT))
+        return f"{cfg.handbook_prefix}/ readable"
+
+    def sweep() -> str:
+        last = svc().store.last_beat("sweep")
+        if last is None:
+            raise Slow("no sweep recorded yet")
+        if time.time() - last > SWEEP_LATE_SECONDS:
+            raise RuntimeError(f"last sweep {ago(last)}; check the leadpulse-sweep job")
+        return f"last sweep {ago(last)}"
+
+    def gmail_credentials() -> str:
+        import json
+        from pathlib import Path
+
+        data = json.loads(Path(cfg.gmail_credentials_file).read_text())
+        if not data.get("refresh_token"):
+            raise RuntimeError("authorized.json has no refresh_token")
+        return "credentials mounted (not called by this check)"
+
+    if cfg.profile == "gcp":
+        if not urls:  # the cloud: no URL probes, check through the application itself
+            checks += [("firestore", firestore), ("pubsub", outbox), ("worker", worker)]
+            if cfg.handbook_bucket:
+                checks.append(("gcs", packets))
+        checks.append(("scheduler", sweep))
+    if cfg.cache_mode == "redis":
+        checks.append(("redis", cfg.redis_url))
+    elif not urls:
+        off.append(("redis", "Not used: each instance caches search results in memory"))
+    if cfg.llm_backend == "gemini":
+        model = cfg.gemini_model
+        checks.append(("gemini", lambda: f"{model} configured (not called by this check)"))
+    else:
+        off.append(("gemini", "Deterministic extraction (LLM_BACKEND=fake)"))
+    if cfg.gmail_credentials_file:
+        checks.append(("gmail", gmail_credentials))
+    elif not cfg.gmail_api_base:
+        off.append(("gmail", "No Gmail credentials; inquiries arrive through the API"))
+    if cfg.delivery_mode == "capture":
+        off.append(("mail", "Capture mode: emails are stored on the inquiry, not sent"))
+    elif cfg.delivery_mode == "gmail" and cfg.gmail_credentials_file:
+        checks.append(("mail", gmail_credentials))
+    if cfg.voice_mode == "twilio" and cfg.voice_base_url:
+        checks.append(("voice", cfg.voice_base_url.rstrip("/") + "/health"))
+    elif cfg.voice_mode == "off":
+        off.append(("voice", "Phone callbacks are off"))
+    return checks, off

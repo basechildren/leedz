@@ -67,7 +67,7 @@ def test_check_all_uses_the_probe_and_status_endpoint(tmp_path):
 
     monitor = status.Monitor([("api", "http://up"), ("mailpit", "http://down")], check=fake)
     monitor.check_all()
-    assert calls == ["http://up", "http://down"]
+    assert sorted(calls) == ["http://down", "http://up"]
     assert monitor.snapshot()["overall"] == "major_outage"  # 1 of 2 down
 
     cfg = Settings(
@@ -78,3 +78,93 @@ def test_check_all_uses_the_probe_and_status_endpoint(tmp_path):
     body = TestClient(create_app(cfg)).get("/api/status").json()
     assert body["window"] == status.HISTORY and body["degraded_ms"] == status.DEGRADED_MS
     assert body["groups"][0]["services"][0]["name"] == "API"
+
+
+def cloud_settings(tmp_path, **extra):
+    return Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        sqlite_path=tmp_path / "db.sqlite",
+        profile="gcp",
+        handbook_bucket="bucket",
+        handbook_prefix="packets/abc",
+        cache_mode="memory",
+        delivery_mode="capture",
+        voice_mode="off",
+        **extra,
+    )
+
+
+def test_gcp_profile_lists_the_cloud_services(tmp_path):
+    import time
+    from types import SimpleNamespace
+
+    from leadpulse.storage import SQLiteStore
+
+    store = SQLiteStore(tmp_path / "db.sqlite")
+    app = SimpleNamespace(store=store)
+    checks, off = status.deployment_checks(cloud_settings(tmp_path), lambda: app)
+    names = [n for n, _ in checks]
+    assert names == ["api", "firestore", "pubsub", "worker", "gcs", "scheduler"]
+    assert [n for n, _ in off] == ["redis", "gemini", "gmail", "mail", "voice"]
+
+    # gcs needs a real bucket; everything else runs against the SQLite store.
+    monitor = status.Monitor([c for c in checks if c[0] != "gcs"], unconfigured=off)
+    monitor.check_all()
+    snap = monitor.snapshot()
+    services = {s["id"]: s for g in snap["groups"] for s in g["services"]}
+    assert [g["name"] for g in snap["groups"]] == ["Application", "Google Cloud", "Supporting"]
+    assert services["scheduler"]["state"] == status.DEGRADED  # no sweep recorded yet
+    assert services["worker"]["detail"] == "idle, no inquiries yet"
+    for name in ("redis", "gemini", "gmail", "mail", "voice"):
+        assert services[name]["state"] == status.NOT_CONFIGURED
+        assert services[name]["history"] == [] and services[name]["detail"]
+    assert snap["overall"] == "degraded"  # unconfigured services never count
+
+    store.beat("sweep")
+    old = time.time() - 600
+    stuck = {"id": "q1", "state": "RECEIVED", "outbox": "done", "created": old, "dispatched": old}
+    store.mutate("q1", lambda _: {**stuck, "lease_until": 0})
+    monitor.check_all()
+    services = {s["id"]: s for g in monitor.snapshot()["groups"] for s in g["services"]}
+    assert services["scheduler"]["state"] == status.OPERATIONAL
+    assert services["worker"]["state"] == status.DOWN
+    assert "not picked up" in services["worker"]["detail"]
+
+
+def test_gemini_gmail_and_voice_show_when_configured(tmp_path):
+    creds = tmp_path / "authorized.json"
+    creds.write_text('{"refresh_token": "r"}')
+    cfg = cloud_settings(
+        tmp_path,
+        llm_backend="gemini",
+        gemini_model="gemini-x",
+        gmail_credentials_file=str(creds),
+    ).model_copy(update={"voice_mode": "twilio", "voice_base_url": "https://voice.example"})
+    checks, off = status.deployment_checks(cfg, lambda: None)
+    named = dict(checks)
+    assert named["voice"] == "https://voice.example/health"
+    assert "not called" in named["gemini"]()  # pyright: ignore[reportCallIssue]
+    assert "mounted" in named["gmail"]()  # pyright: ignore[reportCallIssue]
+    assert [n for n, _ in off] == ["redis", "mail"]
+
+
+def test_status_is_computed_on_demand_and_slow_checks_time_out(monkeypatch):
+    import time
+
+    monkeypatch.setattr(status, "CHECK_TIMEOUT", 0.2)
+    calls = []
+
+    def hang():
+        time.sleep(1)
+        return "late"
+
+    checks = [("api", lambda: calls.append(1) or "ok"), ("worker", hang)]
+    monitor = status.Monitor(checks, interval=60)
+    started = time.monotonic()
+    monitor.refresh_if_stale()
+    assert time.monotonic() - started < 0.9  # did not wait for the hung check
+    monitor.refresh_if_stale()  # fresh: not checked again
+    assert calls == [1]
+    services = {s["id"]: s for g in monitor.snapshot()["groups"] for s in g["services"]}
+    assert services["api"]["state"] == status.OPERATIONAL
+    assert (services["worker"]["state"], services["worker"]["detail"]) == (status.DOWN, "timed out")

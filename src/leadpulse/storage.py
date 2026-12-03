@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
@@ -15,6 +16,8 @@ class Store(Protocol):
     def get(self, key: str) -> Record | None: ...
     def recent(self, limit: int) -> list[Record]: ...
     def pending(self, limit: int) -> list[Record]: ...
+    def beat(self, name: str) -> None: ...
+    def last_beat(self, name: str) -> float | None: ...
 
 
 class SQLiteStore:
@@ -24,6 +27,7 @@ class SQLiteStore:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS leads (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS beats (name TEXT PRIMARY KEY, t REAL NOT NULL)")
             for field in ("created", "outbox"):
                 db.execute(
                     f"CREATE INDEX IF NOT EXISTS idx_{field} "
@@ -65,6 +69,15 @@ class SQLiteStore:
             )
             return [json.loads(s[0]) for s in rows]
 
+    def beat(self, name: str) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO beats VALUES (?, ?)", (name, time.time()))
+
+    def last_beat(self, name: str) -> float | None:
+        with self.connect() as db:
+            row = db.execute("SELECT t FROM beats WHERE name=?", (name,)).fetchone()
+        return row[0] if row else None
+
 
 class FirestoreStore:
     def __init__(self, project: str):
@@ -72,6 +85,7 @@ class FirestoreStore:
 
         self.db = firestore.Client(project=project)
         self.collection = self.db.collection("leadpulse_inquiries")
+        self.beats = self.db.collection("leadpulse_heartbeats")
 
     def mutate(self, key: str, change: Change) -> Record | None:
         from google.cloud import firestore
@@ -100,3 +114,10 @@ class FirestoreStore:
 
         query = self.collection.where(filter=FieldFilter("outbox", "==", "pending")).limit(limit)
         return [d for s in query.stream() if (d := s.to_dict()) is not None]
+
+    def beat(self, name: str) -> None:
+        self.beats.document(name).set({"t": time.time()})
+
+    def last_beat(self, name: str) -> float | None:
+        data = self.beats.document(name).get(timeout=2).to_dict()
+        return data["t"] if data else None
