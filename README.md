@@ -26,7 +26,7 @@ select **New inquiry**, choose Aspen Court and submit the example above. The rep
 to inspect the prospect reply and manager summary. **Replay as duplicate** returns the same
 inquiry. The default Compose stack uses local emulators and deterministic extraction.
 
-For Python and console development, install Python 3.15, uv, Node 26 and pnpm 11, then run
+For Python and console development, install Python 3.15, uv, Node 26 and pnpm 12, then run
 `make install`. Run **one** of these profiles on port 8010:
 
 | Command | State and delivery | When to use it |

@@ -1,7 +1,8 @@
 FROM node:26-slim AS console
 WORKDIR /web
-RUN npm install --global pnpm@11.25.0
 COPY console/package.json console/pnpm-lock.yaml ./
+# Node 26 ships without corepack, so install the exact pnpm named in packageManager.
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 RUN pnpm install --frozen-lockfile
 COPY console/ ./
 RUN pnpm run build
