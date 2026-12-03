@@ -88,6 +88,8 @@ export type Inquiry = {
     phone?: string;
     reason?: string;
     duration?: string;
+    started?: number;
+    answered?: boolean;
     transcript?: { who: string; text: string; at?: number }[];
     turns?: { question: string; review: string[] }[];
   };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "./api";
 import { InquiryDetail } from "./components/InquiryDetail";
 import { InquiryList } from "./components/InquiryList";
@@ -6,7 +6,7 @@ import { LoadTestPage } from "./components/LoadTestPage";
 import { NewInquiryDialog } from "./components/NewInquiryDialog";
 import { PropertyProfiles } from "./components/PropertyProfiles";
 import { StatusPage } from "./components/StatusPage";
-import { StatusPill } from "./components/StatusPill";
+import { CallPill, CallStage } from "./components/CallStage";
 import { waiting } from "./format";
 import type { Config, Inquiry, Input, StatusReport } from "./types";
 import { usePoll } from "./usePoll";
@@ -46,6 +46,32 @@ function App() {
     window.scrollTo(0, 0);
   }, [view]);
 
+  // A call takes over the screen while it runs. When it ends, the stage says so for a moment,
+  // then the inbox opens on that inquiry with its transcript. Checked on each inbox poll.
+  const [call, setCall] = useState<{ id: string; ended: boolean } | null>(null);
+  const [minimized, setMinimized] = useState("");
+  const callRef = useRef(call);
+  const track = useCallback((items: Inquiry[]) => {
+    const active = items.find((r) => r.state === "CALLING");
+    const current = callRef.current;
+    const set = (next: typeof current) => {
+      callRef.current = next;
+      setCall(next);
+    };
+    if (active && active.id !== current?.id) {
+      set({ id: active.id, ended: false });
+    } else if (!active && current && !current.ended) {
+      set({ ...current, ended: true });
+      setTimeout(() => {
+        if (callRef.current?.id !== current.id) return;
+        set(null);
+        setSelected(current.id);
+        setFilter("all");
+        setView("inbox");
+      }, 2500);
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
       const [c, items] = await Promise.all([
@@ -54,13 +80,14 @@ function App() {
       ]);
       setConfig(c);
       setRows(items);
+      track(items);
       setError("");
     } catch (e) {
       setError(String(e));
     } finally {
       setLoading(false);
     }
-  }, [hideLoad]);
+  }, [hideLoad, track]);
   usePoll(refresh, 2000);
 
   async function syncInbox() {
@@ -107,6 +134,8 @@ function App() {
 
   const properties = config?.properties ?? {};
   const current = rows.find((r) => r.id === selected) ?? rows[0];
+  const onCall = call ? rows.find((r) => r.id === call.id) : undefined;
+
   const needsYou = rows.filter((r) => r.state === "ESCALATED" && waiting(r).length).length;
   return (
     <div className="shell">
@@ -143,10 +172,7 @@ function App() {
             </div>
           ))}
         </nav>
-        <div className="sidebar-foot">
-          <StatusPill report={report} onOpen={() => setView("status")} />
-          {config && <p className="muted small">{environmentLabel(config)}</p>}
-        </div>
+        {config && <p className="sidebar-foot muted small">{environmentLabel(config)}</p>}
       </aside>
 
       {(notice || (error && !composing)) && (
@@ -212,6 +238,18 @@ function App() {
             />
           )}
         </main>
+      )}
+
+      {onCall && call && minimized !== call.id && (
+        <CallStage
+          inquiry={onCall}
+          ended={call.ended}
+          properties={properties}
+          onMinimize={() => setMinimized(call.id)}
+        />
+      )}
+      {onCall && call && !call.ended && minimized === call.id && (
+        <CallPill inquiry={onCall} onOpen={() => setMinimized("")} />
       )}
 
       <NewInquiryDialog

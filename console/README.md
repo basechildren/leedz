@@ -20,7 +20,7 @@ src/
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills
     StatusPage.tsx            banner, grouped services with history bars, incidents
-    StatusPill.tsx            the status line at the foot of the sidebar
+    CallStage.tsx             full-screen live call view (animated orb) and its minimized pill
     LoadTestPage.tsx          load-test runs; CompareRuns.tsx compares them
     StatusBadge.tsx           inquiry state label
 ```
@@ -46,7 +46,7 @@ console, Stripe and public status pages:
 3. White surfaces structured with 1 px hairlines on an 8 px grid; no cards, gradients or shadows
    (the dialog's single shadow is the exception, to separate it from the page).
 4. A left sidebar: logo, one primary action, the views in two groups (Leasing: Inbox and
-   Properties; System: Status and Load test) and a quiet status line at the foot. Below 760 px it
+   Properties; System: Status and Load test) and the environment at the foot. Below 760 px it
    becomes a bar across the top.
 5. Lists are rows: a primary line, a secondary line, and at most one small status chip.
 6. The status page reads top to bottom: one overall line, then each service with a dot, a thin
@@ -54,6 +54,9 @@ console, Stripe and public status pages:
 7. Short, plain microcopy; no decorative icons, emoji or explanatory filler.
 8. Motion limited to 150 ms hover and focus transitions; every control has a visible focus ring
    and text meets WCAG AA contrast.
+
+The one exception to rules 1, 3 and 8 is the live call view: while a phone call runs it covers
+the screen in a dark, animated surface, and minimizes to a pill in the corner.
 
 The inbox panes scroll independently; Properties, Status and Load test scroll as one page.
 Brand images in `public/brand/` are cut from `documents/brand/leadpulse-logo.jpg` by
