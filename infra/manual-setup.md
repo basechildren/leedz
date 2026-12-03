@@ -692,7 +692,7 @@ up in leadpulse-cu.**
 
 ```bash
 curl -s "$VOICE_BASE_URL/health"
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$VOICE_BASE_URL/voice/status"
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$VOICE_BASE_URL/voice/status?id=check"
 ```
 
 ### Untested: a live call from your laptop

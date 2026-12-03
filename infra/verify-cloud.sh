@@ -500,7 +500,7 @@ if [ "$WITH_VOICE" = 1 ]; then
     base=$(env_of "$VOICE_JSON" VOICE_BASE_URL)
     check "VOICE_BASE_URL ($base) is one of the voice service's URLs" "set VOICE_BASE_URL to the service URL, no trailing slash" is_one_of "$base" "$VOICE_URLS"
     check "an unsigned webhook is rejected (403)" "the voice service must verify X-Twilio-Signature" \
-      test "$(http_code -X POST "$base/voice/status")" = 403
+      test "$(http_code -X POST "$base/voice/status?id=verify-cloud")" = 403
     check "VOICE_MODE=twilio on leadpulse-voice" "redeploy with VOICE_MODE=twilio" test "$(env_of "$VOICE_JSON" VOICE_MODE)" = twilio
     # The call agent answers from the same packets as the email reply.
     vprefix=$(env_of "$VOICE_JSON" HANDBOOK_PREFIX)
