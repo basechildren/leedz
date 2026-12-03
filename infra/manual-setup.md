@@ -1108,7 +1108,10 @@ The load test page needs no new env vars, secrets or IAM: it uses the same `/api
 route, and `GET /api/load/<run>` reads Firestore with one equality filter on `input.load_run`,
 which Firestore's automatic single-field index serves. Update **both** services: an old worker
 does not know the load tag and would run load inquiries through Gemini. Gmail as a load source
-appears only after step 12.
+appears only after step 12. Choosing a worker count in the console needs two IAM grants (see
+[Comparing worker counts](#comparing-worker-counts-1-2-4-8)). Without them runs still work and
+record "Workers unknown". `WORKER_SERVICE` (default `leadpulse-worker`) and `REGION` (default
+`us-central1`) name the service to read, and need setting only if yours differ.
 
 ## Comparing worker counts (1, 2, 4, 8)
 
@@ -1146,14 +1149,56 @@ Locally, `make worker-sweep` does the same with `docker compose --scale worker=N
 nginx `workers` proxy. See [`docs/evidence/local-load.md`](../docs/evidence/local-load.md) for
 the numbers.
 
-**Why there is no "Run sweep" button in the console.** To change the worker's instance counts,
-the API's service account would need `roles/run.developer` on the `leadpulse-worker` service.
-Bind it on that one service, not the project. It would also need `roles/iam.serviceAccountUser`
-on the worker's service account, because deploying a revision acts as that account. That would
-let anyone who can reach the API redeploy the worker, change its env, or point it at another image
-as the worker's identity. It would also let them leave min instances billing if a request died
-halfway through. A script run under your own gcloud login keeps that power with you, and its
-`EXIT` trap restores the settings. The console only reads and compares the runs.
+### From the console: worker count and Sweep 1 · 2 · 4 · 8
+
+The Load test page's **New run** form has a **Workers** choice: *As deployed*, 1, 2, 4 or 8.
+**Sweep 1 · 2 · 4 · 8** runs one batch on each count in turn.
+
+- With a count chosen, the API pins `leadpulse-worker` to min = max = N through the Cloud Run
+  Admin API. It waits for the new revision, the browser sends the run, and then the API puts
+  the original min and max back. That also happens when a run fails.
+- If the tab is closed halfway, `/ops/sweep` (Cloud Scheduler, every minute) restores any pin
+  older than 15 minutes, so min instances never stay billed by accident.
+- *As deployed* changes nothing.
+- Every run records the worker setup it ran against: platform, min, max and concurrency. The
+  API reads these from the worker service when a run starts, so Compare runs labels each run
+  "2 workers · N=100 · API · 12:20 AM". An autoscaling tier reads as "up to 2 workers".
+
+**IAM it needs.** Grant it to the API's service account, on the worker service only, never the
+whole project:
+
+```bash
+gcloud run services add-iam-policy-binding leadpulse-worker --region=$REGION \
+  --member=serviceAccount:$API_SA --role=roles/run.developer
+gcloud iam service-accounts add-iam-policy-binding $WORKER_SA \
+  --member=serviceAccount:$API_SA --role=roles/iam.serviceAccountUser
+```
+
+- `run.developer` on that one service lets the API read and update it.
+- `iam.serviceAccountUser` on the worker's account is needed because a new revision runs as
+  that account.
+- To record the worker count without allowing changes, grant only `roles/run.viewer` on
+  `leadpulse-worker` instead.
+- Without the grants, runs record "Workers unknown". Choosing a count shows "The API's service
+  account may not change leadpulse-worker…" with these roles.
+
+What this exposes: anyone who can call the API could redeploy the worker, change its
+env or image, or keep its min instances billed until the next sweep. The API is private, though.
+Only IAM-authorized callers (the operator, the scheduler) reach it, so that set of people is
+the same one that can already run the sweep script. To take the power away again:
+
+```bash
+gcloud run services remove-iam-policy-binding leadpulse-worker --region=$REGION \
+  --member=serviceAccount:$API_SA --role=roles/run.developer
+gcloud iam service-accounts remove-iam-policy-binding $WORKER_SA \
+  --member=serviceAccount:$API_SA --role=roles/iam.serviceAccountUser
+```
+
+**Locally**, the console uses the dev-only `scaler` sidecar in `docker-compose.yaml`
+(`scripts/local_scaler.py`). It adds and removes `worker` replicas through the Docker socket,
+the way `docker compose --scale` does, and `docker compose ps` lists them as normal replicas.
+It mounts the Docker socket, so it stays on the compose network with no published port, and it
+exists only in the local stack.
 
 ## 13. Verify everything
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { request } from "../api";
+import { runDetails, runTime, workersShort, workersText } from "../runLabel";
 import type { LoadMetrics, LoadRunInfo } from "../types";
 import { usePoll } from "../usePoll";
 
@@ -9,9 +10,7 @@ type Row = { info: LoadRunInfo; m: LoadMetrics | undefined };
 
 const ms = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v)}`);
 const stage = (m: LoadMetrics | undefined, name: string) => m?.stages.find((s) => s.name === name && s.n);
-const nameOf = (info: LoadRunInfo) => info.label || info.run;
-const when = (t: number) =>
-  new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const nameOf = (info: LoadRunInfo) => workersShort(info);
 
 /** Bars: inquiries per second for each run. */
 function ThroughputChart({ rows }: { rows: Row[] }) {
@@ -91,92 +90,146 @@ function LatencyChart({ rows }: { rows: Row[] }) {
   );
 }
 
-export function CompareRuns() {
-  const [runs, setRuns] = useState<LoadRunInfo[]>([]);
-  const [group, setGroup] = useState<string>(""); // "" until the runs load; "pick" = choose by hand
-  const [picked, setPicked] = useState<string[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, LoadMetrics>>({});
+type Section = { key: string; title: string; detail: string; runs: LoadRunInfo[] };
 
-  const groups = [...new Set(runs.map((r) => r.group).filter((g): g is string => !!g))];
-  const chosen = group && group !== "pick" ? runs.filter((r) => r.group === group).map((r) => r.run) : picked;
+/** Sweeps first (newest first), then the runs that belong to no sweep. */
+function sections(runs: LoadRunInfo[]): Section[] {
+  const sweeps = new Map<string, LoadRunInfo[]>();
+  const single: LoadRunInfo[] = [];
+  for (const r of runs) {
+    if (r.group) sweeps.set(r.group, [...(sweeps.get(r.group) ?? []), r]);
+    else single.push(r);
+  }
+  const byWorkers = (a: LoadRunInfo, b: LoadRunInfo) => (a.workers ?? 999) - (b.workers ?? 999) || a.started - b.started;
+  const out: Section[] = [...sweeps.entries()].map(([g, of]) => ({
+    key: g,
+    title: "Sweep",
+    detail: `${runTime(Math.min(...of.map((r) => r.started)))} · ${of.length} run${of.length === 1 ? "" : "s"} · N=${of[0].size}`,
+    runs: [...of].sort(byWorkers),
+  }));
+  if (single.length) {
+    out.push({ key: "single", title: "Single runs", detail: `${Math.min(single.length, 30)} most recent`, runs: single.slice(0, 30) });
+  }
+  return out;
+}
+
+export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
+  const [runs, setRuns] = useState<LoadRunInfo[] | null>(null);
+  const [picked, setPicked] = useState<string[] | null>(null); // null until the first list loads
+  const [metrics, setMetrics] = useState<Record<string, LoadMetrics>>({});
+  const chosen = picked ?? [];
 
   usePoll(async () => {
     const list = await request<LoadRunInfo[]>("/api/load").catch(() => null);
     if (!list) return;
     setRuns(list);
-    if (!group) {
+    let ids = picked;
+    if (ids === null) {
+      // Start with the latest sweep, or the four most recent runs.
       const latest = list.find((r) => r.group)?.group;
-      setGroup(latest ?? "pick");
-      if (!latest) setPicked(list.slice(0, 4).map((r) => r.run));
+      ids = (latest ? list.filter((r) => r.group === latest) : list.slice(0, 4)).map((r) => r.run).slice(0, MAX_PICK);
+      setPicked(ids);
     }
     // Fetch numbers for chosen runs that are new or still running.
-    const ids = (group && group !== "pick" ? list.filter((r) => r.group === group).map((r) => r.run) : picked)
-      .filter((id) => !metrics[id] || metrics[id].completed < (list.find((r) => r.run === id)?.size ?? 0));
-    const fresh = await Promise.all(ids.map((id) => request<LoadMetrics>(`/api/load/${id}`).catch(() => null)));
+    const stale = ids.filter((id) => !metrics[id] || metrics[id].completed < (list.find((r) => r.run === id)?.size ?? 0));
+    const fresh = await Promise.all(stale.map((id) => request<LoadMetrics>(`/api/load/${id}`).catch(() => null)));
     if (fresh.some(Boolean)) {
       setMetrics((old) => ({ ...old, ...Object.fromEntries(fresh.filter((m): m is LoadMetrics => !!m).map((m) => [m.run, m])) }));
     }
   }, 2000);
 
-  const rows: Row[] = runs
+  const toggle = (id: string, on: boolean) =>
+    setPicked(on ? [...chosen, id].slice(0, MAX_PICK) : chosen.filter((p) => p !== id));
+  const toggleSection = (sec: Section) => {
+    const ids = sec.runs.map((r) => r.run);
+    const all = ids.every((id) => chosen.includes(id));
+    setPicked(all ? chosen.filter((id) => !ids.includes(id)) : [...chosen, ...ids.filter((id) => !chosen.includes(id))].slice(0, MAX_PICK));
+  };
+
+  const rows: Row[] = (runs ?? [])
     .filter((r) => chosen.includes(r.run))
     .map((info) => ({ info, m: metrics[info.run] }))
     .sort((a, b) => (a.info.workers ?? 999) - (b.info.workers ?? 999) || a.info.started - b.info.started);
   const platforms = [...new Set(rows.map((r) => r.info.setup?.platform).filter(Boolean))];
+  const full = chosen.length >= MAX_PICK;
+
+  if (runs !== null && runs.length === 0) {
+    return (
+      <section aria-label="Compare runs" className="compare-empty">
+        <h2>No load runs yet</h2>
+        <p className="muted">
+          Each run records how many workers it ran against. Start one, or run a sweep of 1, 2, 4 and 8
+          workers, and compare them here.
+        </p>
+        {onNewRun && <button className="button" onClick={onNewRun}>New run</button>}
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Compare runs">
-      <div className="load-controls">
-        <label>
-          Runs
-          <select value={group} onChange={(e) => setGroup(e.target.value)}>
-            {groups.map((g) => {
-              const of = runs.filter((r) => r.group === g);
-              return (
-                <option key={g} value={g}>
-                  Sweep {g} · {when(Math.min(...of.map((r) => r.started)))} · {of.length} runs
-                </option>
-              );
-            })}
-            <option value="pick">Choose runs…</option>
-          </select>
-        </label>
-        <p className="muted compare-hint">
-          Run a sweep with <code>make worker-sweep</code> locally or <code>scripts/worker_sweep.sh</code> in
-          the cloud; each run records the worker setup it ran against.
-        </p>
+      <div className="picker">
+        <div className="picker-head">
+          <span className="tabular" aria-live="polite"><strong>{chosen.length}</strong> of {MAX_PICK} selected</span>
+          {chosen.length > 0 && (
+            <button className="button text" onClick={() => setPicked([])}>Clear</button>
+          )}
+        </div>
+        <div className="picker-list" role="group" aria-label="Runs to compare">
+          {sections(runs ?? []).map((sec) => {
+            const ids = sec.runs.map((r) => r.run);
+            const on = ids.filter((id) => chosen.includes(id)).length;
+            return (
+              <div className="picker-group" key={sec.key}>
+                <label className="picker-group-head">
+                  <input type="checkbox" checked={on === ids.length} aria-label={`Select all of ${sec.title.toLowerCase()} ${sec.detail}`}
+                    ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length; }}
+                    disabled={!on && full} onChange={() => toggleSection(sec)} />
+                  <span className="picker-title">{sec.title}</span>
+                  <span className="muted tabular">{sec.detail}</span>
+                </label>
+                <ul>
+                  {sec.runs.map((r) => {
+                    const checked = chosen.includes(r.run);
+                    return (
+                      <li key={r.run}>
+                        <label className={checked ? "checked" : ""}>
+                          <input type="checkbox" checked={checked} disabled={!checked && full}
+                            onChange={(e) => toggle(r.run, e.target.checked)} />
+                          <span className="picker-run">{workersText(r)}</span>
+                          <span className="muted tabular">{runDetails(r)}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+        {full && <p className="muted footnote">That is the most a comparison shows; clear one to add another.</p>}
       </div>
 
-      {group === "pick" && (
-        <fieldset className="run-picker">
-          <legend className="muted">Pick up to {MAX_PICK} runs</legend>
-          {runs.slice(0, 30).map((r) => (
-            <label key={r.run}>
-              <input type="checkbox" checked={picked.includes(r.run)}
-                disabled={!picked.includes(r.run) && picked.length >= MAX_PICK}
-                onChange={(e) => setPicked(e.target.checked ? [...picked, r.run] : picked.filter((p) => p !== r.run))} />
-              <span>{nameOf(r)}</span>
-              <span className="muted tabular">{r.size} · {r.source === "gmail" ? "Gmail" : "API"} · {when(r.started)}</span>
-            </label>
-          ))}
-          {!runs.length && <p className="muted">No load runs yet.</p>}
-        </fieldset>
-      )}
-
-      {rows.length > 0 && (
+      {rows.length === 0 ? (
+        <p className="muted compare-none">Select runs above to compare them.</p>
+      ) : (
         <>
           <table className="stages compare tabular">
             <thead>
               <tr>
-                <th>Run</th><th>Workers</th><th>Done</th><th>Per second</th>
+                <th>Run</th><th>Done</th><th>Per second</th>
                 <th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>Queue p50</th><th>Queue p95</th>
               </tr>
             </thead>
             <tbody>
               {rows.map(({ info, m }) => (
                 <tr key={info.run}>
-                  <td>{nameOf(info)} <span className="muted mono">{info.run}</span></td>
-                  <td>{info.workers ?? "—"}</td>
+                  <td>
+                    <div className="run-cell">
+                      <span>{workersText(info)}</span>
+                      <span className="muted">{runDetails(info)} · <span className="mono" title="Run id">{info.run}</span></span>
+                    </div>
+                  </td>
                   <td>{m ? `${m.completed}/${info.size}` : "…"}</td>
                   <td>{m?.throughput_per_s ?? "—"}</td>
                   <td>{ms(m?.e2e_ms?.p50)}</td>
@@ -200,9 +253,8 @@ export function CompareRuns() {
           </div>
           {platforms.length > 0 && (
             <p className="footnote muted">
-              Ran on {platforms.join(" and ")}
-              {rows[0].info.setup.concurrency ? `, ${rows[0].info.setup.concurrency} request per worker at a time` : ""}.
-              Each run sends {rows[0].info.size} inquiries, 8 at a time from one client.
+              Ran on {platforms.join(" and ")}. Each run sends its inquiries 8 at a time from one client;
+              Cloud Run runs pin the worker service to min = max instances.
             </p>
           )}
         </>

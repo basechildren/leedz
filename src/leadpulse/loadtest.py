@@ -141,6 +141,8 @@ def run_info(run_id: str, body: dict, now: float | None = None) -> dict:
         raise ValueError("setup is an object of at most 10 settings")
     setup = {str(k)[:40]: str(v)[:80] for k, v in setup.items()}
     named = f"{workers} worker{'s' if workers != 1 else ''}" if workers else ""
+    if workers and body.get("pinned") is False:
+        named = "up to " + named  # an autoscaling tier: at most this many workers
     label = str(body.get("label") or named)[:60]
     return {
         "run": run_id,
@@ -148,6 +150,7 @@ def run_info(run_id: str, body: dict, now: float | None = None) -> dict:
         "source": source,
         "label": label,
         "workers": workers,
+        "pinned": body.get("pinned") is not False,
         "group": group,
         "setup": setup,
         "started": time.time() if now is None else now,

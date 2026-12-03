@@ -4,6 +4,7 @@
 #    │                                                                 │
 #    └──────────────── firestore (emulator, real FirestoreStore) ◀─────┘
 #   handbooks: gcs (fake-gcs-server)   cache: redis   mail: mailpit   inbox: fake-gmail
+#   scaler: dev-only sidecar that sets the worker count for the Load test page
 #   scheduler: POSTs /ops/sweep, /ops/gmail-sync (5 min) and /ops/gmail-watch like Cloud Scheduler
 #   gmail push: fake-gmail -> Pub/Sub emulator topic leadpulse-gmail-events -> api /gmail/push
 #
@@ -41,6 +42,8 @@ services:
       <<: *app-env
       ROLE: api
       VOICE_MODE: ${VOICE_MODE:-off} # matches the workers; the console shows a phone field when on
+      SCALER_URL: http://scaler:8099 # Load test: pin the worker count from the console
+      WORKER_HOST: worker
       STATUS_INTERVAL_SECONDS: ${STATUS_INTERVAL_SECONDS:-10}
       STATUS_GRACE_SECONDS: ${STATUS_GRACE_SECONDS:-10}
       SYSTEM_CHECKS: >-
@@ -133,6 +136,16 @@ services:
       GMAIL_SYNC_SECONDS: ${GMAIL_SYNC_SECONDS:-20}
     volumes: ["./scripts:/scripts:ro"]
     depends_on: [api]
+    restart: unless-stopped
+
+  # Dev-only: lets the Load test page set the number of worker containers (scripts/local_scaler.py).
+  # It mounts the Docker socket, so it stays on the internal network with no published port.
+  scaler:
+    image: leadpulse-app:local
+    command: ["python", "/scripts/local_scaler.py"]
+    user: root # the Docker socket is root-owned
+    volumes: ["./scripts:/scripts:ro", "/var/run/docker.sock:/var/run/docker.sock"]
+    depends_on: [worker]
     restart: unless-stopped
 
   mailpit:

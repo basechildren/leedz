@@ -8,8 +8,10 @@ For each N the script scales the compose `worker` service to N containers behind
 inquiries through the API, 8 at a time from one client. It waits until all 200 are finished and
 records the run as "N workers" in the run registry. Latencies come from each inquiry's stored
 timestamps: end to end is accepted → completed, and queue is published → claimed by a worker.
-Every run finished 200/200 with no failures. The console's Load test page, under **Compare runs**,
-shows the latest sweep ([screenshot](screens/load-test-compare.png)).
+Every run finished 200/200 with no failures. The same sweep can be started from the console
+(Load test, **Sweep 1 · 2 · 4 · 8**; [form](screens/load-test-workers.png)), and **Compare runs**
+shows it side by side ([screenshot](screens/load-test-compare.png), a 50-inquiry sweep started from
+the console).
 
 | sweep | workers | per second | p50 ms | p95 ms | p99 ms | queue p50 ms |
 |---|---|---|---|---|---|---|

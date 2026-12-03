@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { request } from "../api";
-import type { Config, LoadMetrics, StatusReport } from "../types";
+import { runTitle } from "../runLabel";
+import type { Config, LoadMetrics, LoadRunInfo, StatusReport, WorkerTier } from "../types";
 import { usePoll } from "../usePoll";
 import { CompareRuns } from "./CompareRuns";
 
@@ -14,7 +15,21 @@ const STAGES: Record<string, string> = {
   delivery: "Delivery records",
 };
 
-type Run = { id: string; size: number; source: "api" | "gmail"; submitted: number; error: string };
+type Run = {
+  id: string;
+  size: number;
+  source: "api" | "gmail";
+  submitted: number;
+  error: string;
+  info?: LoadRunInfo;
+};
+const SWEEP = [1, 2, 4, 8];
+const json = (body: unknown) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+const plural = (n: number) => `${n} worker${n === 1 ? "" : "s"}`;
 
 const newRunId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -55,9 +70,20 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
   const [run, setRun] = useState<Run | null>(null);
   const [metrics, setMetrics] = useState<LoadMetrics | null>(null);
   const [view, setView] = useState<"run" | "compare">("run");
+  const [tier, setTier] = useState<WorkerTier | null>(null);
+  const [workers, setWorkers] = useState<number | "current">("current");
+  const [phase, setPhase] = useState(""); // what a pinned run or sweep is doing right now
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const props = chosen.length ? chosen : Object.keys(properties);
-  const running = !!run && !run.error && (!metrics || metrics.completed < run.size);
+  const running = busy || (!!run && !run.error && (!metrics || metrics.completed < run.size));
+  const canPin = !!tier?.backend;
+
+  usePoll(async () => {
+    if (view !== "run" || busy) return;
+    setTier(await request<WorkerTier>("/api/load/workers").catch(() => null));
+  }, 5000);
 
   usePoll(async () => {
     if (!run) return;
@@ -68,47 +94,97 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
     }
   }, 1500);
 
-  async function start() {
+  /** Record a run and send its inquiries; returns once they are all submitted. */
+  async function launch(group?: string): Promise<Run> {
     const id = newRunId();
-    const current: Run = { id, size, source, submitted: 0, error: "" };
+    let current: Run = { id, size, source, submitted: 0, error: "" };
     setRun(current);
     setMetrics(null);
-    try {
-      // Recorded first, so Compare runs lists it with its size and source.
-      await request(`/api/load/${id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ size, source }),
+    // Recorded first, so Compare runs lists it; the API adds the worker setup it runs against.
+    current = { ...current, info: await request<LoadRunInfo>(`/api/load/${id}`, json({ size, source, group })) };
+    setRun(current);
+    if (source === "gmail") {
+      await request(`/api/load/${id}/gmail`, json({ count: size, properties: props }));
+      current = { ...current, submitted: size };
+      setRun(current);
+      return current;
+    }
+    let sent = 0;
+    const one = (n: number) =>
+      request(`/api/inquiries`, {
+        ...json({
+          property_id: props[n % props.length],
+          message: questions[n % questions.length],
+          reply_to: `load-${id}-${n}@example.test`,
+          load_run: id,
+        }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": `load-${id}-${n}` },
+      }).then(() => {
+        sent += 1;
+        setRun((r) => (r && r.id === id ? { ...r, submitted: sent } : r));
       });
-      if (source === "gmail") {
-        await request(`/api/load/${id}/gmail`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ count: size, properties: props }),
-        });
-        setRun({ ...current, submitted: size });
-        return;
+    for (let n = 0; n < size; n += BATCH) {
+      await Promise.all(Array.from({ length: Math.min(BATCH, size - n) }, (_, i) => one(n + i)));
+    }
+    return current;
+  }
+
+  /** Wait until every inquiry of a run has finished (or 10 minutes pass). */
+  async function finished(r: Run) {
+    const deadline = Date.now() + 10 * 60_000;
+    while (Date.now() < deadline) {
+      const m = await request<LoadMetrics>(`/api/load/${r.id}`).catch(() => null);
+      if (m) setMetrics(m);
+      if (m && m.completed + m.failed >= r.size) return;
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+  }
+
+  async function pin(n: number) {
+    setPhase(
+      tier?.backend === "cloud run"
+        ? `Setting leadpulse-worker to ${plural(n)} (min = max = ${n}); Cloud Run rolls out a revision, about a minute…`
+        : `Starting ${plural(n)}…`,
+    );
+    await request(`/api/load/workers`, json({ workers: n }));
+  }
+
+  async function restore() {
+    setPhase("Putting the worker tier back…");
+    try {
+      await request(`/api/load/workers/restore`, { method: "POST" });
+    } catch (e) {
+      setProblem(`Could not restore the worker tier (${String(e)}). The scheduler's sweep restores it within 15 minutes.`);
+    }
+  }
+
+  /** One run, or one per worker count in `counts` (a sweep), pinning the tier for each. */
+  async function go(counts: number[] | null) {
+    setBusy(true);
+    setProblem("");
+    const group = counts && counts.length > 1 ? `sw${Math.floor(Date.now() / 1000)}` : undefined;
+    let pinned = false;
+    let failed = false;
+    try {
+      if (!counts) {
+        const r = await launch();
+        setPhase("");
+        return void (await finished(r));
       }
-      let sent = 0;
-      const one = (n: number) =>
-        request(`/api/inquiries`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Idempotency-Key": `load-${id}-${n}` },
-          body: JSON.stringify({
-            property_id: props[n % props.length],
-            message: questions[n % questions.length],
-            reply_to: `load-${id}-${n}@example.test`,
-            load_run: id,
-          }),
-        }).then(() => {
-          sent += 1;
-          setRun((r) => (r && r.id === id ? { ...r, submitted: sent } : r));
-        });
-      for (let n = 0; n < size; n += BATCH) {
-        await Promise.all(Array.from({ length: Math.min(BATCH, size - n) }, (_, i) => one(n + i)));
+      for (const [i, n] of counts.entries()) {
+        await pin(n);
+        pinned = true;
+        setPhase(group ? `Sweep run ${i + 1} of ${counts.length}: ${plural(n)}` : `Running on ${plural(n)}`);
+        await finished(await launch(group));
       }
     } catch (e) {
-      setRun((r) => (r && r.id === id ? { ...r, error: String(e) } : r));
+      failed = true;
+      setProblem(String(e).replace(/^Error: /, ""));
+      setRun((r) => (r ? { ...r, error: "stopped" } : r));
+    } finally {
+      if (pinned) await restore();
+      setPhase(group && !failed ? "Sweep finished. Open Compare runs to see it side by side." : "");
+      setBusy(false);
     }
   }
 
@@ -130,7 +206,7 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
         <button role="tab" aria-selected={view === "compare"} className={view === "compare" ? "active" : ""}
           onClick={() => setView("compare")}>Compare runs</button>
       </div>
-      {view === "compare" ? <CompareRuns /> : <>
+      {view === "compare" ? <CompareRuns onNewRun={() => setView("run")} /> : <>
 
       <section className="load-controls" aria-label="Run settings">
         <label>
@@ -161,16 +237,47 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
             </label>
           ))}
         </fieldset>
-        <button className="button primary" onClick={() => void start()} disabled={running || !config}>
-          {running ? "Running…" : "Start"}
-        </button>
+        <fieldset className="choice" disabled={running}>
+          <legend>Workers</legend>
+          <label>
+            <input type="radio" checked={workers === "current"} onChange={() => setWorkers("current")} /> As deployed
+            {tier?.current.workers ? (
+              <span className="muted">
+                {" "}({tier.current.pinned === false ? "up to " : ""}{tier.current.workers})
+              </span>
+            ) : null}
+          </label>
+          {(tier?.choices ?? SWEEP).map((n) => (
+            <label key={n} title={canPin ? "" : "This deployment cannot change its worker count"}>
+              <input type="radio" checked={workers === n} disabled={!canPin} onChange={() => setWorkers(n)} /> {n}
+            </label>
+          ))}
+        </fieldset>
+        <div className="load-actions">
+          <button className="button primary" onClick={() => void go(workers === "current" ? null : [workers])}
+            disabled={running || !config}>
+            {running ? "Running…" : "Start"}
+          </button>
+          <button className="button" onClick={() => void go(SWEEP)} disabled={running || !config || !canPin}
+            title={canPin ? "One run on each of 1, 2, 4 and 8 workers, then the tier is put back" : "This deployment cannot change its worker count"}>
+            Sweep 1 · 2 · 4 · 8
+          </button>
+        </div>
       </section>
+      {(phase || problem || (tier && !canPin)) && (
+        <p className={"load-phase" + (problem ? " state bad" : " muted")} role="status">
+          {problem ||
+            phase ||
+            "Worker counts are fixed here (no scaler or Cloud Run backend); runs record the tier as deployed."}
+        </p>
+      )}
 
       {run && (
         <>
           <p className="muted run-line tabular">
-            Run <span className="mono">{run.id}</span> · {run.source === "gmail" ? "Gmail inbox" : "API"} ·{" "}
+            {run.info ? runTitle(run.info) : `N=${run.size} · ${run.source === "gmail" ? "Gmail" : "API"}`} ·{" "}
             {run.source === "api" ? `${run.submitted}/${run.size} submitted` : run.submitted ? "imported" : "importing…"}
+            {" · "}<span className="mono" title="Run id">{run.id}</span>
             {run.error && <span className="state bad"> · {run.error}</span>}
           </p>
           <dl className="stats tabular">
@@ -208,7 +315,7 @@ export function LoadTestPage({ config, report }: { config: Config | null; report
       <ul className="service-ms tabular">
         {services.map((s) => (
           <li key={s.id}>
-            <span className={"dot " + (s.state === "operational" ? "ok" : s.state === "degraded" ? "warn" : "bad")} aria-hidden="true" />
+            <span className={"dot " + (s.state === "operational" ? "ok" : s.state === "degraded" ? "warn" : s.state === "warming_up" ? "" : "bad")} aria-hidden="true" />
             {s.name}
             <span className="muted">{Math.round(s.ms ?? 0)} ms</span>
           </li>

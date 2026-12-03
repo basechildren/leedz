@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     voice_ring_seconds: float = Field(default=60, gt=0)
     voice_allowed_numbers: str = ""
     git_sha: str = "dev"
+    # Load test worker counts (scaling.py). Cloud: the worker's Cloud Run service and region.
+    worker_service: str = "leadpulse-worker"
+    region: str = "us-central1"
+    # Local stack only: the dev scaler sidecar, and the compose service whose replicas to count.
+    scaler_url: str = ""
+    worker_host: str = ""
     # Seconds a worker's claim lasts (Cloud Run timeout is 100 s; e2e tests shorten it).
     lease_seconds: float = Field(default=120, gt=0)
     # Comma-separated fault-injection points for local failure tests (see failpoints.py).

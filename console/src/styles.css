@@ -709,6 +709,12 @@ dialog form {
   align-items: center;
   gap: 4px;
   color: var(--text);
+  white-space: nowrap;
+}
+.choice input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
 }
 .run-line {
   margin: 16px 0 8px;
@@ -804,25 +810,6 @@ table.stages th {
   color: var(--text);
   font-weight: 500;
 }
-.compare-hint {
-  flex: 1;
-  min-width: 240px;
-  font-size: 13px;
-}
-.run-picker {
-  display: grid;
-  gap: 4px;
-  margin: 16px 0;
-  padding: 0;
-  border: 0;
-  max-height: 240px;
-  overflow: auto;
-}
-.run-picker label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 table.stages.compare {
   margin-top: 16px;
 }
@@ -905,4 +892,90 @@ table.stages.compare {
   font-size: 0.8125rem;
   font-weight: normal;
   margin-top: 0.25rem;
+}
+
+/* Load test: worker choice, sweep and status line */
+.load-actions {
+  display: flex;
+  gap: 8px;
+}
+.load-phase {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+/* Compare runs: run picker grouped by sweep */
+.picker {
+  margin: 0 0 24px;
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  margin-bottom: 8px;
+}
+.picker-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.picker-group + .picker-group {
+  border-top: 1px solid var(--line);
+}
+.picker-group ul {
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+}
+.picker label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  cursor: pointer;
+}
+.picker input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.picker-group-head {
+  position: sticky;
+  top: 0;
+  background: var(--subtle);
+  font-size: 13px;
+}
+.picker-group ul label {
+  padding-left: 40px;
+}
+.picker-group ul label:hover,
+.picker-group-head:hover {
+  background: var(--accent-tint);
+}
+.picker-title {
+  font-weight: 600;
+}
+.picker-run {
+  min-width: 140px;
+}
+.picker label .muted {
+  margin-left: auto;
+  font-size: 13px;
+}
+.compare-none {
+  padding: 24px 0;
+}
+.compare-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 32px 0;
+}
+.run-cell {
+  display: grid;
+}
+.run-cell .muted {
+  font-size: 12px;
 }

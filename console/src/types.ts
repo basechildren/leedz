@@ -130,7 +130,14 @@ export type LoadRunInfo = {
   source: "api" | "gmail";
   label: string;
   workers: number | null;
+  pinned?: boolean; // false: an autoscaling tier of up to `workers` instances
   group: string | null;
   setup: Record<string, string>;
   started: number;
+};
+export type WorkerTier = {
+  backend: "cloud run" | "docker compose" | null;
+  choices: number[];
+  current: { platform: string | null; workers: number | null; pinned?: boolean; min?: number; max?: number; error?: string };
+  override: { workers: number; at: number } | null;
 };

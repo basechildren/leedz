@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from leadpulse import __version__, loadtest
+from leadpulse import __version__, loadtest, scaling
 from leadpulse import status as service_status
 from leadpulse.config import Settings, get_settings
 from leadpulse.email_intake import read_eml
@@ -251,9 +251,45 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         """Recent load runs with the worker setup each ran against (newest first)."""
         return registered()
 
+    # Registered before /api/load/{run}, which would otherwise match "workers" as a run id.
+    @app.get("/api/load/workers")
+    def worker_tier():
+        """The worker tier now, whether this deployment can pin it, and any pin in place."""
+        return {
+            "backend": scaling.backend(cfg),
+            "choices": scaling.CHOICES,
+            "current": scaling.current(cfg),
+            "override": svc().store.meta(scaling.OVERRIDE) or None,
+        }
+
+    @app.post("/api/load/workers")
+    def pin_workers(body: dict):
+        """Run exactly N workers until restored (Cloud Run: min = max = N on the worker)."""
+        try:
+            return scaling.pin(cfg, svc().store, int(body.get("workers", 0)))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "workers must be a whole number") from exc
+        except scaling.ScaleError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+
+    @app.post("/api/load/workers/restore")
+    def restore_workers():
+        """Put the worker tier back to its size before the first pin."""
+        try:
+            return {"restored": scaling.restore(cfg, svc().store)}
+        except scaling.ScaleError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+
     @app.post("/api/load/{run}", status_code=201)
     def start_load_run(run: str, body: dict):
         """Record a run before its inquiries are sent: size, source and the worker setup."""
+        if body.get("workers") is None:
+            # Every run records the tier it ran against; a client that does not say, asks us.
+            now = scaling.current(cfg)
+            body = {**body, "workers": now.get("workers"), "pinned": now.get("pinned", True)}
+            skip = ("workers", "error", "pinned")
+            extra = {k: v for k, v in now.items() if k not in skip and v is not None}
+            body["setup"] = {**extra, **(body.get("setup") or {})}
         try:
             info = loadtest.run_info(run_id(run), body)
         except ValueError as exc:
@@ -320,6 +356,12 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.post("/ops/sweep")
     def sweep():
         processed = svc().sweep()
+        try:
+            restored = scaling.restore_if_stale(cfg, svc().store)
+            if restored:
+                log.warning("restored the worker tier after a stale load-test pin: %s", restored)
+        except Exception:
+            log.exception("could not restore a stale worker pin")
         svc().store.beat("sweep")  # the Status page shows when the scheduler last ran
         return {"processed": processed}
 
