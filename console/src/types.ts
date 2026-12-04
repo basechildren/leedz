@@ -166,6 +166,19 @@ export type LoadMetrics = {
   stages: (Percentiles & { name: string })[];
   series: { t: number; ms: number }[];
   info: LoadRunInfo | null;
+  cost?: CostEstimate;
+};
+/** Estimated cost from list prices; see src/leadpulse/cost.py for the price table. */
+export type CostEstimate = {
+  services: { id: string; name: string; usage: string; usd: number }[];
+  total_usd: number;
+  per_inquiry_usd: number;
+};
+export type Spend = {
+  runs: number;
+  inquiries: number;
+  services: Record<string, { name: string; usd: number }>;
+  total_usd: number;
 };
 export type LoadRunInfo = {
   run: string;
