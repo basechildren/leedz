@@ -38,6 +38,7 @@ function App() {
   const [hideLoad, setHideLoad] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [composing, setComposing] = useState(false);
+  const [talkFirst, setTalkFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -158,9 +159,27 @@ function App() {
           <img src="/brand/logo-mark.png" alt="" width={41} height={28} />
           <span>LeadPulse</span>
         </div>
-        <button className="button primary new-inquiry" onClick={() => setComposing(true)} disabled={!config}>
+        <button
+          className="button primary new-inquiry"
+          onClick={() => {
+            setTalkFirst(false);
+            setComposing(true);
+          }}
+          disabled={!config}
+        >
           New inquiry
         </button>
+        {config?.voice === "browser" && (
+          <button
+            className="button new-inquiry talk-entry"
+            onClick={() => {
+              setTalkFirst(true);
+              setComposing(true);
+            }}
+          >
+            Talk to an agent
+          </button>
+        )}
         <nav className="nav" aria-label="Views">
           {sections.map((section) => (
             <div className="nav-group" key={section.label}>
@@ -172,6 +191,9 @@ function App() {
                   aria-current={view === id ? "page" : undefined}
                   onClick={() => {
                     setProfileFromInquiry(false);
+                    // A trace plays once. Leaving it ends it, so coming back to Load test
+                    // shows the plain map instead of replaying the same inquiry.
+                    if (id !== "load" || view !== "load") setTraced("");
                     setView(id);
                   }}
                 >
@@ -281,6 +303,7 @@ function App() {
         properties={properties}
         example={config?.example ?? ""}
         voice={config?.voice}
+        talkFirst={talkFirst}
         busy={busy}
         error={composing ? error : ""}
         onClose={() => setComposing(false)}

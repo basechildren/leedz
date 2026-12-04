@@ -8,6 +8,7 @@ export function NewInquiryDialog({
   properties,
   example,
   voice,
+  talkFirst = false,
   busy,
   error,
   onClose,
@@ -17,6 +18,7 @@ export function NewInquiryDialog({
   properties: Record<string, string>;
   example: string;
   voice?: string;
+  talkFirst?: boolean; // opened from "Talk to an agent": the box starts ticked
   busy: boolean;
   error: string;
   onClose: () => void;
@@ -40,12 +42,12 @@ export function NewInquiryDialog({
     if (!el) return;
     if (open && !el.open) {
       setSample("");
-      setMessage("");
-      setTalk(false);
+      setMessage(talkFirst ? "Hi, I'm interested in this rental and would like to talk it through." : "");
+      setTalk(talkFirst);
       el.showModal();
     }
     if (!open && el.open) el.close();
-  }, [open]);
+  }, [open, talkFirst]);
 
   function choose(file: string) {
     setSample(file);
@@ -68,7 +70,7 @@ export function NewInquiryDialog({
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="new-title">
       <form onSubmit={submit}>
-        <h2 id="new-title">New inquiry</h2>
+        <h2 id="new-title">{talk ? "Talk to an agent" : "New inquiry"}</h2>
         <label>
           Start from a sample
           <select value={sample} onChange={(e) => choose(e.target.value)}>

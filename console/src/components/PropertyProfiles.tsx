@@ -75,25 +75,27 @@ export function PropertyProfiles({
             email and calls from the next inquiry on, cited as "Property details".
           </p>
         </div>
-        {onBack && (
-          <button className="button" onClick={onBack}>
-            Back to inquiry
-          </button>
-        )}
+        <div className="profile-heading-side">
+          <label className="profile-property">
+            Property
+            <select
+              value={id ?? ""}
+              onChange={(event) => onPropertyChange(event.target.value)}
+            >
+              {Object.entries(properties).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {onBack && (
+            <button className="button" onClick={onBack}>
+              Back to inquiry
+            </button>
+          )}
+        </div>
       </header>
-      <label className="profile-property">
-        Property
-        <select
-          value={id ?? ""}
-          onChange={(event) => onPropertyChange(event.target.value)}
-        >
-          {Object.entries(properties).map(([key, name]) => (
-            <option key={key} value={key}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
       {id && <ProfileEditor key={id} property={id} name={properties[id]} />}
     </div>
   );
@@ -605,11 +607,12 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
           ))}
         </nav>
         <div className="profile-sections">
-          <p className="muted profile-meta">
-            {profile.updated
-              ? `Last edited ${clock(profile.updated)} · version ${profile.revision}`
-              : "Not saved yet."}
-            {view.seeded && " This first draft is filled in from the lease documents: check it, then save."}
+          <p className={view.seeded ? "profile-meta draft" : "muted profile-meta"}>
+            {view.seeded
+              ? "First draft, filled in from the lease documents. Check it, then save."
+              : profile.updated
+                ? `Last edited ${clock(profile.updated)} · version ${profile.revision}`
+                : "Not saved yet."}
           </p>
           {stale && (
             <p role="alert" className="profile-warning">

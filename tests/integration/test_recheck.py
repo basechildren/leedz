@@ -122,3 +122,29 @@ def test_a_suggestion_saves_nothing_and_applies_through_the_profile_put(app):
         ).status_code
         == 422
     )
+
+
+def test_recheck_turns_an_old_call_me_question_into_a_callback_request(app):
+    """Before callback requests existed, "call me" was stored as a question to answer."""
+    workflow, client = app
+    ask = "Would you give me a call so I can get all the details about the rental property?"
+    row = workflow.accept(
+        Inquiry(property_id="aspen-court", source_id="old-call", message=f"Hi, {TENANTS}")
+    )
+    workflow.process(row["id"])
+
+    def as_before(old):
+        result = {k: v for k, v in old["result"].items() if k not in ("open", "callback")}
+        result["review"] = [TENANTS, ask]
+        return {**old, "result": result, "state": "ESCALATED"}
+
+    workflow.store.mutate(row["id"], as_before)
+    fixed = client.post(f"/api/inquiries/{row['id']}/recheck-questions").json()
+    assert [o["question"] for o in fixed["result"]["open"]] == [TENANTS]
+    assert fixed["result"]["callback"]["asked"] == [ask]
+    assert fixed["result"]["review"][-1] == "Callback requested."
+    assert fixed["state"] == "ESCALATED"
+    again = client.post(f"/api/inquiries/{row['id']}/recheck-questions").json()
+    assert again["result"] == fixed["result"]
+    done = client.post(f"/api/inquiries/{row['id']}/called-back", json={"by": "Sam", "note": ""})
+    assert done.status_code == 200

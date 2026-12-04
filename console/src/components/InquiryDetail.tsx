@@ -38,6 +38,10 @@ export function InquiryDetail({
   const fields = Object.entries(result?.fields ?? {}).filter(([, v]) => v);
   const deliveries = Object.entries(inquiry.deliveries);
   const open = waiting(inquiry).length > 0;
+  const call = inquiry.call;
+  // A conversation worth showing: one in progress or with a transcript. A call that never
+  // started (such as one left from the old phone-call setup) is a technical detail only.
+  const talked = inquiry.state === "CALLING" || !!call?.transcript?.length;
   const followUp = (
     <FollowUpForm
       key={inquiry.id}
@@ -54,17 +58,14 @@ export function InquiryDetail({
           <div>
             <h2>{sender(result?.fields.name, inquiry.input.reply_to)}</h2>
             <p className="muted">
-              {inquiry.input.reply_to} · {clock(inquiry.created)}
+              {inquiry.input.reply_to} · {clock(inquiry.created)} ·{" "}
+              <button className="link" onClick={() => onEditProfile(inquiry.input.property_id)}>
+                {properties[inquiry.input.property_id] ?? "Property"}
+              </button>
             </p>
           </div>
           <StatusBadge state={inquiry.state} />
         </header>
-        <p className="detail-property">
-          <span>{properties[inquiry.input.property_id]}</span>
-          <button className="button text" onClick={() => onEditProfile(inquiry.input.property_id)}>
-            Property details
-          </button>
-        </p>
 
         {/* What needs the manager comes first; the message and answers are context for it. */}
         {result && open && followUp}
@@ -88,12 +89,11 @@ export function InquiryDetail({
           <p className="muted">Processing…</p>
         ) : (
           <>
-            <section className="block">
-              <h3>
-                Answered automatically{" "}
-                <span className="muted">({result.answers.length})</span>
-              </h3>
-              {result.answers.length ? (
+            {!!result.answers.length && (
+              <section className="block">
+                <h3>
+                  Answered automatically <span className="muted">({result.answers.length})</span>
+                </h3>
                 <ul className="answers">
                   {result.answers.map((a, i) => (
                     <li key={i}>
@@ -114,49 +114,37 @@ export function InquiryDetail({
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p className="muted">None.</p>
-              )}
-            </section>
+              </section>
+            )}
             {!open && followUp}
           </>
         )}
 
-        {inquiry.call && (
+        {talked && call && (
           <details className="fold" open={inquiry.state === "CALLING" || undefined}>
-            <summary>
-              Talk to an agent ·{" "}
-              {(inquiry.call.status ?? "").toLowerCase()}
-            </summary>
-            {inquiry.call.transcript?.length ? (
+            <summary>Conversation with the agent</summary>
+            {call.transcript?.length ? (
               <ol className="transcript">
-                {inquiry.call.transcript.map((line, i) => (
+                {call.transcript.map((line, i) => (
                   <li key={i} className={line.who === "caller" ? "caller" : "agent"}>
                     <span className="muted">{line.who === "caller" ? "Prospect" : "Agent"}</span> {line.text}
                   </li>
                 ))}
               </ol>
             ) : (
-              <p className="muted">
-                {inquiry.state === "CALLING" ? "The transcript appears when the conversation ends." : "No transcript."}
-              </p>
+              <p className="muted">The transcript appears when the conversation ends.</p>
             )}
           </details>
         )}
 
         <details className="fold">
-          <summary>Pipeline</summary>
-          <Timeline inquiry={inquiry} />
-        </details>
-
-        <details className="fold">
-          <summary>Deliveries ({deliveries.length})</summary>
+          <summary>Emails ({deliveries.length})</summary>
           {deliveries.length ? (
             deliveries.map(([role, d]) => (
               <div className="delivery" key={role}>
                 <p>
                   <span className="question">
-                    {role === "manager" ? "Manager summary" : "Reply to prospect"}
+                    {role === "manager" ? "Summary to you" : "Reply to prospect"}
                   </span>{" "}
                   <span className="muted">
                     to {d.recipient} · {d.status.toLowerCase()}
@@ -187,56 +175,55 @@ export function InquiryDetail({
           )}
         </details>
 
-        {details && (
-          <dl className="tech">
-            <div>
-              <dt>Inquiry</dt>
-              <dd>{inquiry.id}</dd>
-            </div>
-            <div>
-              <dt>Source</dt>
-              <dd>{inquiry.input.source_id}</dd>
-            </div>
-            <div>
-              <dt>Attempts</dt>
-              <dd>{inquiry.generation}</dd>
-            </div>
-            <div>
-              <dt>Outbox</dt>
-              <dd>{inquiry.outbox}</dd>
-            </div>
-            {inquiry.last_error && (
+        {/* Everything technical in one place, closed by default. */}
+        <details className="fold" onToggle={(e) => setDetails(e.currentTarget.open)}>
+          <summary>Behind the scenes</summary>
+          <div className="behind">
+            <Timeline inquiry={inquiry} />
+            <dl className="tech">
               <div>
-                <dt>Last error</dt>
-                <dd>{inquiry.last_error}</dd>
+                <dt>Inquiry</dt>
+                <dd>{inquiry.id}</dd>
               </div>
-            )}
-            {inquiry.call?.status && (
               <div>
-                <dt>Call</dt>
-                <dd>
-                  {inquiry.call.status}
-                  {inquiry.call.duration ? ` · ${inquiry.call.duration} s` : ""}
-                  {inquiry.call.reason ? ` · ${inquiry.call.reason}` : ""}
-                </dd>
+                <dt>Source</dt>
+                <dd>{inquiry.input.source_id}</dd>
               </div>
-            )}
-          </dl>
-        )}
-
-        <footer className="detail-foot">
-          <button className="button text" onClick={() => setDetails((v) => !v)} aria-pressed={details}>
-            {details ? "Hide details" : "Show details"}
-          </button>
-          <span className="detail-actions">
-            <button className="button" onClick={() => onTrace(inquiry.id)}>
-              Trace on system map
-            </button>
-            <button className="button" disabled={busy} onClick={() => onReplay(inquiry.input)}>
-              Replay as duplicate
-            </button>
-          </span>
-        </footer>
+              <div>
+                <dt>Attempts</dt>
+                <dd>{inquiry.generation}</dd>
+              </div>
+              <div>
+                <dt>Outbox</dt>
+                <dd>{inquiry.outbox}</dd>
+              </div>
+              {inquiry.last_error && (
+                <div>
+                  <dt>Last error</dt>
+                  <dd>{inquiry.last_error}</dd>
+                </div>
+              )}
+              {call?.status && (
+                <div>
+                  <dt>Voice</dt>
+                  <dd>
+                    {call.status.toLowerCase()}
+                    {call.duration ? ` · ${call.duration} s` : ""}
+                    {call.reason ? ` · ${call.reason}` : ""}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <div className="detail-actions">
+              <button className="button" onClick={() => onTrace(inquiry.id)}>
+                Trace on system map
+              </button>
+              <button className="button" disabled={busy} onClick={() => onReplay(inquiry.input)}>
+                Replay as duplicate
+              </button>
+            </div>
+          </div>
+        </details>
       </div>
     </section>
   );

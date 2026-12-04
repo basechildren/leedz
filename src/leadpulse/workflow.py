@@ -431,8 +431,21 @@ class Workflow:
         done = [o for o in items if o["question"] in resolved]
         todo = [o for o in items if o["question"] not in resolved]
         tidied = review.questions(record["input"]["message"], todo, cfg) if todo else []
+        # Inquiries stored before callback requests existed list "call me" as a question. It
+        # is an action for the manager (Callback requested), not something to answer.
+        from leadpulse.answering import CALLBACK
+
+        def wants_call(o: dict) -> bool:
+            return bool(CALLBACK.search(o["question"]) or CALLBACK.search(o.get("asked") or ""))
+
+        callback = dict(result.get("callback") or {"asked": []})
+        for o in tidied:
+            source = o.get("asked") or o["question"]
+            if wants_call(o) and source not in callback["asked"]:
+                callback["asked"] = [*callback["asked"], source]
+        tidied = [o for o in tidied if not wants_call(o)]
         new_open = [*done, *tidied]
-        if new_open == result.get("open"):
+        if new_open == result.get("open") and callback == (result.get("callback") or {"asked": []}):
             return record
 
         def change(old):
@@ -441,6 +454,10 @@ class Workflow:
             if old["result"].get("resolved") != result.get("resolved"):
                 raise Conflict("A follow-up was sent meanwhile; try again")
             questions = [o["question"] for o in new_open]
+            extra = {}
+            if callback["asked"]:
+                questions.append("Callback requested.")
+                extra["callback"] = callback
             return {
                 **old,
                 "result": {
@@ -448,6 +465,7 @@ class Workflow:
                     "open": new_open,
                     "review": questions,
                     "rechecked": time.time(),
+                    **extra,
                 },
             }
 

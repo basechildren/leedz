@@ -334,9 +334,9 @@ def test_every_view_scrolls_to_its_end_in_a_short_window():
             page.mouse.wheel(0, 400)
         page.wait_for_timeout(300)
         last_row = page.locator(".row").last.bounding_box()
-        replay = page.get_by_role("button", name="Replay as duplicate").bounding_box()
+        behind = page.get_by_text("Behind the scenes").bounding_box()
         assert last_row and last_row["y"] + last_row["height"] <= 600
-        assert replay and replay["y"] + replay["height"] <= 600
+        assert behind and behind["y"] + behind["height"] <= 600
         browser.close()
 
 
@@ -521,7 +521,7 @@ def test_an_edit_on_the_properties_page_answers_the_next_inquiry():
         page.get_by_role("button", name="Inbox", exact=True).click()
         page.locator(".row").first.click()  # the newest inquiry: the one just answered
         page.get_by_text(prospect["subject"]).first.wait_for(state="attached")
-        page.get_by_text("Deliveries (2)").click()
+        page.get_by_text("Emails (2)").click()
         page.get_by_text("Attached: laundry-room.png").wait_for()
         if screens:
             page.screenshot(path=screens + "/inquiry-answered-from-details.png", full_page=True)

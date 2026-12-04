@@ -366,12 +366,6 @@ label select {
 .row-snippet {
   font-size: 13px;
 }
-.detail-property {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: -16px;
-}
 .block.needs {
   padding: 16px;
   border: 1px solid var(--warn);
@@ -621,11 +615,20 @@ label select {
 .tech dd {
   word-break: break-all;
 }
-.detail-foot {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+.behind {
+  display: grid;
+  gap: 16px;
+}
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+button.link:hover {
+  text-decoration: underline;
 }
 
 /* Status and documents: one centered column; the document itself scrolls */
@@ -653,9 +656,22 @@ label select {
 }
 .profile-heading {
   justify-content: space-between;
+  align-items: flex-end;
+}
+.profile-heading > div:first-child {
+  flex: 1 1 360px;
+}
+.profile-heading p {
+  margin-top: 4px;
+  max-width: 560px;
+}
+.profile-heading-side {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
 }
 .profile-property {
-  max-width: 260px;
+  width: 240px;
 }
 .profile-form {
   display: grid;
@@ -663,8 +679,8 @@ label select {
 /* Section index on the left, sections on the right; the index stays in view. */
 .profile-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 40px;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 32px;
   align-items: start;
 }
 .profile-index {
@@ -672,6 +688,8 @@ label select {
   top: 24px;
   display: grid;
   gap: 2px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
 }
 .profile-index a {
   display: flex;
@@ -691,14 +709,19 @@ label select {
 }
 .profile-sections {
   display: grid;
-  gap: 40px;
+  gap: 28px;
 }
 .profile-section {
   display: grid;
-  gap: 16px;
-  padding-top: 24px;
+  gap: 14px;
+  padding-top: 20px;
   border-top: 1px solid var(--line);
   scroll-margin-top: 24px;
+}
+/* The first section sits right under the meta line: no rule needed between them. */
+.profile-meta + .profile-section {
+  padding-top: 0;
+  border-top: 0;
 }
 .profile-section header {
   display: grid;
@@ -764,7 +787,15 @@ label select {
   max-height: 14em;
 }
 .profile-meta {
+  margin-bottom: -8px;
   font-size: 13px;
+}
+.profile-meta.draft {
+  margin-bottom: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--accent-tint);
+  color: var(--text);
 }
 .profile-warning {
   padding: 12px 14px;

@@ -17,7 +17,7 @@ src/
   styles.css                  the one stylesheet (tokens, then components)
   components/
     InquiryList.tsx           search, state filters, rows: sender, property, state, preview
-    InquiryDetail.tsx         Needs your answer first, then message, answers, agent transcript, pipeline, deliveries
+    InquiryDetail.tsx         Needs your answer first, then message, answers, conversation, emails, behind the scenes
     PropertyProfiles.tsx      property details in the order prospects ask, photos, saved answers, lease documents
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills
