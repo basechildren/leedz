@@ -49,9 +49,10 @@ type View = {
 
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 // Words that suggest a protected characteristic under the Fair Housing Act. The server checks
-// the same thing on save; this only shows the warning while typing.
+// the same thing on save; this only shows the warning while typing. "Single-family" is a
+// building type, not a trait, as on the server.
 const PROTECTED =
-  /\b(race|racial|ethnic\w*|asian|hispanic|latin[oax]s?|african|caucasian|arab|nationalit\w*|national origin|immigrants?|citizen\w*|religio\w*|christians?|muslims?|jewish|jews|hindus?|catholics?|buddhists?|atheists?|sikhs?|gay|lesbian|bisexual|transgender|queer|lgbtq?|sexual orientation|gender|male|female|men|women|girls?|guys|boys?|ladies|kids?|child(ren)?|bab(y|ies)|toddlers?|teens?|teenagers?|pregnant|famil(y|ies)|married|disabled|disabilit\w*|handicap\w*|wheelchair|mental(ly)? ill|elderly|seniors?|retirees?)\b|\b(black|white|brown) (people|tenants?|roommates?|residents?|neighbou?rs?|famil(y|ies)|men|women)\b/i;
+  /\b(race|racial|ethnic\w*|asian|hispanic|latin[oax]s?|african|caucasian|arab|nationalit\w*|national origin|immigrants?|citizen\w*|religio\w*|christians?|muslims?|jewish|jews|hindus?|catholics?|buddhists?|atheists?|sikhs?|gay|lesbian|bisexual|transgender|queer|lgbtq?|sexual orientation|gender|male|female|men|women|girls?|guys|boys?|ladies|kids?|child(ren)?|bab(y|ies)|toddlers?|teens?|teenagers?|pregnant|(?<!single[- ])famil(y|ies)|married|disabled|disabilit\w*|handicap\w*|wheelchair|mental(ly)? ill|elderly|seniors?|retirees?)\b|\b(black|white|brown) (people|tenants?|roommates?|residents?|neighbou?rs?|famil(y|ies)|men|women)\b/i;
 
 const looksProtected = (text: string) => PROTECTED.test(text);
 
