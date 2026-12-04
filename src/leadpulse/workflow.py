@@ -150,7 +150,7 @@ class Workflow:
             return self.profile(prop).photos[: profiles.PHOTOS_PER_REPLY]
         return []
 
-    def call_documents(self, record: dict, cfg) -> list[tuple[str, str, bytes]]:
+    def call_documents(self, record: dict) -> list[tuple[str, str, bytes]]:
         """The lease packet's PDFs, when the prospect asked for them during Talk to an agent."""
         if not (record.get("call") or {}).get("documents"):
             return []
@@ -263,7 +263,7 @@ class Workflow:
                     delivery["attachments"] = [{"id": p.id, "name": p.name} for p in attach]
                 deliveries[role] = delivery
                 save({"deliveries": deliveries})
-                docs = self.call_documents(record, cfg) if role == "prospect" else []
+                docs = self.call_documents(record) if role == "prospect" else []
                 if docs:
                     delivery["documents"] = [name for name, _, _ in docs]
                     save({"deliveries": {**deliveries, role: delivery}})
