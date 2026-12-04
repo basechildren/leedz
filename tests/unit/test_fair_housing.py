@@ -3,16 +3,14 @@
 import pytest
 
 from leadpulse.answering import rule_kind
-from leadpulse.profiles import (
+from leadpulse.fair_housing import (
     PRIVATE_REPLY,
-    Profile,
     about_residents,
     clauses,
-    decline_text,
     looks_protected,
     safe_text,
-    warnings,
 )
+from leadpulse.profiles import Profile, decline_text, warnings
 
 DECLINED = [
     "What ethnicity are the roommates?",

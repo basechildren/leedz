@@ -86,11 +86,9 @@ export function traceStages(inquiry: Inquiry): Stage[] {
     edges: [["worker", "gemini"], ["worker", "gcs"], ["worker", "redis"], ["worker", "firestore"]],
     detail: inquiry.result ? `${inquiry.result.answers.length} answered, ${inquiry.result.review.length} for you` : undefined,
   });
-  if (call && call.status !== "NOT_CALLED") {
+  if (call) {
     const missed = call.status === "NO-ANSWER" || call.status === "DECLINED";
-    // FAILED or UNKNOWN: the call never started (also what the old phone-call setup left).
-    const broken =
-      !call.answered && !missed && (call.status === "FAILED" || call.status === "UNKNOWN" || finished);
+    const broken = !call.answered && !missed && (call.status === "FAILED" || finished);
     stages.push({
       label: call.answered
         ? "Talked with the prospect"

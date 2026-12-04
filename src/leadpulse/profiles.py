@@ -1,18 +1,4 @@
-"""Property details: what the manager knows that the lease packet does not say.
-
-Each property has one profile, edited live in the console (Properties) and stored in the meta
-document ``profile-<property>``. Every save raises ``revision``; the search index is kept per
-revision and content digest, so the next inquiry sees an edit without a rebuild or a stale
-cache. The profile is searched next to the lease packet and cited as "Property details:
-Parking". Answers the manager types in a follow-up and chooses to keep land in its Q&A.
-
-Fair housing: there are no fields for protected characteristics (race, color, national origin,
-religion, sex, familial status, disability; Colorado and many cities add age, sexual
-orientation and more). Free text that looks like one gets a warning in the console and is left
-out of answers sentence by sentence. Per-tenant notes are used only when the tenant agreed to
-share them. Questions about current residents' protected traits are declined politely, with
-the household's general details instead (``about_residents``).
-"""
+"""Property details: topic template, Profile model, BM25 indexing, and persistence."""
 
 import functools
 import hashlib
@@ -21,135 +7,18 @@ import re
 import time
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Annotated
 
-import bm25s
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from leadpulse.config import Settings
-from leadpulse.normalization import normalize_question
-from leadpulse.retrieval import PACKETS, Chunk, Handbook, tokenize
+from leadpulse.fair_housing import PRIVATE_REPLY, looks_protected, safe_text
+from leadpulse.models import Conflict, NotFound, Property
+from leadpulse.photos import Photo, delete_photo, new_photo, read_photo, write_photo
+from leadpulse.retrieval import PACKETS, Chunk, ChunkIndex, Handbook
 
 PROFILE_KEY = "profile-"
-LEGACY_NOTES = "notes-"  # answers saved before the profile existed; read into its Q&A
 DOCUMENT = "Property details"
-MAX_PHOTOS = 6
-MAX_PHOTO_BYTES = 5 * 1024 * 1024
-PHOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
-PHOTOS_PER_REPLY = 3
-
-
-# --- Fair housing ---------------------------------------------------------------------------
-
-# Age words mark a question about residents ("how old are the roommates"), but in a
-# property's own text they are ordinary ("100-year-old house", "applicants over age 18").
-_AGE = r"young|old|older|ages?|how old"
-_TRAITS = (
-    r"race|racial|races|ethnic(?:ity|ities)?|asian|hispanic|latin[oax]s?|african|caucasian|arab|"
-    r"nationalit(?:y|ies)|national origins?|immigrants?|citizens?(?:hip)?|"
-    r"religion|religious|christians?|muslims?|jewish|jews|hindus?|catholics?|buddhists?|"
-    r"atheists?|sikhs?|gay|lesbian|bisexual|transgender|queer|lgbtq?|sexual orientation|"
-    r"gender|male|female|men|women|girls?|guys|boys?|ladies|"
-    r"kids?|child(?:ren)?|bab(?:y|ies)|toddlers?|teens?|teenagers?|pregnant|"
-    r"(?<!single-)(?<!single )famil(?:y|ies)|married|"
-    r"disabled|disabilit(?:y|ies)|handicap(?:ped)?|wheelchair|mental(?:ly)? ill|"
-    r"elderly|seniors?|retirees?|" + _AGE
-)
-TRAIT = re.compile(rf"\b(?:{_TRAITS})\b", re.I)
-# Colour words count only when they describe people: "white kitchen cabinets" is fine.
-COLOR = re.compile(
-    r"\b(?:black|white|brown)\s+(?:people|persons?|tenants?|roommates?|housemates?|folks|"
-    r"residents?|neighbou?rs?|famil(?:y|ies)|guys|men|women|girls|boys)\b"
-    r"|\b(?:are|is)\s+(?:they|he|she|everyone|the\s+\w+)\s+(?:all\s+)?(?:black|white)\b",
-    re.I,
-)
-# Who a question is about: current residents or neighbours (not the prospect).
-RESIDENTS = re.compile(
-    r"\b(?:roommates?|housemates?|flatmates?|tenants?|residents?|neighbou?rs?|occupants?|"
-    r"people (?:who )?(?:live|living)|other people|who (?:else )?lives?|living there|"
-    r"live there|in the house|household)\b"
-    r"|\bare there (?:any )?(?=" + _TRAITS + r")",
-    re.I,
-)
-# "they" only as the subject of a trait question: "are they all women", "what religion are
-# they". "Do they allow kids?" asks about the landlord's policy and is answered normally.
-THEY = re.compile(
-    rf"\b(?:are|is)\s+(?:they|everyone|all of them)\s+(?:all\s+|mostly\s+)?(?:{_TRAITS})\b"
-    rf"|\b(?:{_TRAITS})\s+(?:are|is)\s+(?:they|everyone)\b",
-    re.I,
-)
-# The prospect talking about themselves: "I'm a woman", "my kids", "we have a baby".
-SELF = re.compile(
-    r"(?:\b(?:i am|i'm|im|i have|i've got|we are|we're|we have|my|our|me and my|with my|"
-    r"as an?|for my|bring my|bringing my)\s+(?:an?\s+|two\s+|\d+\s+)?(?:\w+\s+)?)$",
-    re.I,
-)
-# Private regardless of trait: names and contact details of residents.
-CONTACT = re.compile(
-    r"\b(?:names?|phone numbers?|numbers?|emails?|contact (?:info|details)|instagram|socials?)\b"
-    r".{0,30}\b(?:roommates?|housemates?|tenants?|residents?|neighbou?rs?|occupants?)\b"
-    r"|\b(?:roommates?|housemates?|tenants?|residents?|neighbou?rs?|occupants?)(?:'s?)?\s+"
-    r"(?:names?|phone numbers?|emails?|contact (?:info|details))\b",
-    re.I,
-)
-_STORED = _TRAITS.removesuffix("|" + _AGE)
-PROTECTED = re.compile(rf"\b(?:{_STORED})\b|(?:{COLOR.pattern})", re.I)
-
-
-def looks_protected(text: str) -> bool:
-    return bool(PROTECTED.search(text or ""))
-
-
-def safe_text(text: str) -> str:
-    """The text without any sentence that mentions a protected characteristic."""
-    parts = re.split(r"(?<=[.!?;])\s+|\n+", text or "")
-    return " ".join(p.strip() for p in parts if p.strip() and not looks_protected(p))
-
-
-def about_residents(text: str) -> bool:
-    """True for a question about current residents' or neighbours' protected traits or
-    contact details ("what ethnicity are the roommates", "are they all women", "any kids
-    living there"). False when the prospect describes themselves or their own household
-    ("I'm a woman, are the roommates quiet?", "Can I have kids in the unit?")."""
-    if CONTACT.search(text) or COLOR.search(text) or THEY.search(text):
-        return True
-    if not RESIDENTS.search(text):
-        return False
-    for match in TRAIT.finditer(text):
-        if not SELF.search(text[: match.start()]):
-            return True
-    return False
-
-
-CLAUSE = re.compile(
-    r",?\s+(?:and|also|plus|but)\s+(?=(?:what|when|where|how|is|are|do|does|can|could|would|"
-    r"will|any)\b)|;\s*|,\s+(?=(?:what|when|where|how|is|are|do|does|can|could)\b)",
-    re.I,
-)
-
-
-def clauses(sentence: str) -> list[str]:
-    """A sentence split where it starts a new question ("Are they all women and what are the
-    quiet hours?"), so a declined part never takes a legitimate question with it."""
-    parts = [c.strip(" ,") for c in CLAUSE.split(sentence) if c and c.strip(" ,")]
-    if len(parts) < 2:
-        return parts
-    end = "?" if sentence.rstrip().endswith("?") else ""
-    return [p[0].upper() + p[1:] + ("" if p[-1] in ".?!" else end) for p in parts]
-
-
-PRIVATE_REPLY = "We don't share personal characteristics of the people who live here"
-
-
-def decline_text(profile: Profile | None) -> str:
-    house = household_text(profile) if profile else ""
-    if house:
-        return f"{PRIVATE_REPLY}, but here is what I can tell you about the household: {house}"
-    return (
-        f"{PRIVATE_REPLY}. We're happy to tell you about the home itself, like the rooms,"
-        " shared spaces and house rules."
-    )
 
 
 # --- Template ---------------------------------------------------------------------------------
@@ -164,8 +33,7 @@ class Topic:
     hint: str = ""
 
 
-# The sections follow the order a prospect asks: what it costs, when they can move in, what
-# the home has, who they would live with, then how to see it and apply.
+# Sections follow the order a prospect asks: cost, availability, home, household, tours, apply.
 COST, MOVE_IN, HOME, HOUSEHOLD, TOURS, APPLY, OTHER = (
     "Price and fees",
     "Availability and lease",
@@ -401,7 +269,6 @@ SEED_FROM = {
 }
 
 PHOTOS = re.compile(r"\b(?:photos?|pictures?|images?|gallery|pics|video tour)\b", re.I)
-# Words a photo request may use besides the photo word; anything else is another question.
 PHOTO_ONLY = frozenset(
     "able send over recent current latest new available room unit apartment place property "
     "building house home see share some more few interior exterior kitchen bedroom bathroom "
@@ -417,6 +284,14 @@ BOOK_TOUR = re.compile(
 
 Detail = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+HOUSEHOLD_KEYS = (
+    "occupancy",
+    "shared_spaces",
+    "quiet_hours",
+    "smoking",
+    "guests",
+    "house_rules",
+)
 
 
 class Unit(BaseModel):
@@ -444,16 +319,6 @@ class TenantNote(BaseModel):
     consent: bool = False
 
 
-class Photo(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(pattern=r"^[a-f0-9]{12,32}$")
-    name: Short = ""
-    caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
-    content_type: str = Field(pattern=r"^image/(jpeg|png|webp)$")
-    size: int = Field(default=0, ge=0)
-    at: float = 0
-
-
 class ProfileQuestion(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12], max_length=40)
@@ -472,7 +337,7 @@ class Profile(BaseModel):
     units: list[Unit] = Field(default_factory=list, max_length=50)
     rooms: list[Room] = Field(default_factory=list, max_length=20)
     tenants: list[TenantNote] = Field(default_factory=list, max_length=20)
-    photos: list[Photo] = Field(default_factory=list, max_length=MAX_PHOTOS)
+    photos: list[Photo] = Field(default_factory=list, max_length=6)
     questions: list[ProfileQuestion] = Field(default_factory=list, max_length=200)
 
     @field_validator("details")
@@ -488,8 +353,7 @@ def template() -> list[dict[str, str]]:
 
 
 def warnings(profile: Profile) -> list[str]:
-    """Labels of fields whose text looks like a protected characteristic. That text is never
-    used in answers; the console shows these so the manager can remove it."""
+    """Labels of fields whose text looks like a protected characteristic (never used in replies)."""
     out = [LABELS[k] for k, v in profile.details.items() if looks_protected(v)]
     out += [
         f"Room {r.room or i + 1}" for i, r in enumerate(profile.rooms) if looks_protected(r.notes)
@@ -517,16 +381,15 @@ def starting_details(prop: str) -> dict:
 
 
 def seed(book: Handbook, prop: str) -> Profile:
-    """A first draft for a property nobody has edited yet: the packet's demo details, with the
-    lease packet's clauses for any field they leave empty."""
+    """A first draft for an unedited property: packet demo details plus matching lease clauses."""
     start = starting_details(prop)
-    chunks = book.chunks(prop)  # pyright: ignore[reportArgumentType]
+    chunks_list = book.chunks(prop)  # pyright: ignore[reportArgumentType]
     details = dict(start.get("details", {}))
     for key, titles in SEED_FROM.items():
         if key in details:
             continue
         for title in titles:
-            hit = next((c for c in chunks if c.section.lower() == title.lower()), None)
+            hit = next((c for c in chunks_list if c.section.lower() == title.lower()), None)
             if hit:
                 details[key] = hit.text.strip()[:2000]
                 break
@@ -534,24 +397,35 @@ def seed(book: Handbook, prop: str) -> Profile:
 
 
 def needs_current_details(question: str) -> bool:
-    """Questions only current information answers (occupancy, tours, availability, photos)."""
+    """True when only live details answer the question (occupancy, tours, availability, photos)."""
     return bool(PHOTOS.search(question)) or any(p.search(question) for p in CURRENT_FACTS)
 
 
 def photo_only(question: str) -> bool:
-    """A request for photos and nothing else ("Could you send recent pictures of the rooms?")."""
+    """True for a pure photo request ("Could you send recent pictures of the rooms?")."""
     if not PHOTOS.search(question):
         return False
+    from leadpulse.retrieval import tokenize
+
     words = [w for w in tokenize(PHOTOS.sub(" ", question)) if w not in PHOTO_ONLY]
     return not words
 
 
-# --- What answers may use ---------------------------------------------------------------------
+# --- Answers & Search -------------------------------------------------------------------------
+
+
+def decline_text(profile: Profile | None) -> str:
+    house = household_text(profile) if profile else ""
+    if house:
+        return f"{PRIVATE_REPLY}, but here is what I can tell you about the household: {house}"
+    return (
+        f"{PRIVATE_REPLY}. We're happy to tell you about the home itself, like the rooms,"
+        " shared spaces and house rules."
+    )
 
 
 def household_text(profile: Profile) -> str:
-    """The household as a prospect may hear it: counts, rooms, shared spaces, norms, and only
-    the tenant notes shared with consent. Protected characteristics never appear."""
+    """General household info (counts, rooms, norms, consented notes); never protected traits."""
     d = profile.details
     lines = []
     if safe_text(d.get("occupancy", "")):
@@ -563,7 +437,7 @@ def household_text(profile: Profile) -> str:
             for r in rooms
         )
         lines.append(f"Rooms: {listed}.")
-    for key in ("shared_spaces", "quiet_hours", "smoking", "guests", "house_rules"):
+    for key in HOUSEHOLD_KEYS[1:]:
         if safe_text(d.get(key, "")):
             lines.append(f"{LABELS[key]}: {safe_text(d[key])}".rstrip(".") + ".")
     shared = [
@@ -577,10 +451,9 @@ def household_text(profile: Profile) -> str:
 
 
 def facts_text(profile: Profile) -> str:
-    """Every detail a prospect may hear, one line each, for the voice agent's instructions.
-    Protected characteristics are left out exactly as in search results."""
+    """Every non-protected property fact formatted as bullet lines for the voice agent."""
     lines = []
-    household = {"occupancy", "shared_spaces", "quiet_hours", "smoking", "guests", "house_rules"}
+    household = set(HOUSEHOLD_KEYS)
     for topic in TOPICS:
         text = safe_text(profile.details.get(topic.key, ""))
         if text and topic.key not in household:
@@ -628,7 +501,7 @@ def chunks(prop: str, profile: Profile) -> list[DetailChunk]:
             version=version,
         )
 
-    household = {"occupancy", "shared_spaces", "quiet_hours", "smoking", "guests", "house_rules"}
+    household = set(HOUSEHOLD_KEYS)
     out = []
     for topic in TOPICS:
         text = safe_text(profile.details.get(topic.key, ""))
@@ -660,67 +533,34 @@ def chunks(prop: str, profile: Profile) -> list[DetailChunk]:
     return out
 
 
-# Chunks that carry a topic under another name: the household summary answers occupancy
-# questions and the units table answers availability questions.
+# Aliases for topic lookups: household covers occupancy and units covers availability.
 TOPIC_CHUNKS = {"occupancy": "household", "availability": "units"}
 
 
-class DetailsIndex:
+class DetailsIndex(ChunkIndex):
     """BM25 over one revision of a property's details."""
 
     def __init__(self, prop: str, profile: Profile):
-        self.version = str(profile.revision)
-        self.chunks = chunks(prop, profile)
-        corpus = [c.tokens for c in self.chunks]
-        self.vocabulary = frozenset(t for tokens in corpus for t in tokens)
-        self.bm25 = None
-        if corpus:
-            self.bm25 = bm25s.BM25()
-            self.bm25.index(corpus, show_progress=False)
+        super().__init__(chunks(prop, profile), str(profile.revision))
 
-    def search(self, query: str, k: int) -> list[dict]:
-        tokens = [t for t in tokenize(normalize_question(query)) if t in self.vocabulary]
-        if not tokens or self.bm25 is None:
-            return []
-        ids, scores = self.bm25.retrieve(
-            [tokens], k=min(max(k * 4, 12), len(self.chunks)), show_progress=False
-        )
-        asked = set(tokens)
-        # A question that names a topic ("monthly rent", "how many roommates") prefers that
-        # topic's section over one that merely shares a word ("paid monthly" under Parking).
+    def search(self, query: str, k: int = 3) -> list[dict]:  # type: ignore[override]
         topics = {t.key for t, pattern in TOPIC_PATTERNS if pattern.search(query)}
         if "occupancy" in topics:
             topics.discard("co_applicants")
-        topics |= {TOPIC_CHUNKS[k] for k in topics if k in TOPIC_CHUNKS}
-        ranked = []
-        for i, score in zip(ids[0], scores[0], strict=True):
-            if score <= 0:
-                continue
-            c = self.chunks[int(i)]
-            title = set(tokenize(c.section))
-            bonus = len(asked & title) / len(title) if title else 0.0
-            if c.chunk_id.rsplit(":", 1)[1] in topics:
-                bonus += 1.0
-            ranked.append((float(score) + bonus, c))
-        ranked.sort(key=lambda pair: -pair[0])
-        return [
-            {
-                **c.__dict__,
-                "url": c.url,
-                "citation": c.citation,
-                "score": round(score, 4),
-                "source": "profile",
-            }
-            for score, c in ranked[:k]
-        ]
+        topics |= {TOPIC_CHUNKS[key] for key in topics if key in TOPIC_CHUNKS}
+        return super().search(
+            query,
+            k,
+            extra_bonus=lambda c: 1.0 if c.chunk_id.rsplit(":", 1)[1] in topics else 0.0,
+            extra_fields={"source": "profile"},
+        )
 
 
 _INDEXES: dict[tuple[str, int, str], DetailsIndex] = {}
 
 
 def index(prop: str, profile: Profile | None) -> DetailsIndex | None:
-    """The details index for exactly this revision and content. Keyed by a digest as well, so
-    two stores that reuse a revision number (tests, a reset emulator) never share one."""
+    """Cached DetailsIndex keyed by (property, revision, content digest)."""
     if not profile or not (profile.revision or profile.details):
         return None
     digest = hashlib.sha256(profile.model_dump_json().encode()).hexdigest()[:16]
@@ -732,76 +572,129 @@ def index(prop: str, profile: Profile | None) -> DetailsIndex | None:
     return _INDEXES[key]
 
 
-# --- Photos -----------------------------------------------------------------------------------
+# --- Persistence ------------------------------------------------------------------------------
 
 
-def photo_kind(data: bytes) -> str | None:
-    """The image type from its first bytes; the browser's content type is not trusted."""
-    if data[:3] == b"\xff\xd8\xff":
-        return "image/jpeg"
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return "image/png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
+class ProfileStore:
+    """Revision-fenced property profile, Q&A notes, and photo management."""
 
+    def __init__(self, cfg: Settings, store, book: Handbook):
+        self.cfg = cfg
+        self.store = store
+        self.book = book
 
-def new_photo(name: str, caption: str, data: bytes) -> Photo:
-    kind = photo_kind(data)
-    if kind is None:
-        raise ValueError("Upload a JPEG, PNG or WebP image")
-    if len(data) > MAX_PHOTO_BYTES:
-        raise ValueError("Photos can be at most 5 MB")
-    clean = re.sub(r"[^\w. -]+", "", name)[:60] or "photo"
-    return Photo(
-        id=uuid.uuid4().hex[:16],
-        name=clean,
-        caption=caption[:120],
-        content_type=kind,
-        size=len(data),
-        at=time.time(),
-    )
+    def get(self, prop: Property) -> Profile:
+        """The saved property details (revision 0 when nothing is saved yet)."""
+        return Profile.model_validate(self.store.meta(PROFILE_KEY + prop) or {})
 
+    def draft(self, prop: Property) -> tuple[Profile, bool]:
+        """What the console edits: the saved profile, or a first draft from the lease packet."""
+        profile = self.get(prop)
+        if profile.revision:
+            return profile, False
+        return seed(self.book, prop), True
 
-def photo_path(prop: str, photo: Photo) -> str:
-    return f"properties/{prop}/photos/{photo.id}.{PHOTO_TYPES[photo.content_type]}"
+    def _change(self, prop: Property, change) -> Profile:
+        def apply(old):
+            current = Profile.model_validate(old or {})
+            if not current.revision:
+                current = seed(self.book, prop)
+            new = change(current)
+            return {
+                **new.model_dump(mode="json"),
+                "revision": current.revision + 1,
+                "updated": time.time(),
+            }
 
+        return Profile.model_validate(self.store.mutate_meta(PROFILE_KEY + prop, apply))
 
-def _local(cfg: Settings) -> Path:
-    return Path(cfg.sqlite_path).parent / "photos"
+    def save(self, prop: Property, profile: Profile) -> Profile:
+        """Save console edits using optimistic concurrency on ``revision``."""
 
+        def change(current: Profile) -> Profile:
+            if current.revision != profile.revision:
+                raise Conflict(
+                    "These property details changed since you opened them. Reload to see the"
+                    " latest version."
+                )
+            stored = {p.id: p for p in current.photos}
+            photos = [
+                stored[p.id].model_copy(update={"caption": p.caption})
+                for p in profile.photos
+                if p.id in stored
+            ]
+            photos += [p for p in current.photos if p.id not in {x.id for x in photos}]
+            return profile.model_copy(update={"photos": photos})
 
-def _blob(cfg: Settings, path: str):
-    from google.cloud import storage
+        return self._change(prop, change)
 
-    return storage.Client(project=cfg.google_cloud_project).bucket(cfg.handbook_bucket).blob(path)
+    def add_photo(self, prop: Property, name: str, caption: str, data: bytes) -> Profile:
+        from leadpulse.photos import MAX_PHOTOS
 
+        photo = new_photo(name, caption, data)
+        if len(self.get(prop).photos) >= MAX_PHOTOS:
+            raise ValueError(f"A property can have at most {MAX_PHOTOS} photos")
+        write_photo(self.cfg, prop, photo, data)
 
-def write_photo(cfg: Settings, prop: str, photo: Photo, data: bytes) -> None:
-    path = photo_path(prop, photo)
-    if cfg.handbook_bucket:
-        _blob(cfg, path).upload_from_string(data, content_type=photo.content_type, timeout=30)
-        return
-    target = _local(cfg) / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
-
-
-def read_photo(cfg: Settings, prop: str, photo: Photo) -> bytes:
-    path = photo_path(prop, photo)
-    if cfg.handbook_bucket:
-        return _blob(cfg, path).download_as_bytes(timeout=15)
-    return (_local(cfg) / path).read_bytes()
-
-
-def delete_photo(cfg: Settings, prop: str, photo: Photo) -> None:
-    path = photo_path(prop, photo)
-    if cfg.handbook_bucket:
-        from google.api_core.exceptions import NotFound
+        def change(current: Profile) -> Profile:
+            if len(current.photos) >= MAX_PHOTOS:
+                raise ValueError(f"A property can have at most {MAX_PHOTOS} photos")
+            return current.model_copy(update={"photos": [*current.photos, photo]})
 
         try:
-            _blob(cfg, path).delete(timeout=15)
-        except NotFound:
-            pass
-        return
-    (_local(cfg) / path).unlink(missing_ok=True)
+            return self._change(prop, change)
+        except ValueError:
+            delete_photo(self.cfg, prop, photo)
+            raise
+
+    def photo(self, prop: Property, photo_id: str) -> tuple[Photo, bytes]:
+        photo = next((p for p in self.get(prop).photos if p.id == photo_id), None)
+        if photo is None:
+            raise NotFound(photo_id)
+        return photo, read_photo(self.cfg, prop, photo)
+
+    def remove_photo(self, prop: Property, photo_id: str) -> Profile:
+        photo = next((p for p in self.get(prop).photos if p.id == photo_id), None)
+        if photo is None:
+            raise NotFound(photo_id)
+        updated = self._change(
+            prop,
+            lambda current: current.model_copy(
+                update={"photos": [p for p in current.photos if p.id != photo_id]}
+            ),
+        )
+        delete_photo(self.cfg, prop, photo)
+        return updated
+
+    def save_notes(self, prop: Property, answered: list[dict], key: str) -> None:
+        """Persist manager follow-up answers into the property's Q&A."""
+        now = time.time()
+
+        def change(current: Profile) -> Profile:
+            questions = list(current.questions)
+            for a in answered:
+                entry = ProfileQuestion(
+                    question=a["question"], answer=a["answer"], at=now, inquiry=key
+                )
+                same = [
+                    i
+                    for i, q in enumerate(questions)
+                    if q.question.lower() == entry.question.lower()
+                ]
+                if same:
+                    questions[same[0]] = entry.model_copy(update={"id": questions[same[0]].id})
+                else:
+                    questions.append(entry)
+            return current.model_copy(update={"questions": questions})
+
+        self._change(prop, change)
+
+    def suggest_detail(self, prop: Property, question: str, answer: str) -> dict:
+        """Propose where a manager's answer fits in the property details. Saves nothing."""
+        from leadpulse import suggest
+
+        profile, _ = self.draft(prop)
+        return {
+            **suggest.suggest(self.cfg, profile, question, answer),
+            "revision": profile.revision,
+        }

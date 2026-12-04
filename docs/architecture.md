@@ -63,14 +63,8 @@ are given in `code` so each step can be found quickly.
         lease and details both answer with different amounts     → review (conflict)
     Every question sent to review is also kept in result.open with why: negotiation,
     lease_change, instruction, tour_request, conflict, profile_needed, not_in_documents or
-    partial. Before they are stored, review.questions() tidies the open questions so each
-    reads as one complete question: with LLM_BACKEND=gemini the model rewrites and merges
-    fragments using the email as context, and the code rejects any rewrite that leaves an input
-    out, uses one twice, lacks a "?", quotes text the email does not contain, or adds a number
-    or protected characteristic; on a rejection, error or 10 s timeout (and always on the fake
-    backend and load runs) a rule puts each fragment back into its email sentence. Rule-held
-    items (instruction, tenant_privacy) are never rewritten. The voice agent's search_handbook
-    tool calls the same Workflow.analyze().
+    partial. Duplicate open questions are merged deterministically (`questions.question_key`).
+    The voice agent's search_handbook tool calls the same `Workflow.analyze()`.
  8. delivery.messages() builds the prospect reply (greeting, each answer with "per Section N
     (Title) of the <document>, page P", the questions the manager will follow up on, sign-off)
     and the manager summary (contact, fields, answers, numbered open questions with reasons,
@@ -86,17 +80,15 @@ are given in `code` so each step can be found quickly.
       POST /api/inquiries/{id}/follow-up {follow_up_id, answers: [{question, answer,
       save_to_notes}]} on the API → the follow-up is recorded IN_PROGRESS, sent with the API's
       DELIVERY_MODE, then SENT / CAPTURED / REVIEW; the same follow_up_id never sends twice.
-      Once every open question is answered, ESCALATED becomes ANSWERED. Answers marked
-      "Save to property details" join the Q&A in profile-<property>, where the Properties page
-      can edit or delete them (load runs never read the details).
+      Once every open question is answered and any callback request is marked done, ESCALATED
+      becomes ANSWERED. Answers marked "Save to property details" join the Q&A in
+      profile-<property>, where the Properties page can edit or delete them (load runs never read
+      the details).
       While the manager types, POST /api/properties/{id}/suggest {question, answer} proposes
       where the answer fits: one property-details field with its new text, or a Q&A entry
       (Gemini when the API runs LLM_BACKEND=gemini, checked in code; otherwise topic rules).
       Questions or answers about residents' protected characteristics get no proposal. It saves
       nothing: Apply in the console does the usual profile PUT with the revision it read.
-      POST /api/inquiries/{id}/recheck-questions runs the question review again on a finished
-      inquiry (older ones stored line-wrapped fragments); answered questions keep their wording,
-      a second call changes nothing, and no email is sent.
 12. The Properties page (GET/PUT /api/properties/{id}/profile) edits the details: template
     sections, units, rooms, consented tenant notes, Q&A. The first draft is filled from the
     lease packet. A save carries the revision it started from; a stale one gets 409. Photos
@@ -139,19 +131,20 @@ for `/ops/sweep` and `/ops/gmail-sync`, a fake Gmail mailbox, Redis and Mailpit.
 
 | Component | Purpose | Why chosen | Interacts with |
 |---|---|---|---|
-| `api.py` (FastAPI on Cloud Run, `leadpulse-api`) | Intake, read APIs for the console, `/ops/sweep` and `/ops/gmail-sync` for Cloud Scheduler, serves the built console | Small typed HTTP layer; Cloud Run scales to zero and only allows IAM-authorized callers | `workflow`, `storage` (reads), Pub/Sub (via `workflow`), Cloud Scheduler |
+| `api.py` + `routes/` (FastAPI on Cloud Run, `leadpulse-api`) | Intake, read APIs for the console, `/ops/sweep` and `/ops/gmail-sync` for Cloud Scheduler, serves the built console | Small typed HTTP layer split into `inquiries`, `properties`, `loadtest`, and `ops` routers; Cloud Run scales to zero and only allows IAM-authorized callers | `workflow`, `storage` (reads), Pub/Sub (via `workflow`), Cloud Scheduler |
 | `api.py` with `ROLE=worker` (`leadpulse-worker`) | Pub/Sub push endpoint `POST /tasks`; nothing else is exposed | Separate service so worker concurrency (1 request per instance, 1–8 instances) is tuned independently of the API | Pub/Sub push subscription, `workflow.process` |
-| `workflow.py` | Idempotent accept with outbox, dispatch/sweep, claim with lease + generation, fenced writes, delivery state machine | Puts every correctness rule (duplicates, crashes, late workers, uncertain sends) in one place that is tested without the cloud | `storage`, `answering`, `retrieval`, `delivery`, Pub/Sub publisher |
+| `workflow.py` | Idempotent accept with outbox, dispatch/sweep, claim with lease + generation, fenced writes, delivery, follow-ups, callbacks, and voice-call handoff | Puts every correctness rule (duplicates, crashes, late workers, uncertain sends, settled state) in one place tested without the cloud | `storage`, `answering`, `retrieval`, `delivery`, `profiles`, Pub/Sub publisher |
 | `storage.py` | `FirestoreStore` (cloud) and `SQLiteStore` (local), both exposing an atomic read-modify-write `mutate()` | Firestore transactions give per-document atomicity with no servers to manage; SQLite `BEGIN IMMEDIATE` gives the same contract locally | `workflow`, `api` |
 | Pub/Sub `leadpulse-tasks` / `leadpulse-dead` | Decouple intake from processing; at-least-once delivery with backoff (10–120 s) and dead-lettering | Managed push delivery with retries; duplicates are made harmless by the claim/generation design | `api` (publish), `leadpulse-worker` (push) |
 | Cloud Scheduler `leadpulse-sweep` | Calls `/ops/sweep` every minute to republish inquiries whose post-commit publish failed | Closes the gap between the Firestore commit and the Pub/Sub publish | `api` |
 | `scripts/make_packets.py` + `documents/` | Fill each real lease template with a property's synthetic values, flatten it, and write the chunk manifest: one chunk per numbered clause per page, with clauses that hold form fields restated from the chosen values only | A flattened form still prints every "(check one)" option and the check mark does not extract as text, so the chosen option has to come from the form data | `retrieval`, Terraform upload, fake-gcs |
-| `retrieval.py` + Cloud Storage bucket | Load a property's packet manifest and PDFs (checked against their content hash), build one BM25S index across all of the property's documents, return top-k clauses with scores and a citation ("Aspen Court Residential Lease, p. 3, §14 Pets") | Answers must cite a real document and page; BM25S is fast, dependency-light lexical search that needs no embedding service; one index per property makes cross-property citations impossible; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path and a new index | `answering`, `api` (`/api/documents/{id}/{slug}`), Redis (optional cache) |
+| `retrieval.py` + Cloud Storage bucket | Load a property's packet manifest and PDFs (checked against their content hash), build one BM25S index across all of the property's documents, return top-k clauses with scores and a citation ("Aspen Court Residential Lease, p. 3, §14 Pets") | Answers must cite a real document and page; BM25S is fast, dependency-light lexical search that needs no embedding service; one index per property makes cross-property citations impossible; PDFs are uploaded by Terraform under a content-hashed prefix so a new edition gets a new path and a new index | `answering`, `routes/properties.py` (`/api/documents/{id}/{slug}`), Redis (optional cache) |
 | Redis (local Docker stack) | Optional cache of retrieval results keyed by property, document version and normalised query (`CACHE_MODE=redis`) | Shows a shared cache across workers that degrades to searching the in-process index if Redis is down | `retrieval` |
-| `extraction.py` | Pull name, budget and move-in date from the message | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message. Both backends share one name rule: an explicitly stated name ("My name is", "Name:") wins, otherwise the sign-off name; never a greeting or device signature | `answering`, Vertex AI |
-| `normalization.py` | Small explicit map from slang and paraphrases to lease wording (kitty → cat + pet, whip → parking, short lease → lease term), applied to questions only | Keeps the deterministic backend usable for real-world wording without an embedding model; one place to read and extend | `retrieval`, `answering` |
-| `answering.py` | Decide, sentence by sentence, what can be answered from the retrieved chunks and what goes to the manager; rent exceptions, lease changes and instructions to the system always go to the manager | Score threshold plus a whole-question coverage check avoids answering a question that carries extra conditions ("cat and two dogs"); with Gemini, the model only chooses among this property's retrieved chunks and its citations are validated | `extraction`, `retrieval`, `workflow`, Vertex AI |
-| `profiles.py` | Property details: template, first draft from the lease packet, search index per revision, fair-housing rule (`about_residents`, `decline_text`), photo storage | Facts the lease cannot know (current tenants, tours, units, photos) belong to the manager and change often; keeping them in one versioned document lets every engine read the same revision | `answering`, `workflow`, `api`, Cloud Storage |
+| `extraction.py` + `llm.py` | Pull name, budget and move-in date from the message (and rewrite questions when using Gemini) | Deterministic regex by default so tests and demos are reproducible; Gemini (Vertex AI, structured JSON output via `llm.generate`) when `GEMINI_MODEL` is set, keeping only values that appear verbatim in the message. Both backends share one name rule: an explicitly stated name wins, otherwise the sign-off name; never a greeting or device signature | `answering`, Vertex AI |
+| `normalization.py` | Small explicit map from slang and paraphrases to lease wording (kitty → cat + pet, whip → parking, short lease → lease term), applied to questions only | Keeps the deterministic backend usable for real-world wording without an embedding model; property names derived from `models.PROPERTIES` | `retrieval`, `answering` |
+| `answering.py` | Decide, sentence by sentence, what can be answered from the retrieved chunks and what goes to the manager; rent exceptions, lease changes and instructions to the system always go to the manager | Score threshold plus a whole-question coverage check avoids answering a question that carries extra conditions ("cat and two dogs"); with Gemini, the model only chooses among this property's retrieved chunks and its citations are validated | `extraction`, `retrieval`, `workflow`, `llm`, Vertex AI |
+| `profiles.py` + `fair_housing.py` + `photos.py` | Property details: template, first draft from the lease packet, search index per revision, fair-housing rules (`about_residents`, `looks_protected`), photo storage, `ProfileStore` | Facts the lease cannot know (current tenants, tours, units, photos) belong to the manager and change often; keeping them in one versioned document lets every engine read the same revision | `answering`, `workflow`, `routes/properties.py`, Cloud Storage |
+| `live.py` + `voice_agent.py` | Talk to an agent: Gemini Live WebSocket audio loop, prompt instructions, and tool handlers | Answers spoken questions via `Workflow.analyze()`, saves caller details and tour requests, flags exceptions | `routes/inquiries.py`, `workflow`, Gemini Live |
 | `delivery.py` + `gmail.py` | Build both emails; send by `capture`, `smtp` (Mailpit locally) or the Gmail API (allowlisted test mailboxes only) | Capture mode makes the cloud demo safe by default; Gmail needs an explicit OAuth secret in Secret Manager | `workflow`, Mailpit, Gmail API, Secret Manager |
 | `email_intake.py` + `gmail.py` sync | Convert an `.eml` or Gmail message into an `Inquiry`, using the Message-ID / Gmail ID as `source_id` | Reuses the idempotent intake path, so re-reading the same email cannot create a second inquiry | `cli`, `api` (`/ops/gmail-sync`) |
 | `cli.py` (`leadpulse`) | Command-line client for the same HTTP API | Scriptable demo and testing, works through `gcloud run services proxy` | `api` |

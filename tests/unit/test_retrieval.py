@@ -171,6 +171,9 @@ def test_cache_modes_return_same_results(book, mode):
         ("is there parking for my whip", "is there parking for my parking"),
         ("do u guys do short leases?", "do you guys do lease term?"),
         ("Are cats allowed at Pine Court?", "Are cat pet allowed at ?"),
+        ("Are pets allowed at Bay Laurel House?", "Are pets allowed at ?"),
+        ("Is parking included at Creekside Condo?", "Is parking included at ?"),
+        ("What is the rent at Mission Oak House?", "What is the rent at ?"),
         ("is the crib pet friendly?", "is the pets?"),
     ],
 )

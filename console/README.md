@@ -14,11 +14,15 @@ src/
   types.ts                    API response types
   format.ts                   labels and time formatting
   trace.ts                    an inquiry's stages (API, Pub/Sub, worker, agent, email) from its record
-  styles.css                  the one stylesheet (tokens, then components)
+  styles.css                  stylesheet entry point, importing styles/base|inbox|properties|system|call.css
   components/
     InquiryList.tsx           search, state filters, rows: sender, property, state, preview
     InquiryDetail.tsx         Needs your answer first, then message, answers, conversation, emails, behind the scenes
-    PropertyProfiles.tsx      property details as icon section cards in the order prospects ask, photos, saved answers, lease documents
+    FollowUpForm.tsx          manager answers to open questions and follow-up email history
+    AnswerSuggestion.tsx      proposes which Property details field a manager's answer fits
+    CallbackNotice.tsx        callback request notice and "Mark as called back" control
+    PropertyProfiles.tsx      property details editor shell, Fair Housing warnings, photo actions
+    profile/Sections.tsx      rooms, tenant notes, open units, photo gallery, Q&A, lease documents
     icons.tsx, iconFor.ts     line icons drawn here, and which one fits a field or section
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills

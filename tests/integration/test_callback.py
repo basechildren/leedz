@@ -3,7 +3,7 @@ under "Needs your answer" and never echoed back to the prospect as one."""
 
 import pytest
 
-from leadpulse import answering, review
+from leadpulse import answering
 from leadpulse.answering import rule_kind
 from leadpulse.config import Settings
 from leadpulse.models import Inquiry
@@ -111,11 +111,6 @@ def test_no_request_no_callback(tmp_path):
 
 def test_gemini_path_flags_the_request_whether_or_not_the_model_lists_it(tmp_path, monkeypatch):
     cfg = settings(tmp_path, llm_backend="gemini", gemini_model="test-model")
-
-    def no_model(*args, **kwargs):
-        raise AssertionError("no model call expected")
-
-    monkeypatch.setattr(review, "generate", no_model)
     book = Workflow(cfg).book
     reworded = [{"question": "Could you call me with all the details?", "source": ASK}]
     for modeled in (reworded, []):
@@ -169,6 +164,19 @@ def test_an_open_question_keeps_the_inquiry_waiting(tmp_path):
         json={"follow_up_id": "fu-callback", "answers": [{"question": tenants, "answer": "Two."}]},
     ).json()
     assert answered["state"] == "ANSWERED"
+
+
+def test_answering_questions_first_still_waits_for_callback(tmp_path):
+    workflow, client = client_for(tmp_path)
+    tenants = "Are there any other tenants on the property?"
+    row = process(workflow, f"{tenants} {ASK}", source="cb-second")
+    answered = client.post(
+        f"/api/inquiries/{row['id']}/follow-up",
+        json={"follow_up_id": "fu-first", "answers": [{"question": tenants, "answer": "Two."}]},
+    ).json()
+    assert answered["state"] == "ESCALATED"
+    done = client.post(f"/api/inquiries/{row['id']}/called-back", json={}).json()
+    assert done["state"] == "ANSWERED"
 
 
 def test_the_identity_proxy_names_the_manager(tmp_path):

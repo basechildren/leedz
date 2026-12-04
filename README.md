@@ -74,14 +74,14 @@ payload returns HTTP 409. Use `leadpulse --help` for the status and maintenance 
 
 | If you are changing… | Start here |
 |---|---|
-| Intake, status or HTTP routes | [API](src/leadpulse/api.py), [request models](src/leadpulse/models.py) |
+| Intake, status or HTTP routes | [API](src/leadpulse/api.py), [route modules](src/leadpulse/routes/), [request models](src/leadpulse/models.py) |
 | Duplicate handling, retries or email outcomes | [Workflow](src/leadpulse/workflow.py), [storage](src/leadpulse/storage.py), [delivery](src/leadpulse/delivery.py) |
-| How a question gets answered | [Answer selection](src/leadpulse/answering.py), [retrieval](src/leadpulse/retrieval.py), [field extraction](src/leadpulse/extraction.py) |
-| Property details (Properties page), photos, the fair-housing rule | [Property details](src/leadpulse/profiles.py), [console page](console/src/components/PropertyProfiles.tsx) |
+| How a question gets answered | [Answer selection](src/leadpulse/answering.py), [retrieval](src/leadpulse/retrieval.py), [field extraction](src/leadpulse/extraction.py), [Gemini client](src/leadpulse/llm.py) |
+| Property details (Properties page), photos, the fair-housing rule | [Property details](src/leadpulse/profiles.py), [fair housing](src/leadpulse/fair_housing.py), [photos](src/leadpulse/photos.py), [console page](console/src/components/PropertyProfiles.tsx) |
 | A property or lease packet | Edit [property inputs](documents/properties/) and run `make packets`. The generator builds the PDFs and manifests in [packets](src/leadpulse/packets/). |
 | Room subleases, a condo roommate opening or a direct whole-home lease | See the [demo rentals](docs/demo-rentals.md) for rates, room assignments and local rental references. |
 | Inbox, documents or service status UI | [Console development guide](console/README.md) |
-| Talk to an agent | [Gemini Live agent](src/leadpulse/live.py), [console audio](console/src/agent.ts), [guide](docs/talk-to-an-agent.md) |
+| Talk to an agent | [Gemini Live session](src/leadpulse/live.py), [voice prompt & tools](src/leadpulse/voice_agent.py), [console audio](console/src/agent.ts), [guide](docs/talk-to-an-agent.md) |
 | Runtime settings | [Settings and defaults](src/leadpulse/config.py), [local environment example](.env.example), [Compose overrides](docker-compose.yaml) |
 
 Follow an inquiry from acceptance to acknowledgement in the [architecture guide](docs/architecture.md).
@@ -130,8 +130,6 @@ The default deployment captures email. Gmail, Gemini and voice each require sepa
 
 ## Scope
 
-The corpus contains three properties with filled lease templates. BM25 searches only the selected
-property. The worker refers low-confidence matches and exceptions to a manager. Filled checkbox
-clauses are restated from their selected values. The optional Gmail adapter polls property labels.
+The corpus contains six properties (three with filled lease templates and three sample-packet demos). BM25 searches only the selected property. The worker refers low-confidence matches and exceptions to a manager. Filled checkbox clauses are restated from their selected values. The optional Gmail adapter polls property labels.
 The [presentation plan](docs/presentation.md) identifies the demo sequence and which environment
 produced each measurement.

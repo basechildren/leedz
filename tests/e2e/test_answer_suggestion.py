@@ -1,5 +1,4 @@
-"""The manager's answer suggests a property-details update; Apply saves it, and Re-check
-questions tidies an inquiry without sending anything.
+"""The manager's answer suggests a property-details update and Apply saves it.
 
 Runs under `make e2e`, or against any running API: E2E_API=http://127.0.0.1:8011 pytest <this>.
 """
@@ -87,9 +86,6 @@ def test_an_answer_becomes_a_property_detail_only_on_apply():
         suggestion.get_by_label("Suggested property details text").fill(edited)
         suggestion.get_by_role("button", name="Apply").click()
         page.get_by_text("Saved to Property details → Current tenants or roommates").wait_for()
-
-        page.get_by_role("button", name="Re-check questions").click()
-        page.get_by_text("Questions re-checked.").wait_for()
         if os.environ.get("E2E_SCREENS"):
             page.screenshot(path=os.environ["E2E_SCREENS"] + "/answer-suggestion.png")
         browser.close()

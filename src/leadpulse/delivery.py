@@ -1,7 +1,6 @@
 """Build the prospect reply and the manager summary, and send them (capture, SMTP or Gmail)."""
 
 import base64
-import re
 import smtplib
 from email.message import EmailMessage
 
@@ -10,6 +9,7 @@ from leadpulse.config import Settings
 from leadpulse.gmail import Gmail
 from leadpulse.models import PROPERTIES
 from leadpulse.profiles import starting_details
+from leadpulse.questions import question_key
 
 
 def send(
@@ -106,16 +106,15 @@ def call_lines(call: dict) -> tuple[list[str], list[dict], list[str]]:
     return transcript, answered, distinct(flagged)
 
 
-def same_key(question: str) -> str:
-    return " ".join(re.sub(r"[^\w$]+", " ", question.lower()).split())
+CALLBACK_REVIEW = "Callback requested."
+NO_ANSWER_NEEDED = {"instruction", "tenant_privacy"}
 
 
 def distinct(questions: list[str]) -> list[str]:
-    """Drop repeats that differ only in case, punctuation or spacing (the agent may flag what a
-    handbook search already flagged)."""
+    """Drop repeats that differ only in case, punctuation or spacing."""
     out, seen = [], set()
     for q in questions:
-        key = same_key(q)
+        key = question_key(q)
         if key and key not in seen:
             seen.add(key)
             out.append(q)
@@ -123,13 +122,8 @@ def distinct(questions: list[str]) -> list[str]:
 
 
 def open_questions(result: dict) -> list[dict]:
-    """Questions the documents did not settle, as [{question, kind, reason}]. Results stored
-    before reasons existed only have ``review`` strings."""
-    if "open" in result:
-        return list(result["open"])
-    return [
-        {"question": q, "kind": "", "reason": ""} for q in result["review"] if q != NOTHING_ASKED
-    ]
+    """Questions the documents did not settle, as [{question, kind, reason}]."""
+    return list(result.get("open") or [])
 
 
 # Requests that go to the manager by rule are not repeated back word for word: they can carry
@@ -154,10 +148,10 @@ def pending_for_prospect(result: dict) -> list[str]:
 
 def with_call(items: list[dict], flagged: list[str]) -> list[dict]:
     """The email's open questions plus those flagged on the phone call, without repeats."""
-    seen = {same_key(o["question"]) for o in items}
+    seen = {question_key(o["question"]) for o in items}
     extra = []
     for q in distinct(flagged):
-        if same_key(q) not in seen:
+        if question_key(q) not in seen:
             kind = rule_kind(q) or ""
             extra.append({"question": q, "asked": q, "kind": kind, "reason": call_reason(q)})
     return [*items, *extra]
@@ -167,6 +161,18 @@ def open_items(record: dict) -> list[dict]:
     """Every question waiting for the manager on this inquiry: from the email and the call."""
     flagged = call_lines(record.get("call") or {})[2]
     return with_call(open_questions(record.get("result") or {}), flagged)
+
+
+def is_settled(record: dict) -> bool:
+    """True when every question needing an answer is resolved and any callback is marked done."""
+    result = record.get("result") or {}
+    done = {r["question"] for r in (result.get("resolved") or [])}
+    questions_done = all(
+        o["question"] in done for o in open_items(record) if o.get("kind") not in NO_ANSWER_NEEDED
+    )
+    callback_info = result.get("callback")
+    callback_done = not callback_info or bool(callback_info.get("done"))
+    return questions_done and callback_done
 
 
 def callback(record: dict, result: dict) -> dict | None:

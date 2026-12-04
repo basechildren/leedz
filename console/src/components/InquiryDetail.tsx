@@ -39,8 +39,7 @@ export function InquiryDetail({
   const deliveries = Object.entries(inquiry.deliveries);
   const open = waiting(inquiry).length > 0;
   const call = inquiry.call;
-  // A conversation worth showing: one in progress or with a transcript. A call that never
-  // started (such as one left from the old phone-call setup) is a technical detail only.
+  // A conversation worth showing: one in progress or with a transcript.
   const talked = inquiry.state === "CALLING" || !!call?.transcript?.length;
   const followUp = (
     <FollowUpForm

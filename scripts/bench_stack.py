@@ -8,23 +8,20 @@ import os
 import platform
 import statistics
 import subprocess
+import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from leadpulse.loadtest import percentile
-from leadpulse.models import TERMINAL
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from leadpulse.loadtest import QUESTIONS, percentile  # noqa: E402
+from leadpulse.models import TERMINAL  # noqa: E402
+
 API = "http://127.0.0.1:8010"
-MESSAGES = [
-    "Can I bring my indoor cat? Would the owner consider a lower rent?",
-    "How much is the security deposit?",
-    "Is parking included?",
-    "What is the lease length?",
-]
 
 
 def call(path: str, payload: dict | None = None) -> dict:
@@ -67,7 +64,7 @@ def run(workers: int, count: int, concurrency: int, cache: str = "redis") -> dic
     for prop in ("aspen-court", "pine-court"):  # warm each worker's handbook index
         call(
             "/api/inquiries",
-            {"property_id": prop, "source_id": f"warm-{run_id}-{prop}", "message": MESSAGES[0]},
+            {"property_id": prop, "source_id": f"warm-{run_id}-{prop}", "message": QUESTIONS[0]},
         )
     time.sleep(3)
 
@@ -75,7 +72,7 @@ def run(workers: int, count: int, concurrency: int, cache: str = "redis") -> dic
         body = {
             "property_id": ("aspen-court", "pine-court")[i % 2],
             "source_id": f"bench-{run_id}-{i}",
-            "message": MESSAGES[i % len(MESSAGES)],
+            "message": QUESTIONS[i % len(QUESTIONS)],
             "reply_to": f"bench-{run_id}-{i}@example.com",
         }
         return call("/api/inquiries", body)["id"]

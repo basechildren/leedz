@@ -5,8 +5,10 @@ citations such as "Aspen Court Residential Lease, p. 3, §14 Pets".
 import hashlib
 import json
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 import bm25s
 
@@ -98,25 +100,27 @@ def packet_version(manifest: dict) -> str:
     return hashlib.sha256(joined.encode()).hexdigest()[:12]
 
 
-@dataclass
-class PropertyIndex:
-    version: str
-    chunks: list[Chunk]
-    bm25: bm25s.BM25
-    vocabulary: frozenset[str]
+class ChunkIndex:
+    """BM25S search over chunks with section-title overlap boosting."""
 
-    @classmethod
-    def build(cls, prop: str, manifest: dict) -> PropertyIndex:
-        chunks = chunks_from_manifest(prop, manifest)
-        corpus = [c.tokens for c in chunks]
-        bm25 = bm25s.BM25()
-        bm25.index(corpus, show_progress=False)
-        vocabulary = frozenset(t for tokens in corpus for t in tokens)
-        return cls(packet_version(manifest), chunks, bm25, vocabulary)
+    def __init__(self, chunks: Sequence[Chunk], version: str = ""):
+        self.version = version
+        self.chunks = list(chunks)
+        corpus = [c.tokens for c in self.chunks]
+        self.vocabulary = frozenset(t for tokens in corpus for t in tokens)
+        self.bm25 = bm25s.BM25() if corpus else None
+        if self.bm25 is not None:
+            self.bm25.index(corpus, show_progress=False)
 
-    def search(self, query: str, k: int) -> list[dict]:
+    def search(
+        self,
+        query: str,
+        k: int,
+        extra_bonus: Callable[[Chunk], float] | None = None,
+        extra_fields: dict[str, Any] | None = None,
+    ) -> list[dict]:
         tokens = [t for t in tokenize(normalize_question(query)) if t in self.vocabulary]
-        if not tokens:
+        if not tokens or self.bm25 is None:
             return []
         wide = min(max(k * 4, 12), len(self.chunks))
         ids, scores = self.bm25.retrieve([tokens], k=wide, show_progress=False)
@@ -132,17 +136,29 @@ class PropertyIndex:
             # used (1.0 for "Rent", 0.5 for "Rent Notices"), so the Rent clause ranks first.
             title = set(tokenize(chunk.section))
             bonus = TITLE_BONUS * len(asked & title) / len(title) if title else 0.0
+            if extra_bonus is not None:
+                bonus += extra_bonus(chunk)
             ranked.append((float(score) + bonus, chunk))
         ranked.sort(key=lambda pair: -pair[0])
+        suffix = extra_fields or {}
         return [
             {
                 **asdict(chunk),
                 "url": chunk.url,
                 "citation": chunk.citation,
                 "score": round(score, 4),
+                **suffix,
             }
             for score, chunk in ranked[:k]
         ]
+
+
+class PropertyIndex(ChunkIndex):
+    """BM25S index built from one property's packet manifest."""
+
+    @classmethod
+    def build(cls, prop: str, manifest: dict) -> PropertyIndex:
+        return cls(chunks_from_manifest(prop, manifest), packet_version(manifest))
 
 
 class Handbook:

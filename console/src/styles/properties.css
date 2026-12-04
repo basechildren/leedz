@@ -1,0 +1,362 @@
+/* Properties page */
+.profile-heading,
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.profile-heading {
+  justify-content: space-between;
+  align-items: flex-end;
+}
+.profile-heading > div:first-child {
+  flex: 1 1 360px;
+}
+.profile-heading p {
+  margin-top: 4px;
+  max-width: 560px;
+}
+.profile-heading-side {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.profile-property {
+  width: 240px;
+}
+.profile-form {
+  display: grid;
+}
+/* Section index on the left, sections on the right; the index stays in view. */
+.profile-layout {
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.profile-index {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  gap: 2px;
+}
+.profile-index a {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+.profile-index a span:last-child {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.profile-index a.complete span:last-child {
+  color: var(--ok);
+}
+.index-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.profile-index a:hover {
+  background: var(--subtle);
+  text-decoration: none;
+}
+.profile-sections {
+  display: grid;
+  gap: 20px;
+}
+/* Each section is a card: icon, title and how much is filled in, then its fields. */
+.profile-section {
+  display: grid;
+  gap: 20px;
+  padding: 20px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  scroll-margin-top: 24px;
+}
+.section-head {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.section-head h2 {
+  font-size: 17px;
+}
+.section-head p {
+  margin-top: 2px;
+  font-size: 13px;
+}
+.section-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--accent-tint);
+}
+.section-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.section-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.meter {
+  width: 56px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--subtle);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+/* A field reads like content: icon and label on top, the text on a soft panel that becomes an
+   input when focused. Empty fields say "Add" and show the example as a placeholder. */
+.field-tile {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--subtle);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.field-tile:focus-within {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.field-tile.empty {
+  border-style: dashed;
+  background: var(--surface);
+}
+.field-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.field-mark {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.field-tile textarea {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+}
+.field-tile textarea:focus {
+  outline: none;
+  box-shadow: none;
+}
+.profile-section fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.profile-section fieldset > * {
+  justify-self: stretch;
+}
+.profile-section fieldset > .button,
+.profile-section fieldset > .upload {
+  justify-self: start;
+}
+.profile-actions {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  margin-top: 32px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.profile-actions > :first-child {
+  margin-right: auto;
+}
+.page-properties .content {
+  max-width: 1080px;
+}
+.profile-grid,
+.profile-question {
+  display: grid;
+  gap: 12px;
+}
+.profile-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.profile-question {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+}
+.profile-question {
+  align-items: end;
+  margin-bottom: 12px;
+}
+.profile-form label {
+  align-content: start;
+}
+.profile-grid textarea {
+  field-sizing: content;
+  min-height: 1.5em;
+  max-height: 14em;
+}
+.profile-meta {
+  margin-bottom: -8px;
+  font-size: 13px;
+}
+.profile-meta.draft {
+  margin-bottom: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--accent-tint);
+  color: var(--text);
+}
+.profile-warning {
+  padding: 12px 14px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  background: #fff8e5;
+}
+.fair-housing {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-tint);
+}
+.profile-form label.flagged textarea,
+.profile-form label.flagged input {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px rgb(154 103 0 / 20%);
+}
+.profile-sub {
+  margin-top: 12px;
+}
+.profile-table {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+}
+.profile-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 4px 6px;
+}
+.profile-table td {
+  padding: 4px 6px;
+}
+.profile-table input {
+  width: 100%;
+}
+.profile-row {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+.profile-row.rooms {
+  grid-template-columns: minmax(0, 1fr) 140px minmax(0, 2fr) auto;
+}
+.profile-row.tenants {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.photo-card {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.photo-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--subtle);
+}
+.photo-card figcaption {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+}
+.photo-card figcaption input {
+  flex: 1;
+  min-width: 0;
+}
+.button.upload {
+  display: inline-flex;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profile-index {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .profile-question,
+  .profile-row.rooms,
+  .profile-row.tenants {
+    grid-template-columns: 1fr;
+  }
+}
+
+.field-tile.flagged {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px rgb(154 103 0 / 20%);
+}

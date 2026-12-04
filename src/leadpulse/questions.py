@@ -109,6 +109,11 @@ def compact(text: str) -> str:
     return " ".join(text.split())
 
 
+def question_key(text: str) -> str:
+    """Normalized key for deduplicating questions (ignores case, punctuation, and extra spaces)."""
+    return " ".join(re.sub(r"[^\w$]+", " ", text.lower()).split())
+
+
 # --- Gemini --------------------------------------------------------------------------------
 
 

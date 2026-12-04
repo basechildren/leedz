@@ -2,7 +2,6 @@ import { useState } from "react";
 import { request } from "../api";
 import { clock } from "../format";
 import type { Inquiry } from "../types";
-import "./AnswerSuggestion.css";
 
 const NAME = "leadpulse.manager-name";
 

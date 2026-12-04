@@ -107,7 +107,7 @@ def test_console_talk_checkbox_and_decline(tmp_path):
 
 
 def test_answers_from_property_details_reach_the_recap(tmp_path):
-    from leadpulse import live, profiles
+    from leadpulse import profiles, voice_agent
     from leadpulse.delivery import messages, open_items
 
     cfg = settings(tmp_path)
@@ -116,7 +116,7 @@ def test_answers_from_property_details_reach_the_recap(tmp_path):
     record = workflow.store.get(key)
     assert record is not None
     details = profiles.seed(workflow.book, "aspen-court")
-    reply, turn = live.handbook_answer(
+    reply, turn = voice_agent.handbook_answer(
         cfg, workflow, record, "Can I sublet to a roommate?", details
     )
     assert reply["found"] and turn["review"] == []
@@ -126,6 +126,6 @@ def test_answers_from_property_details_reach_the_recap(tmp_path):
     assert "Can I sublet to a roommate?" in body
     assert "sublet" not in " ".join(o["question"] for o in open_items(record)).lower()
     # A negotiation is never answered from the details.
-    assert live.from_details("Can you lower the rent?", details) == []
-    assert live.talk_only("Would you be available to discuss the rental property?")
-    assert not live.talk_only("Can I talk to the manager about lowering the rent?")
+    assert voice_agent.from_details("Can you lower the rent?", details) == []
+    assert voice_agent.talk_only("Would you be available to discuss the rental property?")
+    assert not voice_agent.talk_only("Can I talk to the manager about lowering the rent?")

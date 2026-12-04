@@ -107,3 +107,22 @@ class DetailSuggestionRequest(BaseModel):
 
     question: str = Field(min_length=2, max_length=500)
     answer: str = Field(min_length=1, max_length=2000)
+
+
+class CalledBack(BaseModel):
+    """Optional manager metadata when marking a requested callback as completed."""
+
+    by: str = Field(default="", max_length=80)
+    note: str = Field(default="", max_length=500)
+
+
+class Conflict(Exception):
+    pass
+
+
+class Busy(Exception):
+    pass
+
+
+class NotFound(Exception):
+    pass

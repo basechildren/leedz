@@ -2,6 +2,22 @@
 
 import re
 
+from leadpulse.models import PROPERTIES
+
+
+def _property_name_pattern() -> str:
+    """Build a regex matching all configured property titles and distinctive prefixes."""
+    names: set[str] = set()
+    for title in PROPERTIES.values():
+        lower = title.lower()
+        names.add(re.escape(lower))
+        # Also match shortened references like "Aspen" or "Bay Laurel" without the housing noun.
+        parts = lower.split()
+        if len(parts) >= 2:
+            names.add(re.escape(" ".join(parts[:-1])))
+    return "|".join(sorted(names, key=len, reverse=True))
+
+
 # (pattern, replacement), applied in order to whole words, ignoring case. Housing nouns and the
 # property's own name are dropped: every clause is about the apartment, so they only add noise
 # to the coverage check. Animal words also add "pet", because some agreements only say "no pets".
@@ -29,7 +45,7 @@ SYNONYMS: list[tuple[str, str]] = [
     # Applying
     (r"apply|applying|application process|sign up", "application"),
     # Property names: the property is already selected, so its name is not a topic
-    (r"aspen court|pine court|maple flats|aspen|pine|maple", ""),
+    (_property_name_pattern(), ""),
     # Generic housing nouns carry no topic
     (r"crib|place|pad|unit|flat|apartment|apt|home|house|building", ""),
     # Texting abbreviations

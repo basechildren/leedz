@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { request } from "../api";
-import "./AnswerSuggestion.css";
 
 type Suggestion =
   | { target: "field"; field: string; label: string; current: string; value: string; revision: number }
@@ -128,35 +127,5 @@ export function AnswerSuggestion({
       </div>
       {error && <p role="alert">{error}</p>}
     </div>
-  );
-}
-
-/** Tidy an inquiry's stored open questions again (older inquiries split some at line breaks). */
-export function RecheckQuestions({
-  inquiry,
-  onDone,
-  onError,
-}: {
-  inquiry: string;
-  onDone: (message: string) => void;
-  onError: (message: string) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      type="button"
-      className="button"
-      disabled={busy}
-      title="Merge cut-off questions and tidy their wording. Sends no email."
-      onClick={() => {
-        setBusy(true);
-        request(`/api/inquiries/${inquiry}/recheck-questions`, { method: "POST" })
-          .then(() => onDone("Questions re-checked."))
-          .catch((e) => onError(String(e)))
-          .finally(() => setBusy(false));
-      }}
-    >
-      {busy ? "Re-checking…" : "Re-check questions"}
-    </button>
   );
 }

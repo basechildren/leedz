@@ -17,12 +17,12 @@ treats it as a load-test inquiry: deterministic extraction, no calls, emails cap
 """
 
 import argparse
-import base64
 import hashlib
 import json
 import os
 import smtplib
 import subprocess
+import sys
 import time
 import uuid
 from email import policy
@@ -32,41 +32,15 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from leadpulse.config import Settings  # noqa: E402
+from leadpulse.gmail import Gmail  # noqa: E402
+from leadpulse.loadtest import HEADER, MAX_RUN  # noqa: E402
+from leadpulse.models import PROPERTIES  # noqa: E402
+
 PERSONAS = ROOT / "samples" / "personas"
-HEADER = "X-LeadPulse-Load-Run"
 INBOX = "leadpulse.cu@gmail.com"
-
-
-class Gmail:
-    """The few Gmail API calls this script needs, against Gmail or the local fake."""
-
-    def __init__(self, credentials: Path | None, base: str):
-        self.base = base.rstrip("/") + "/gmail/v1/users/me"
-        if credentials:
-            from google.auth.transport.requests import AuthorizedSession
-            from google.oauth2.credentials import Credentials
-
-            self.http = AuthorizedSession(Credentials.from_authorized_user_file(str(credentials)))
-        else:
-            import requests
-
-            self.http = requests.Session()
-
-    def call(self, method: str, path: str, body: dict | None = None) -> dict:
-        response = self.http.request(method, self.base + path, json=body, timeout=30)
-        response.raise_for_status()
-        return response.json()
-
-    def label(self, prop: str) -> str:
-        name = "LeadPulse/" + prop
-        for label in self.call("GET", "/labels").get("labels", []):
-            if label["name"] == name:
-                return label["id"]
-        return self.call("POST", "/labels", {"name": name})["id"]
-
-    def import_message(self, raw: bytes, labels: list[str]) -> str:
-        body = {"raw": base64.urlsafe_b64encode(raw).decode(), "labelIds": ["INBOX", *labels]}
-        return self.call("POST", "/messages/import?neverMarkSpam=true", body)["id"]
 
 
 def personas(prop: str | None) -> list[dict]:
@@ -110,7 +84,7 @@ def get(api: str, path: str, bearer: str | None) -> dict | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int, default=10)
-    parser.add_argument("--property", choices=["aspen-court", "pine-court", "maple-flats"])
+    parser.add_argument("--property", choices=sorted(PROPERTIES))
     parser.add_argument("--mode", choices=["import", "smtp"], default="import")
     parser.add_argument("--credentials", type=Path, help="authorized.json; omit for the local fake")
     parser.add_argument(
@@ -120,24 +94,27 @@ def main() -> None:
     parser.add_argument("--to", default=INBOX, help="the test inbox address")
     parser.add_argument("--wait", type=float, default=120, help="seconds to wait for pickup")
     args = parser.parse_args()
-    if not 1 <= args.count <= 200:
-        raise SystemExit("--count must be 1 to 200")
+    if not 1 <= args.count <= MAX_RUN:
+        raise SystemExit(f"--count must be 1 to {MAX_RUN}")
     if args.mode == "smtp" and args.count > 20:
         raise SystemExit("smtp mode sends real email: at most 20 per run")
 
     run = uuid.uuid4().hex[:8]
     items = personas(args.property)
-    sent: list[tuple[int, str, str, float]] = []  # (n, gmail id or "", property, time)
+    sent: list[tuple[int, str, str, float]] = []
     if args.mode == "import":
-        gmail = Gmail(
-            args.credentials, "https://gmail.googleapis.com" if args.credentials else args.gmail_api
+        cfg = Settings(
+            _env_file=None,  # pyright: ignore[reportCallIssue]
+            gmail_credentials_file=str(args.credentials) if args.credentials else "",
+            gmail_api_base="" if args.credentials else args.gmail_api,
         )
+        gmail = Gmail(cfg)
         labels: dict[str, str] = {}
         for n in range(args.count):
             item = items[n % len(items)]
             prop = item["property"]
-            label = labels.get(prop) or labels.setdefault(prop, gmail.label(prop))
-            message_id = gmail.import_message(email(item, run, n, args.to).as_bytes(), [label])
+            label = labels.get(prop) or labels.setdefault(prop, gmail.label_id(prop))
+            message_id = gmail.import_raw(email(item, run, n, args.to).as_bytes(), label)
             sent.append((n, message_id, prop, time.time()))
     else:
         host, user, password = (os.environ[k] for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"))
@@ -148,7 +125,7 @@ def main() -> None:
                 item = items[n % len(items)]
                 msg = email(item, run, n, args.to)
                 del msg["From"]
-                msg["From"] = user  # the provider only sends as the signed-in account
+                msg["From"] = user
                 msg["Reply-To"] = item["reply_to"]
                 server.send_message(msg)
                 sent.append((n, "", item["property"], time.time()))

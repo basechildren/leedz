@@ -6,11 +6,11 @@ import zlib
 import pytest
 from fastapi.testclient import TestClient
 
-from leadpulse import delivery, live, profiles
+from leadpulse import delivery, profiles, voice_agent
 from leadpulse.api import create_app
 from leadpulse.config import Settings
+from leadpulse.fair_housing import PRIVATE_REPLY
 from leadpulse.models import Inquiry, Property
-from leadpulse.profiles import LEGACY_NOTES, PRIVATE_REPLY
 from leadpulse.workflow import Workflow
 
 PROFILE_PATH = "/api/properties/aspen-court/profile"
@@ -268,29 +268,64 @@ def test_photo_upload_storage_and_attachment(app, monkeypatch):
     assert client.get(f"{url}/{photo['id']}").status_code == 404
 
 
-def test_saved_answers_are_editable_and_legacy_notes_join_them(app):
+def test_saved_answers_are_editable(app):
     _, workflow, client = app
-    workflow.store.mutate_meta(
-        LEGACY_NOTES + "aspen-court",
-        lambda _: {"items": [{"question": "Is there a bike rack?", "answer": "By the west door."}]},
+    question = "Is there an EV charger?"
+    view = save(
+        client,
+        questions=[{"question": question, "answer": "By the west door."}],
     )
-    view = client.get(PROFILE_PATH).json()
-    assert [q["question"] for q in view["profile"]["questions"]] == ["Is there a bike rack?"]
-    answered = process(workflow, "bike", "Is there a bike rack?")
-    assert answered["result"]["answers"][0]["citation"] == "Property details: Is there a bike rack?"
+    assert view["protected_pattern"]
+    assert [q["question"] for q in view["profile"]["questions"]] == [question]
+    answered = process(workflow, "ev", question)
+    assert answered["result"]["answers"][0]["citation"] == f"Property details: {question}"
 
     edited = save(
         client,
         questions=[{**view["profile"]["questions"][0], "answer": "Behind building B."}],
     )
     assert edited["profile"]["questions"][0]["answer"] == "Behind building B."
-    assert workflow.store.meta(LEGACY_NOTES + "aspen-court") == {"items": []}
-    assert process(workflow, "bike2", "Is there a bike rack?")["result"]["answers"][0]["quote"] == (
+    assert process(workflow, "ev2", question)["result"]["answers"][0]["quote"] == (
         "Behind building B."
     )
 
     save(client, questions=[])
-    assert process(workflow, "bike3", "Is there a bike rack?")["state"] == "ESCALATED"
+    assert process(workflow, "ev3", question)["state"] == "ESCALATED"
+
+
+def test_a_suggestion_saves_nothing_and_applies_through_the_profile_put(app, monkeypatch):
+    monkeypatch.setattr(profiles, "starting_details", lambda prop: {})
+    _, workflow, client = app
+    tenants = "Are there any other tenants on the property?"
+    body = {"question": tenants, "answer": "Two tenants share the house."}
+    proposal = client.post("/api/properties/aspen-court/suggest", json=body).json()
+    assert proposal["target"] == "field" and proposal["field"] == "occupancy"
+    assert proposal["value"] == "Two tenants share the house." and proposal["revision"] == 0
+    assert workflow.profiles.get("aspen-court").revision == 0  # nothing saved yet
+
+    view = client.get("/api/properties/aspen-court/profile").json()
+    profile = view["profile"]
+    profile["details"]["occupancy"] = proposal["value"]
+    assert client.put("/api/properties/aspen-court/profile", json=profile).status_code == 200
+    assert client.put("/api/properties/aspen-court/profile", json=profile).status_code == 409
+
+    answered = workflow.process(
+        workflow.accept(
+            Inquiry(property_id="aspen-court", source_id="after", message=f"Hi, {tenants}")
+        )["id"]
+    )
+    assert answered and answered["state"] == "ANSWERED"
+
+    private = {"question": "What religion are the roommates?", "answer": "Catholic."}
+    assert (
+        client.post("/api/properties/aspen-court/suggest", json=private).json()["target"] == "none"
+    )
+    assert (
+        client.post(
+            "/api/properties/aspen-court/suggest", json={"question": "Hi?", "answer": ""}
+        ).status_code
+        == 422
+    )
 
 
 def test_resident_trait_questions_are_declined_with_household_info(app):
@@ -341,10 +376,10 @@ def test_the_phone_agent_uses_the_same_lookup(app):
     cfg, workflow, client = app
     save(client, details={"laundry": "Free washers in the basement."})
     record = process(workflow, "call", "Hello")
-    response, turn = live.handbook_answer(cfg, workflow, record, "Is there laundry?")
+    response, turn = voice_agent.handbook_answer(cfg, workflow, record, "Is there laundry?")
     assert response["found"] and response["answers"][0]["source"] == "profile"
     assert response["answers"][0]["citation"] == "Property details: Laundry"
-    declined, _ = live.handbook_answer(cfg, workflow, record, "Are the roommates all men?")
+    declined, _ = voice_agent.handbook_answer(cfg, workflow, record, "Are the roommates all men?")
     assert declined["answers"][0]["quote"].startswith(PRIVATE_REPLY)
     assert not declined.get("also_flagged_for_manager")
     assert turn["answers"]

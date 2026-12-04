@@ -18,18 +18,10 @@ import re
 
 from pydantic import BaseModel
 
-from leadpulse import review
+from leadpulse import llm
 from leadpulse.config import Settings
-from leadpulse.profiles import (
-    FIELD_KEYS,
-    LABELS,
-    TOPIC_PATTERNS,
-    TOPICS,
-    Profile,
-    about_residents,
-    looks_protected,
-    safe_text,
-)
+from leadpulse.fair_housing import about_residents, looks_protected, safe_text
+from leadpulse.profiles import FIELD_KEYS, LABELS, TOPIC_PATTERNS, TOPICS, Profile
 
 log = logging.getLogger("uvicorn.error")
 
@@ -116,7 +108,7 @@ def with_gemini(cfg: Settings, profile: Profile, question: str, answer: str) -> 
 
     fields = "\n".join(line(t) for t in TOPICS)
     contents = f"Question: {question}\nManager's answer: {answer}\n\nFields:\n{fields}"
-    proposal = review.generate(cfg, INSTRUCTION, contents, Proposal, timeout_ms=10000)
+    proposal = llm.generate(cfg, INSTRUCTION, contents, Proposal, timeout_ms=10000)
     return check(profile, question, answer, proposal)
 
 

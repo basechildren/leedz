@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from leadpulse import live
+from leadpulse import live, voice_agent
 from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.models import EXAMPLE, Inquiry
@@ -213,7 +213,7 @@ def test_deep_call_gathers_details_tour_and_negotiation(tmp_path, fake_live):
     assert record is not None
     found = Inquiry(property_id="aspen-court", source_id="v", message=VRAJ).phone
     assert found == "+15105799479"  # the number in the sign-off is the one called back
-    prompt = live.instructions(record)
+    prompt = voice_agent.instructions(record)
     assert "Vraj" in prompt and "move-in date, budget, number of occupants, pets" in prompt
 
     fake_live["turns"] = [
@@ -241,12 +241,12 @@ def test_deep_call_gathers_details_tour_and_negotiation(tmp_path, fake_live):
         raise RuntimeError("index offline")
 
     transport = FakeTransport()
-    original = live.handbook_answer
-    live.handbook_answer = broken  # a failing tool must not drop the call
+    original = voice_agent.handbook_answer
+    voice_agent.handbook_answer = broken  # a failing tool must not drop the call
     try:
         asyncio.run(live.Call(workflow.cfg, workflow, key, transport).run())
     finally:
-        live.handbook_answer = original
+        voice_agent.handbook_answer = original
 
     replies = [r.response for r in fake_live["session"].tool_responses]
     assert replies[2] == {"error": "pass at least one field"}

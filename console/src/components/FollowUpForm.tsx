@@ -2,7 +2,7 @@ import { useState } from "react";
 import { request } from "../api";
 import { clock, waiting } from "../format";
 import type { Inquiry } from "../types";
-import { AnswerSuggestion, RecheckQuestions } from "./AnswerSuggestion";
+import { AnswerSuggestion } from "./AnswerSuggestion";
 import { CallbackNotice } from "./CallbackNotice";
 
 // randomUUID needs a secure context (https or localhost); a LAN address over http falls back.
@@ -110,7 +110,6 @@ export function FollowUpForm({
               <button className="button" type="button" onClick={onEditProfile}>
                 Edit property details
               </button>
-              <RecheckQuestions inquiry={inquiry.id} onDone={onSent} onError={onError} />
               <button className="button primary" disabled={!ready || sending} onClick={() => void send()}>
                 {sending ? "Sending…" : "Send follow-up"}
               </button>
