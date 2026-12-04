@@ -436,3 +436,59 @@ def test_placeholder_tour_is_rejected_and_updated_tour_deduplicates(tmp_path, fa
     assert "caller's preferred day and time" not in recap
     assert "Tour request for Next week after 5pm (to confirm)" in recap
     assert "wiggle room" not in recap.lower()
+
+
+def test_follow_up_and_end_call_wait_for_caller_answer_and_flags_threats(tmp_path, fake_live):
+    workflow = Workflow(settings(tmp_path))
+    key = workflow.accept(
+        Inquiry(
+            property_id="maple-flats",
+            source_id="maple-wrapup",
+            message="Hi, I would like to talk it through.",
+            name="Alisha Chauhan",
+            move_in="ASAP",
+            budget="$2,250",
+            talk=True,
+        )
+    )["id"]
+    row = workflow.process(key)
+    assert row is not None
+    prompt = voice_agent.instructions(row)
+    assert "Hi Alisha!" in prompt
+    assert "move-in date: ASAP" in prompt and "budget: $2,250" in prompt
+
+    fake_live["turns"] = [
+        [
+            audio("Hi Alisha! I'm the AI leasing assistant for Maple Flats."),
+            content(turn_complete=True),
+        ],
+        [
+            content(
+                input_transcription=ns(
+                    text="You should be scared. No pets? Thanks for wasting my time."
+                )
+            ),
+            audio(
+                "I'm sorry Maple Flats isn't a good fit. Would you like me to send a recap email?"
+            ),
+            tool("set_follow_up", send_email=False),
+            tool("end_call"),
+        ],
+        [
+            content(input_transcription=ns(text="Yes, actually send me the recap.")),
+            tool("set_follow_up", send_email=True),
+        ],
+        [audio("I'll send that email now. Goodbye!"), content(turn_complete=True)],
+        [tool("end_call")],
+    ]
+    asyncio.run(live.Call(workflow.cfg, workflow, key, FakeTransport()).run())
+
+    replies = [r.response for r in fake_live["session"].tool_responses]
+    assert "error" in replies[0] and "error" in replies[1]  # blocked while awaiting caller reply
+    assert replies[2] == {"saved": True, "email": True, "documents": False}
+    assert replies[3]["ok"] is True
+
+    final = workflow.process(key)
+    assert final is not None and final["state"] == "ESCALATED"
+    assert final["call"]["email"] is True
+    assert "You should be scared." in final["deliveries"]["manager"]["body"]

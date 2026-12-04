@@ -29,6 +29,10 @@ export function NewInquiryDialog({
   const [sample, setSample] = useState("");
   const [property, setProperty] = useState("aspen-court");
   const [reply, setReply] = useState("prospect@example.test");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [moveIn, setMoveIn] = useState("");
+  const [budget, setBudget] = useState("");
   const [message, setMessage] = useState("");
   const [talk, setTalk] = useState(false);
 
@@ -42,6 +46,10 @@ export function NewInquiryDialog({
     if (!el) return;
     if (open && !el.open) {
       setSample("");
+      setName("");
+      setPhone("");
+      setMoveIn("");
+      setBudget("");
       setMessage(talkFirst ? "Hi, I'm interested in this rental and would like to talk it through." : "");
       setTalk(talkFirst);
       el.showModal();
@@ -51,6 +59,10 @@ export function NewInquiryDialog({
 
   function choose(file: string) {
     setSample(file);
+    setName("");
+    setPhone("");
+    setMoveIn("");
+    setBudget("");
     const picked = samples.find((s) => s.file === file);
     if (file === "example") {
       setMessage(example);
@@ -63,6 +75,10 @@ export function NewInquiryDialog({
   function submit(event: FormEvent) {
     event.preventDefault();
     const input: Input = { property_id: property, reply_to: reply, message, source_id: crypto.randomUUID() };
+    if (name.trim()) input.name = name.trim();
+    if (phone.trim()) input.phone = phone.trim();
+    if (moveIn.trim()) input.move_in = moveIn.trim();
+    if (budget.trim()) input.budget = budget.trim();
     if (talk) input.talk = true;
     onSubmit(input);
   }
@@ -99,6 +115,53 @@ export function NewInquiryDialog({
             <input type="email" required value={reply} onChange={(e) => setReply(e.target.value)} />
           </label>
         </div>
+        <div className="form-row">
+          <label>
+            Your name
+            <input
+              type="text"
+              maxLength={120}
+              placeholder="Optional, e.g. Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label>
+            Phone
+            <input
+              type="tel"
+              maxLength={20}
+              placeholder="Optional, US number"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </label>
+        </div>
+        <details className="caller-extra">
+          <summary>More details (move-in date, budget)</summary>
+          <div className="form-row">
+            <label>
+              Move-in target
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="Optional, e.g. Feb 1 or ASAP"
+                value={moveIn}
+                onChange={(e) => setMoveIn(e.target.value)}
+              />
+            </label>
+            <label>
+              Monthly budget
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="Optional, e.g. $2,200"
+                value={budget}
+                onChange={(e) => setBudget(e.target.value)}
+              />
+            </label>
+          </div>
+        </details>
         {voice === "browser" && (
           <label className="checkbox">
             <input type="checkbox" checked={talk} onChange={(e) => setTalk(e.target.checked)} />
@@ -114,7 +177,7 @@ export function NewInquiryDialog({
           <textarea
             required
             maxLength={6000}
-            rows={8}
+            rows={talkFirst ? 5 : 7}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />

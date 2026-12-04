@@ -311,6 +311,15 @@ dialog form {
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
+.caller-extra summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  width: fit-content;
+}
+.caller-extra[open] summary {
+  margin-bottom: 12px;
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;

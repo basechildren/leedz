@@ -9,7 +9,7 @@ import time
 from typing import Protocol
 
 from leadpulse import profiles, voice_agent
-from leadpulse.answering import RENT_EXCEPTION, rule_kind, sentences
+from leadpulse.answering import RENT_EXCEPTION, THREAT, rule_kind, sentences
 from leadpulse.config import Settings
 from leadpulse.questions import question_key
 
@@ -30,8 +30,8 @@ WRAP_UP = (
 )
 QUIET = (
     "(System note, not from the caller: the caller has been quiet for a few seconds after your"
-    " answer. In one short sentence, ask if there is anything else you can help with, or if"
-    " they seem finished, move on to wrapping up. Do not repeat your last answer.)"
+    " answer. Briefly ask one forward-moving question—such as whether they have another question,"
+    " want to check tour times, or are ready to wrap up. Do not repeat your last answer.)"
 )
 QUIET_TOOLS = {"record_details"}
 PLACEHOLDER_TIME = re.compile(
@@ -155,7 +155,7 @@ class Call:
         self.workflow.store.mutate(self.key, apply)
 
     def flag_missed_requests(self):
-        """Safety net: flag any spoken rent/fee exception even if the model missed the tool call."""
+        """Safety net: flag spoken rent/fee exceptions and threats if the model missed the tool."""
         reviewed = " ".join(
             q.lower()
             for turn in (self.workflow.store.get(self.key) or {}).get("call", {}).get("turns", [])
@@ -165,8 +165,18 @@ class Call:
             if line["who"] != "caller":
                 continue
             for sentence in sentences(" ".join(line["text"].split())):
-                if RENT_EXCEPTION.search(sentence) and sentence.lower() not in reviewed:
+                if (
+                    RENT_EXCEPTION.search(sentence) or THREAT.search(sentence)
+                ) and sentence.lower() not in reviewed:
                     self.flag(sentence, "asked on the call")
+
+    def waiting_for_answer(self) -> bool:
+        """True when the agent's latest turn asks a question and the caller has not replied yet."""
+        return bool(
+            self.transcript
+            and self.transcript[-1]["who"] == "agent"
+            and "?" in self.transcript[-1]["text"]
+        )
 
     # --- tools ------------------------------------------------------------------------------
 
@@ -262,6 +272,11 @@ class Call:
             await self.transport.event({"type": "tool", "name": name, "args": tour})
             return {"recorded": True, "say": "The manager will confirm the tour time."}
         if name == "set_follow_up":
+            if self.waiting_for_answer():
+                return {
+                    "error": "You just asked the caller a question and they have not answered yet."
+                    " Stop speaking and wait for their reply before calling set_follow_up."
+                }
             email = bool(args.get("send_email"))
             documents = email and bool(args.get("send_documents"))
             self.update_call(lambda call: {**call, "email": email, "documents": documents})
@@ -270,6 +285,11 @@ class Call:
             )
             return {"saved": True, "email": email, "documents": documents}
         if name == "end_call":
+            if self.waiting_for_answer():
+                return {
+                    "error": "You just asked the caller a question and they have not answered yet."
+                    " Stop speaking and wait for their reply before calling end_call."
+                }
             self.ending = True
             self.spoke_after_end = False
             await self.transport.event({"type": "tool", "name": name, "args": {}})
@@ -447,7 +467,17 @@ class Call:
         for call in calls:
             result = await self.tool(record, call.name or "", dict(call.args or {}))
             reply = types.FunctionResponse(id=call.id, name=call.name, response=result)
-            if call.name in QUIET_TOOLS or (call.name == "search_handbook" and spoke):
+            blocked_wait = (
+                call.name in {"set_follow_up", "end_call"}
+                and isinstance(result, dict)
+                and "error" in result
+                and spoke
+            )
+            if (
+                call.name in QUIET_TOOLS
+                or (call.name == "search_handbook" and spoke)
+                or blocked_wait
+            ):
                 reply.scheduling = types.FunctionResponseScheduling.SILENT
             elif call.name == "search_handbook":
                 reply.scheduling = types.FunctionResponseScheduling.WHEN_IDLE

@@ -70,6 +70,13 @@ RENT_EXCEPTION = re.compile(
     r".*\b(rent|price|rate|deposit)\b",
     re.I,
 )
+THREAT = re.compile(
+    r"\byou should be scared\b"
+    r"|\bi(?:'m| am) sending someone\b"
+    r"|\b(?:hurt|harm|kill|attack|threaten)\s+(?:you|someone|the manager|the landlord)\b"
+    r"|\bcome (?:after|find) you\b",
+    re.I,
+)
 
 
 # Why a question went to the manager, shown in the manager summary and the console.
@@ -316,6 +323,10 @@ def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook, profile: Profile | 
     saved property details (``profiles.index``, kept per revision).
     """
     facts, items = asked(inquiry.message, cfg)
+    for key in ("name", "budget", "move_in"):
+        explicit = getattr(inquiry, key, None)
+        if explicit:
+            facts[key] = explicit
     prop = inquiry.property_id
     lease_index = book.index(prop)
     details = details_index(prop, profile)

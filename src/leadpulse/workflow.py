@@ -58,8 +58,9 @@ class Workflow:
         nothing reading the record after task dispatch misses them.
         """
         key = hashlib.sha256(req.source_id.encode()).hexdigest()[:32]
-        # Omit load_run when unset so legacy inquiries compare equal on replay.
-        payload = req.model_dump(exclude={"load_run"} if req.load_run is None else None)
+        # Omit unset optional fields so legacy inquiries compare equal on replay.
+        omit = {k for k in ("load_run", "name", "budget", "move_in") if getattr(req, k) is None}
+        payload = req.model_dump(exclude=omit or None)
         created = False
 
         def create(old):

@@ -5,7 +5,10 @@ export type Input = {
   message: string;
   source_id: string;
   reply_to: string;
+  name?: string;
   phone?: string;
+  budget?: string;
+  move_in?: string;
   talk?: boolean;
   load_run?: string;
 };

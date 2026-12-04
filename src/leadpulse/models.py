@@ -34,7 +34,10 @@ class Inquiry(BaseModel):
     source_id: str = Field(min_length=1, max_length=200)
     message: str = Field(min_length=1, max_length=6000)
     reply_to: str = Field(max_length=254, default="prospect@example.test")
+    name: str | None = Field(default=None, max_length=120)
     phone: str | None = Field(default=None, max_length=20)
+    budget: str | None = Field(default=None, max_length=60)
+    move_in: str | None = Field(default=None, max_length=60)
     # Ask the prospect to talk to the agent first (as an inquiry with a phone number does).
     talk: bool = False
     # Marks an inquiry as part of a load test run (see loadtest.py); None for real inquiries.
@@ -44,6 +47,14 @@ class Inquiry(BaseModel):
     @classmethod
     def trim(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("name", "budget", "move_in", mode="before")
+    @classmethod
+    def empty_to_none(cls, value):
+        if not isinstance(value, str):
+            return value
+        cleaned = " ".join(value.split())
+        return cleaned or None
 
     @field_validator("reply_to")
     @classmethod
