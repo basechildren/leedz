@@ -202,8 +202,44 @@
 .question {
   font-weight: 500;
 }
-.answers a {
+.answers .citation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  margin: 2px 0 0;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--accent-tint);
   font-size: 13px;
+  font-weight: 500;
+}
+.answers a.citation:hover {
+  border-color: var(--accent);
+}
+.answers .citation.plain {
+  color: var(--muted);
+}
+.question .chip.kind {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+.chip.kind.negotiation,
+.chip.kind.lease_change {
+  color: var(--warn);
+  border-color: currentColor;
+}
+.chip.kind.not_in_documents,
+.chip.kind.profile_needed,
+.chip.kind.partial {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.chip.kind.tenant_privacy,
+.chip.kind.conflict {
+  color: var(--bad);
+  border-color: currentColor;
 }
 .small {
   font-size: 13px;

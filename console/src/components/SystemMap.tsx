@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { clockSeconds, sender } from "../format";
-import { reachedCount, traceStages, type Stage } from "../trace";
+import { clockSeconds } from "../format";
+import { duration, reachedCount, stepSeconds, traceStages, type Stage } from "../trace";
 import type { Config, Inquiry, LoadMetrics, ServiceState, StatusReport } from "../types";
 
 // The architecture from the project proposal (Figure 1), plus Talk to an agent, which was
@@ -203,7 +203,7 @@ function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: WorkerT
     events: [`${pushed} pushed / min`, pushed],
     dead: [failed ? `${failed} failed` : "Empty", failed],
     voice: [calling ? `${calling} talking or waiting` : "Idle", calling],
-    scheduler: ["Sweep every minute", 0],
+    scheduler: ["Sweep every 5 min", 0],
     redis: [busy ? "Caching lookups" : "Idle", busy],
     gcs: [busy ? "Reading leases" : "Idle", busy],
     gmail: [load ? "Capturing replies" : `${sent} sent / min`, load || sent],
@@ -235,29 +235,49 @@ function usePlayback(id: string | undefined, reached: number) {
 const touches = (stage: Stage, from: string, to: string) =>
   stage.edges.some(([a, b]) => (a === from && b === to) || (a === to && b === from));
 
-/** The traced inquiry's stages as a strip above the map. */
+/** Who the trace follows: the prospect's name when the email gave one, else the property.
+ * Load-test inquiries come from made-up mailboxes, so their sender is never a name. */
+function traceTitle(inquiry: Inquiry, config: Config | null) {
+  const property = config?.properties[inquiry.input.property_id] ?? inquiry.input.property_id;
+  const name = inquiry.input.load_run ? null : (inquiry.result?.fields.name ?? inquiry.input.name);
+  const kind = inquiry.input.load_run ? "a load-test inquiry" : "an inquiry";
+  return name ? `Tracing ${name}'s inquiry for ${property}` : `Tracing ${kind} for ${property}`;
+}
+
+/** The traced inquiry's stages as a strip above the map. Each finished stage shows how long
+ * it took and, under that, the running time since the trace started. */
 function TraceStrip({
   inquiry,
   stages,
   shown,
+  config,
   onStop,
 }: {
   inquiry: Inquiry;
   stages: Stage[];
   shown: number;
+  config: Config | null;
   onStop?: () => void;
 }) {
   const start = stages[0]?.at ?? inquiry.created;
-  const done = shown === stages.length - 1 && stages[shown].reached;
+  const steps = stepSeconds(inquiry, stages);
+  const last = stages.length - 1;
+  const done = shown === last && stages[shown].reached;
+  const total = done && stages[last].at ? stages[last].at - (inquiry.intake?.received ?? start) : null;
+  const call = inquiry.call;
+  const onCall = call?.started && call.ended ? call.ended - call.started : 0;
   return (
     <section className="trace" aria-label="Inquiry trace">
       <div className="trace-head">
         <p>
-          <strong>Tracing {sender(inquiry.result?.fields.name, inquiry.input.reply_to)}</strong>
-          <span className="muted">
-            {" "}
-            · {done ? stages[shown].label : `${stages[shown].label}…`}
-          </span>
+          <strong>{traceTitle(inquiry, config)}</strong>
+          <span className="muted"> · {done ? stages[shown].label : `${stages[shown].label}…`}</span>
+          {total != null && (
+            <span className="trace-total tabular">
+              Done in {duration(total)}
+              {onCall > 0 && <span className="muted"> ({duration(onCall)} of it with the agent)</span>}
+            </span>
+          )}
         </p>
         {onStop && (
           <button className="button" onClick={onStop}>
@@ -268,31 +288,40 @@ function TraceStrip({
       <ol className="trace-steps">
         {stages.map((stage, i) => {
           const state = i < shown || (i === shown && done) ? "done" : i === shown ? "now" : "next";
+          const took = steps[i];
+          const final = i === last && !stage.bad;
           return (
             <li key={stage.label} className={`${state}${stage.bad && state !== "next" ? " bad" : ""}`}>
               <span className="trace-dot" aria-hidden="true" />
               <span className="trace-label">{stage.label}</span>
-              <span className="muted tabular small">
-                {state === "next"
-                  ? ""
-                  : stage.at
-                    ? stage.at === start
-                      ? clockSeconds(stage.at)
-                      : since(stage.at - start)
-                    : ""}
-              </span>
+              {state !== "next" && (
+                <span className="tabular small trace-time">
+                  {i === 0 && stage.at ? (
+                    <span className="muted">
+                      {took != null ? `${duration(took)} · ` : ""}at {clockSeconds(stage.at)}
+                    </span>
+                  ) : final ? (
+                    total != null && <strong>Total {duration(total)}</strong>
+                  ) : (
+                    <>
+                      {took != null && <strong>{duration(took)}</strong>}
+                      {stage.at && <span className="muted"> · +{duration(stage.at - start)}</span>}
+                    </>
+                  )}
+                </span>
+              )}
               {stage.detail && state !== "next" && <span className="trace-detail small">{stage.detail}</span>}
             </li>
           );
         })}
       </ol>
+      <p className="muted small trace-help">
+        Bold is how long each step took; +time is the running total since the first step. Times
+        come from timestamps the inquiry stores, not from the animation.
+      </p>
     </section>
   );
 }
-
-/** Time since the first stage: milliseconds while short, seconds once a person was involved. */
-const since = (seconds: number) =>
-  seconds < 10 ? `+${Math.max(0, Math.round(seconds * 1000))} ms` : `+${seconds.toFixed(1)} s`;
 
 const px = ([x, y]: [number, number]) => `${(x / 100) * W},${(y / 100) * H}`;
 
@@ -332,7 +361,7 @@ export function SystemMap({
 
   return (
     <>
-    {trace && <TraceStrip inquiry={trace} stages={stages} shown={shown} onStop={onStopTrace} />}
+    {trace && <TraceStrip inquiry={trace} stages={stages} shown={shown} config={config} onStop={onStopTrace} />}
     <div className="map-scroll">
       <section className={trace ? "system-map tracing" : "system-map"} aria-label="System architecture, live">
         <div className="map-cloud" style={{ left: "19.5%", top: "2%", width: "64%", height: "96%" }}>
@@ -413,7 +442,7 @@ export function SystemMap({
               key={id}
               className={classes.filter(Boolean).join(" ")}
               style={{ left: `${node.x}%`, top: `${node.y}%` }}
-              title={tone === "off" ? "Not enabled in this deployment" : undefined}
+              title={tone === "off" ? "Switched off in this deployment; nothing is broken" : undefined}
             >
               <span className="node-title">
                 <Icon icon={node.icon} />
@@ -422,7 +451,7 @@ export function SystemMap({
               <span className="node-sub">{node.sub}</span>
               <span className="node-live">
                 <span className={`dot ${tone}`} aria-hidden="true" />
-                {tone === "off" ? "Not enabled" : detail}
+                {tone === "off" ? "Off in this demo" : detail}
               </span>
             </div>
           );

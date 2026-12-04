@@ -3,7 +3,7 @@ import type { Inquiry } from "./types";
 /** One stage of an inquiry's trip through the system, read from what the inquiry stores. */
 export type Stage = {
   label: string;
-  at: number | null; // when it happened, if the inquiry stores that
+  at: number | null; // when the stage finished, if the inquiry stores that
   reached: boolean;
   nodes: string[]; // system map nodes doing the work in this stage
   edges: [string, string][]; // map lines the work moves along
@@ -18,7 +18,8 @@ const DELIVERY_LABEL: Record<string, string> = {
 
 /** The stages in the order the worker runs them (workflow.py: claim, analyze, call, email,
  * finish). A stage is reached once the inquiry shows its result, so this follows the real
- * record, not a script. */
+ * record, not a script. Each stage's time is when it finished, so the gap from the stage before
+ * is how long that step took. */
 export function traceStages(inquiry: Inquiry): Stage[] {
   const call = inquiry.call;
   const sends = Object.entries(inquiry.deliveries ?? {});
@@ -80,7 +81,9 @@ export function traceStages(inquiry: Inquiry): Stage[] {
   }
   stages.push({
     label: "Read the email and found answers",
-    at: null,
+    // Analysis ends when the worker parks the inquiry for the conversation, or else when it
+    // starts the first email.
+    at: call?.started ?? (Number.isFinite(firstSend) ? firstSend : null),
     reached: !!inquiry.result,
     nodes: ["gemini", "gcs", "redis", "firestore"],
     edges: [["worker", "gemini"], ["worker", "gcs"], ["worker", "redis"], ["worker", "firestore"]],
@@ -97,7 +100,9 @@ export function traceStages(inquiry: Inquiry): Stage[] {
           : missed
             ? "Nobody answered"
             : "Waiting to talk",
-      at: call.started ?? null,
+      // Ends when the session ends (ringing plus talking), so the wait for the prospect is
+      // counted here and not in the step after it. Older records lack "ended".
+      at: call.ended ?? null,
       reached: true,
       nodes: ["voice"],
       edges: [["worker", "voice"]],
@@ -106,7 +111,7 @@ export function traceStages(inquiry: Inquiry): Stage[] {
         ? "Emailed instead"
         : call.answered
         ? call.duration
-          ? `${call.duration} s`
+          ? `${call.duration} s conversation`
           : "Live"
         : missed
           ? `${call.status === "DECLINED" ? "Declined" : "No answer"}, emailing instead`
@@ -114,8 +119,8 @@ export function traceStages(inquiry: Inquiry): Stage[] {
     });
     if (second) {
       stages.push({
-        label: "Queued again for the email",
-        at: inquiry.dispatched ?? null,
+        label: "Queued again, worker picked it up",
+        at: inquiry.claimed ?? inquiry.dispatched ?? null,
         reached: true,
         nodes: ["tasks", "worker"],
         edges: [["api", "tasks"], ["tasks", "worker"]],
@@ -125,7 +130,8 @@ export function traceStages(inquiry: Inquiry): Stage[] {
   const held = sends.filter(([, d]) => d.status === "REVIEW").length;
   stages.push({
     label: "Emailed",
-    at: Number.isFinite(firstSend) ? firstSend : null,
+    // The worker records completion right after the sends, so that is when this step ends.
+    at: sends.length ? (inquiry.completed ?? null) : null,
     reached: sends.length > 0,
     nodes: ["gmail"],
     edges: [["worker", "gmail"]],
@@ -135,7 +141,7 @@ export function traceStages(inquiry: Inquiry): Stage[] {
     bad: held > 0,
   });
   stages.push({
-    label: failed ? "Failed" : inquiry.state === "ESCALATED" ? "Done, needs you" : "Done",
+    label: failed ? "Failed" : inquiry.state === "ESCALATED" ? "Done, a question needs you" : "Done",
     at: inquiry.completed ?? null,
     reached: finished,
     nodes: failed ? ["dead"] : ["firestore"],
@@ -150,3 +156,24 @@ export const reachedCount = (stages: Stage[]) => {
   const next = stages.findIndex((s) => !s.reached);
   return next < 0 ? stages.length : next;
 };
+
+/** How long each stage took: from the stage before it to this one. The first stage takes
+ * intake.received to intake.noticed (how long Gmail took to tell us), if known. A stage after
+ * one with no time shows none, rather than a gap that hides an unknown step inside it. */
+export function stepSeconds(inquiry: Inquiry, stages: Stage[]): (number | null)[] {
+  let prev: number | null = inquiry.intake?.received ?? null;
+  return stages.map((s) => {
+    const took = s.at != null && prev != null ? Math.max(0, s.at - prev) : null;
+    prev = s.at;
+    return took;
+  });
+}
+
+/** A duration a viewer can read: ms under a second, seconds under a minute, then min and s. */
+export function duration(seconds: number) {
+  if (seconds < 1) return `${Math.max(0, Math.round(seconds * 1000))} ms`;
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} s`;
+  const m = Math.floor(seconds / 60);
+  const rest = Math.round(seconds - m * 60);
+  return rest ? `${m} min ${rest} s` : `${m} min`;
+}

@@ -10,11 +10,11 @@ import { SystemMap } from "./SystemMap";
 const SIZES = [10, 50, 100, 200];
 const BATCH = 8; // requests in flight at once from this browser
 const STAGES: Record<string, string> = {
-  intake: "Email → push (Gmail source)",
-  publish: "Accept → task queued",
-  queue: "Queue wait (until a worker claims it)",
-  processing: "Processing (retrieval and answer)",
-  delivery: "Delivery records",
+  intake: "Gmail noticed the email (push or poll)",
+  publish: "API saved it and published to Pub/Sub",
+  queue: "Waiting in Pub/Sub for a worker",
+  processing: "Worker searched the lease and wrote answers",
+  delivery: "Emails captured and inquiry closed",
 };
 
 type Run = {
@@ -36,7 +36,9 @@ const plural = (n: number) => `${n} worker${n === 1 ? "" : "s"}`;
 const newRunId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-const ms = (value: number | undefined) => (value === undefined ? "—" : `${Math.round(value)} ms`);
+/** Milliseconds below one second, seconds above, so long stages stay readable. */
+const ms = (value: number | undefined) =>
+  value === undefined ? "—" : value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(value < 10000 ? 2 : 1)} s`;
 
 function Chart({ points }: { points: LoadMetrics["series"] }) {
   const width = 640;
@@ -320,19 +322,25 @@ export function LoadTestPage({
             <div><dt>Completed</dt><dd>{metrics?.completed ?? 0}<span className="muted">/{run.size}</span></dd></div>
             <div><dt>In flight</dt><dd>{metrics?.in_flight ?? 0}</dd></div>
             <div><dt>Failed</dt><dd className={metrics?.failed ? "state bad" : ""}>{metrics?.failed ?? 0}</dd></div>
-            <div><dt>Throughput</dt><dd>{metrics?.throughput_per_s ?? 0}<span className="muted">/s</span></dd></div>
-            <div><dt>p50</dt><dd>{ms(e2e?.p50)}</dd></div>
+            <div><dt>Throughput</dt><dd>{metrics?.throughput_per_s ?? 0}<span className="muted"> per s</span></dd></div>
+            <div><dt>Median (p50)</dt><dd>{ms(e2e?.p50)}</dd></div>
             <div><dt>p95</dt><dd>{ms(e2e?.p95)}</dd></div>
             <div><dt>p99</dt><dd>{ms(e2e?.p99)}</dd></div>
           </dl>
+          <p className="muted small">
+            Latency is end to end for each inquiry: from the API accepting it to its emails being recorded.
+            p95 means 95% of inquiries finished at least this fast.
+            {metrics?.elapsed_s ? ` The run took ${metrics.elapsed_s.toFixed(1)} s in total.` : ""}
+          </p>
 
           <h2>End-to-end latency as inquiries complete</h2>
           <Chart points={metrics?.series ?? []} />
 
           <h2>Where the time goes</h2>
+          <p className="muted small">Each stage on its own, for the inquiries that finished. Together they make up the end-to-end time.</p>
           <table className="stages tabular">
             <thead>
-              <tr><th>Stage</th><th>n</th><th>p50</th><th>p95</th></tr>
+              <tr><th>Stage</th><th>Inquiries</th><th>Median</th><th>p95</th></tr>
             </thead>
             <tbody>
               {(metrics?.stages ?? []).filter((s) => s.n).map((s) => (
@@ -350,6 +358,7 @@ export function LoadTestPage({
       </>}
 
       <h2>Services right now</h2>
+      <p className="muted small">Response time of each service's latest health check.</p>
       <ul className="service-ms tabular">
         {services.map((s) => (
           <li key={s.id}>

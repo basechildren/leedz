@@ -7,6 +7,15 @@ import { Timeline } from "./Timeline";
 
 const FIELD_LABEL: Record<string, string> = { name: "Name", budget: "Budget", move_in: "Move-in" };
 
+function DocIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M4 1.5h5l3 3v10H4z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M9 1.5v3h3M6 8h4M6 10.5h4" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
 export function InquiryDetail({
   inquiry,
   properties,
@@ -99,11 +108,16 @@ export function InquiryDetail({
                       <p className="question">{a.question}</p>
                       <p>{a.quote}</p>
                       {a.url ? (
-                        <a href={a.url} target="_blank" rel="noreferrer">
+                        <a className="citation" href={a.url} target="_blank" rel="noreferrer"
+                          title="Open the source document on this page">
+                          <DocIcon />
                           {a.citation ?? `${a.document}, p. ${a.page}`}
                         </a>
                       ) : (
-                        <p className="muted small">{a.citation}</p>
+                        <p className="citation plain">
+                          <DocIcon />
+                          {a.citation}
+                        </p>
                       )}
                       {details && (
                         <p className="mono muted">

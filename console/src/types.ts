@@ -95,6 +95,7 @@ export type Inquiry = {
     reason?: string;
     duration?: string;
     started?: number;
+    ended?: number;
     answered?: boolean;
     queued?: number | null; // first pass, before the session (the email pass overwrites the top-level times)
     claimed?: number | null;

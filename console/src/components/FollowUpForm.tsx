@@ -14,6 +14,19 @@ const newId = () =>
 /** The manager answers the questions the documents could not, and the prospect gets them in
  * one follow-up email. The id is kept until the send succeeds, so a retry (a double click, a
  * dropped response) returns the first result instead of emailing twice. */
+/** Why a question was held back, as a short tag a viewer can read at a glance. */
+const KIND: Record<string, string> = {
+  negotiation: "Negotiation",
+  lease_change: "Lease change",
+  instruction: "Instruction",
+  not_in_documents: "Not in documents",
+  partial: "Partly answered",
+  tenant_privacy: "Tenant privacy",
+  profile_needed: "Missing property detail",
+  tour_request: "Tour request",
+  conflict: "Documents disagree",
+};
+
 export function FollowUpForm({
   inquiry,
   onSent,
@@ -76,7 +89,10 @@ export function FollowUpForm({
           <ol className="open-questions">
             {open.map((o) => (
               <li key={o.question}>
-                <p className="question">{o.question}</p>
+                <p className="question">
+                  {o.question}
+                  {KIND[o.kind] && <span className={`chip kind ${o.kind}`}>{KIND[o.kind]}</span>}
+                </p>
                 {o.reason && <p className="muted small">{o.reason}</p>}
                 {o.kind !== "instruction" && o.kind !== "tenant_privacy" && terminal && (
                   <>

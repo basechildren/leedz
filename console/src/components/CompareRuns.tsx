@@ -318,7 +318,7 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
             <thead>
               <tr>
                 <th>Run</th><th>Done</th><th>Per second</th>
-                <th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>Queue p50</th><th>Queue p95</th>
+                <th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>Queue p50 ms</th><th>Queue p95 ms</th>
               </tr>
             </thead>
             <tbody>
