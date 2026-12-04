@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from leadpulse import delivery
+from leadpulse import delivery, profiles
 from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.models import Inquiry
@@ -90,7 +90,8 @@ def test_new_inquiries_already_arrive_tidy(app):
     assert [o["question"] for o in done["result"]["open"]] == [TENANTS, TOUR]
 
 
-def test_a_suggestion_saves_nothing_and_applies_through_the_profile_put(app):
+def test_a_suggestion_saves_nothing_and_applies_through_the_profile_put(app, monkeypatch):
+    monkeypatch.setattr(profiles, "starting_details", lambda prop: {})  # lease clauses only
     workflow, client = app
     body = {"question": TENANTS, "answer": "Two tenants share the house."}
     proposal = client.post("/api/properties/aspen-court/suggest", json=body).json()

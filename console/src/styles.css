@@ -2076,3 +2076,6 @@ label.checkbox .field-hint {
 .cost p {
   margin-top: -12px;
 }
+.call-line.live {
+  opacity: 0.75;
+}

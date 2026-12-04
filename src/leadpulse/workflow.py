@@ -150,6 +150,16 @@ class Workflow:
             return self.profile(prop).photos[: profiles.PHOTOS_PER_REPLY]
         return []
 
+    def call_documents(self, record: dict, cfg) -> list[tuple[str, str, bytes]]:
+        """The lease packet's PDFs, when the prospect asked for them during Talk to an agent."""
+        if not (record.get("call") or {}).get("documents"):
+            return []
+        prop = record["input"]["property_id"]
+        out = []
+        for doc in self.book.manifest(prop)["documents"]:  # pyright: ignore[reportArgumentType]
+            out.append((doc["file"], "application/pdf", self.book.document(prop, doc["slug"])))  # pyright: ignore[reportArgumentType]
+        return out
+
     def photo_files(self, prop: str, photos: list[Photo], cfg) -> list[tuple[str, str, bytes]]:
         """(file name, content type, bytes) for each photo; capture mode reads nothing."""
         if cfg.delivery_mode == "capture":
@@ -253,8 +263,12 @@ class Workflow:
                     delivery["attachments"] = [{"id": p.id, "name": p.name} for p in attach]
                 deliveries[role] = delivery
                 save({"deliveries": deliveries})
+                docs = self.call_documents(record, cfg) if role == "prospect" else []
+                if docs:
+                    delivery["documents"] = [name for name, _, _ in docs]
+                    save({"deliveries": {**deliveries, role: delivery}})
                 try:
-                    files = self.photo_files(record["input"]["property_id"], attach, cfg)
+                    files = self.photo_files(record["input"]["property_id"], attach, cfg) + docs
                     provider_id = send(cfg, recipient, subject, body, key + "-" + role, files)
                     if generation == 1 and role == "prospect":
                         crash(self.cfg, "crash_after_send", source)

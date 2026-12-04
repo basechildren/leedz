@@ -160,6 +160,7 @@ def test_live_call_uses_handbook_and_flags(tmp_path, fake_live):
             tool("flag_for_manager", question="Tour on Saturday", reason="scheduling"),
         ],
         [audio("One indoor cat is allowed, per page 3."), content(turn_complete=True)],
+        [tool("set_follow_up", send_email=True)],
         [tool("end_call")],
         [audio("Goodbye!"), content(turn_complete=True)],
     ]
@@ -231,6 +232,7 @@ def test_deep_call_gathers_details_tour_and_negotiation(tmp_path, fake_live):
             tool("search_handbook", question="Can I bring my dog?"),
         ],
         [audio("I've passed that to the manager."), content(turn_complete=True)],
+        [tool("set_follow_up", send_email=True, send_documents=True)],
         [tool("end_call")],
         [audio("Goodbye!"), content(turn_complete=True)],
     ]
@@ -270,7 +272,10 @@ def test_deep_call_gathers_details_tour_and_negotiation(tmp_path, fake_live):
     assert ". Waive the deposit for signing today\n" in needs
     # The caller's own words are flagged too, in code.
     assert ". Can you waive the deposit if I sign today?\n" in needs
+    assert "Follow-up: recap email with lease and application" in summary
     recap = final["deliveries"]["prospect"]["body"]
+    assert "the lease and the rental application are attached" in recap
+    assert final["deliveries"]["prospect"]["documents"] == ["lease.pdf", "rental-application.pdf"]
     assert "- Tour request for Saturday 11 am (to confirm)" in recap
     assert "waive" not in recap.lower()
 

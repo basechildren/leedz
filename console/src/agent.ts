@@ -3,7 +3,7 @@
 // React so minimizing the call view does not hang up.
 
 export type TalkState = "idle" | "connecting" | "live" | "ended";
-export type Caption = { who: "agent" | "caller"; text: string };
+export type Caption = { who: "agent" | "caller"; text: string; live?: boolean };
 export type Talk = { id: string; state: TalkState; error: string; captions: Caption[]; hearing: boolean };
 type Listener = () => void;
 
@@ -31,6 +31,12 @@ type Session = {
   said: string;
   line: number;
   full: Map<number, string>; // every agent line's whole text, by index in ``lines``
+  // Gemini transcribes the prospect only after they pause, so while they speak the browser's
+  // own speech recognition shows a provisional line, replaced by Gemini's text when it comes.
+  rec?: Recognition;
+  recTotal?: () => number;
+  recFrom: number;
+  provisional: string;
   timers: Set<number>;
 };
 
@@ -52,7 +58,64 @@ export function onTalk(listener: Listener): () => void {
 }
 
 function show(s: Session) {
-  if (session === s) set({ captions: s.lines.slice(-KEEP) });
+  if (session !== s) return;
+  const lines = s.provisional ? [...s.lines, { who: "caller" as const, text: s.provisional, live: true }] : s.lines;
+  set({ captions: lines.filter((line) => line.text.trim()).slice(-KEEP) });
+}
+
+type Recognition = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+/** Live captions of the prospect from the browser's speech recognition, where it exists. */
+function listen(s: Session) {
+  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+  const Engine = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  if (!Engine) return;
+  const rec = new Engine();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = "en-US";
+  let total = 0;
+  rec.onresult = (e) => {
+    total = e.results.length;
+    // While the agent's voice is playing, what the browser hears is likely the agent itself.
+    if (s.playAt > s.out.currentTime + 0.05) {
+      s.recFrom = total;
+      return;
+    }
+    let text = "";
+    for (let i = s.recFrom; i < total; i++) text += e.results[i][0].transcript;
+    s.provisional = text.trim();
+    show(s);
+  };
+  rec.onerror = () => undefined;
+  rec.onend = () => {
+    // Recognition stops by itself after a while; keep it going for the whole session.
+    s.recFrom = 0;
+    total = 0;
+    if (session === s) {
+      try {
+        rec.start();
+      } catch {
+        // already started
+      }
+    }
+  };
+  s.rec = rec;
+  s.recTotal = () => total;
+  try {
+    rec.start();
+  } catch {
+    s.rec = undefined;
+  }
 }
 
 /** The prospect's words: shown as soon as they are transcribed. */
@@ -61,11 +124,18 @@ function heard(s: Session, text: string) {
   if (last && last.who === "caller" && !s.newLine) last.text += text;
   else s.lines.push({ who: "caller", text: text.trimStart() });
   s.newLine = true; // the agent's next words start a new line below this one
+  // Gemini's transcript replaces the provisional line; later speech starts a fresh one.
+  s.provisional = "";
+  s.recFrom = s.recTotal?.() ?? 0;
   show(s);
 }
 
 /** The agent's words: kept back until the audio they belong to is playing. */
 function said(s: Session, text: string) {
+  if (s.provisional) {
+    s.provisional = "";
+    s.recFrom = s.recTotal?.() ?? 0;
+  }
   if (s.line < 0 || s.newLine) {
     s.lines.push({ who: "agent", text: "" });
     s.line = s.lines.length - 1;
@@ -125,6 +195,7 @@ function finish(s: Session, message = snapshot.error) {
   if (session !== s) return;
   session = null;
   clearReveals(s);
+  s.rec?.stop();
   // Whatever was still held back, so every line is complete once the session is over.
   s.full.forEach((text, i) => {
     if (s.lines[i]) s.lines[i].text = text;
@@ -161,6 +232,8 @@ export async function startTalk(id: string): Promise<void> {
     line: -1,
     full: new Map(),
     timers: new Set(),
+    recFrom: 0,
+    provisional: "",
   };
   session = s;
   set({ id, state: "connecting", error: "", captions: [], hearing: false });
@@ -216,6 +289,7 @@ export async function startTalk(id: string): Promise<void> {
     const mute = ctx.createGain();
     mute.gain.value = 0;
     ctx.createMediaStreamSource(mic).connect(node).connect(mute).connect(ctx.destination);
+    listen(s);
     await ctx.resume();
     if (ctx.state !== "running") throw new Error("the browser kept audio paused; click Answer again");
   } catch (e) {

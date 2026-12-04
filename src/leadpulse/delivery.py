@@ -228,6 +228,13 @@ def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged
             "Thanks for speaking with us. Here is a recap of what we covered on the call.",
             "",
         ]
+        if (record.get("call") or {}).get("documents"):
+            lines += [
+                "As promised, the lease and the rental application are attached so you can"
+                " get started. Fill in and sign the application, and reply to this email with"
+                " any questions.",
+                "",
+            ]
     elif answers:
         lines += [
             f"Thank you for your interest in {name}. Here are the answers to your questions.",
@@ -308,7 +315,16 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
         ]
     if call:
         reason = f" ({call['reason']})" if call.get("reason") else ""
-        lines.append(f"Phone call to {call.get('phone')}: {call.get('status')}{reason}")
+        lines.append(f"Talk to an agent: {call.get('status')}{reason}")
+        if call.get("answered"):
+            wanted = "no email (declined)"
+            if call.get("email"):
+                wanted = "recap email" + (
+                    " with lease and application" if call.get("documents") else ""
+                )
+            elif call.get("email") is None:
+                wanted = "no email (not asked)"
+            lines.append(f"Follow-up: {wanted}")
         details = call.get("details") or {}
         if details:
             lines.append(
@@ -332,10 +348,14 @@ def messages(record, result, cfg: Settings):
     reply = prospect_reply(record, result, call_answers, flagged)
     summary = manager_summary(record, result, transcript, flagged)
     subject = f"Recap of our call about {name}" if talked else f"Your inquiry about {name}"
-    return {
+    out = {
         "prospect": (record["input"]["reply_to"], subject, reply),
         "manager": (cfg.manager_email, f"Inquiry summary · {name}", summary),
     }
+    if talked and call.get("email") is not True:
+        # After Talk to an agent the recap is opt-in: the agent asks before hanging up.
+        del out["prospect"]
+    return out
 
 
 def follow_up(record: dict, answered: list[dict], remaining: list[str]) -> tuple[str, str]:

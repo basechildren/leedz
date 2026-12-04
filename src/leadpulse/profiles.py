@@ -166,12 +166,13 @@ class Topic:
 
 # The sections follow the order a prospect asks: what it costs, when they can move in, what
 # the home has, who they would live with, then how to see it and apply.
-COST, MOVE_IN, HOME, HOUSEHOLD, TOURS, OTHER = (
+COST, MOVE_IN, HOME, HOUSEHOLD, TOURS, APPLY, OTHER = (
     "Price and fees",
     "Availability and lease",
     "The home",
     "Household and house rules",
     "Tours and applying",
+    "Screening, signing and move-in",
     "Contact and other",
 )
 TOPICS = (
@@ -204,6 +205,14 @@ TOPICS = (
         r"move[- ]in|available (?:rooms?|units?)|(?:rooms?|units?) (?:are |is )?(?:available|open)"
         r"|(?:is|still) (?:it )?available",
         "Earliest and usual move-in dates. List open units below.",
+    ),
+    Topic(
+        "unit_types",
+        "Floor plans and other units",
+        MOVE_IN,
+        r"floor ?plans?|unit types?|studios?|(?:one|two|three|1|2|3)[- ]bed(?:room)?s?|other units?"
+        r"|square (?:feet|footage)|sq\.? ?ft|waitlist|wait list",
+        "Studios, 1 and 2 bedrooms; what is open now; waitlist",
     ),
     Topic(
         "lease_term",
@@ -307,6 +316,53 @@ TOPICS = (
         TOURS,
         r"apply|applying|application process|requirements|credit (?:check|score)|income",
         "Online form, photo ID, proof of income of 3x rent, credit check",
+    ),
+    Topic(
+        "screening",
+        "Screening and verification",
+        APPLY,
+        r"screening|background check|credit (?:check|score|history)|no credit|verif\w*|pay ?stubs?"
+        r"|proof of income|income requirement|employment|evictions?|ssn|social security|itin",
+        "Income 3x rent checked with pay stubs or an offer letter; credit and eviction check",
+    ),
+    Topic(
+        "guarantor",
+        "Guarantors and co-signers",
+        APPLY,
+        r"guarant\w*|co-?signers?|cosign\w*|parents? (?:sign|pay)",
+        "Guarantor earning 5x rent signs a guaranty; verified like an applicant",
+    ),
+    Topic(
+        "co_applicants",
+        "Roommates and co-applicants",
+        APPLY,
+        r"roommates?|co-?applicants?|share (?:the )?(?:apartment|unit|room)|split (?:the )?rent"
+        r"|another person|partner|matching",
+        "Every adult applies and signs; rent does not change with the number of residents",
+    ),
+    Topic(
+        "payment",
+        "Payment methods",
+        APPLY,
+        r"cashier'?s? checks?|money orders?|certified (?:funds|check)|cash|pay(?:ing|ment)? "
+        r"(?:the )?(?:deposit|rent|first month)|how (?:do|can) i pay|zelle|venmo|ach|portal",
+        "Deposit by cashier's check, money order or portal ACH; rent through the portal",
+    ),
+    Topic(
+        "lease_documents",
+        "Lease documents and signing",
+        APPLY,
+        r"lease (?:documents?|copy|agreement)|sign(?:ing)? (?:the )?lease|e-?sign|docusign"
+        r"|send (?:me )?(?:the )?(?:lease|application)|holding",
+        "Lease and application emailed on request; e-signed; deposit holds the unit",
+    ),
+    Topic(
+        "move_in_costs",
+        "Move-in costs and move-in day",
+        APPLY,
+        r"move[- ]in (?:costs?|day|total|fees?)|due at (?:signing|move[- ]in)|first month|prorat\w*"
+        r"|keys?|inspection|renter'?s insurance",
+        "First month plus deposit due before keys; move-in inspection; renter's insurance",
     ),
     Topic(
         "contact",

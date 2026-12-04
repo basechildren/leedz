@@ -159,6 +159,7 @@ def test_call_flags_join_the_open_questions_once():
         "input": inquiry(text, "call").model_dump(),
         "call": {
             "answered": True,
+            "email": True,
             "status": "COMPLETED",
             "phone": "+13035550199",
             "turns": [
@@ -176,3 +177,8 @@ def test_call_flags_join_the_open_questions_once():
     assert "Needs your answer (2)" in summary and summary.count("laundry room") == 2  # list + quote
     reply = messages(record, result, cfg)["prospect"][2]
     assert reply.count("laundry room") == 1 and "lower the rent" not in reply
+    # The recap after Talk to an agent is opt-in: no yes, no prospect email.
+    record["call"]["email"] = False
+    assert set(messages(record, result, cfg)) == {"manager"}
+    del record["call"]["email"]
+    assert set(messages(record, result, cfg)) == {"manager"}

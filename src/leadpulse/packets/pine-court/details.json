@@ -19,9 +19,23 @@
     "tour_times": "Tours Tuesday to Saturday 11 am to 5 pm. Tell us a day and time and the property manager confirms by email.",
     "application": "Fill in and sign the one-page Rental Application. Each adult applies and pays the $40 fee. Bring a photo ID, proof of income of about 2.5 times the rent, rental history and references; a credit check is run and decisions take 1 to 2 business days.",
     "contact": "The property manager answers email within one business day, Monday to Friday 9 am to 5 pm.",
-    "other": "Renter's insurance is recommended."
+    "other": "Renter's insurance is recommended.",
+    "unit_types": "Pine Court has 16 apartments: 1-bedrooms (about 650 sq ft, around $1,750) and 2-bedrooms (about 900 sq ft, around $2,100). Apartment 12, a 2-bedroom, is open now; we can add you to the waitlist for a 1-bedroom.",
+    "occupancy": "Apartment 12 is vacant.",
+    "screening": "Each adult applicant: income of about 2.5 times the rent ($5,250), verified with two recent pay stubs, an offer letter or two months of bank statements; a credit and eviction check through our screening service, covered by the $40 fee. No credit history or no Social Security number is fine: apply with a government photo ID, and add a guarantor or an additional deposit. Decisions take 1 to 2 business days.",
+    "guarantor": "Guarantors are accepted. They complete the same application and fee, and are verified with a photo ID, credit check and proof of income of about 4 times the rent, then e-sign a lease guaranty.",
+    "co_applicants": "Up to 5 people can share the 2-bedroom. Every adult applies, pays the fee and signs the lease; incomes can be combined, and rent does not change with the number of residents. No roommate matching program.",
+    "payment": "Security deposit by cashier's check or money order to Pine Court, or by bank transfer. Rent is paid by bank transfer to the account in the move-in letter. No cash.",
+    "lease_documents": "We can email the lease and rental application after this conversation. After approval the lease is e-signed and the $700 deposit is due within 48 hours to hold the apartment.",
+    "move_in_costs": "Before keys: first month's rent of $2,100 (prorated after the 1st) and the $700 deposit, plus a $300 pet deposit for an approved cat and $45 for parking if wanted. Move-in includes a walk-through inspection checklist."
   },
   "units": [
-    {"unit": "12", "beds": "2", "baths": "1", "price": "$2,100/mo", "available": "Feb 1, 2027"}
+    {
+      "unit": "12",
+      "beds": "2",
+      "baths": "1",
+      "price": "$2,100/mo",
+      "available": "Feb 1, 2027"
+    }
   ]
 }
