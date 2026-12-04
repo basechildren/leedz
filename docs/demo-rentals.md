@@ -1,6 +1,6 @@
 # Demo rentals
 
-Open **Properties** in the Leedz console to browse or edit these fictional listings. Select the same property under **New inquiry** to try its answers. Each scenario starts with sample rental terms and an application guide. The rents, dates, occupancy, features and approvals below are demo assumptions.
+Open **Properties** in the LeadPulse console to browse or edit these fictional listings. Select the same property under **New inquiry** to try its answers. Each scenario starts with sample rental terms and an application guide. The rents, dates, occupancy, features and approvals below are demo assumptions.
 
 | Listing | Rental arrangement | Monthly rent | Move-in |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ All tenants share the laundry room, kitchen, refrigerator, common-area cabinets,
 ### California checks
 
 - For a real sublease, review the main lease, obtain written owner consent where required and put the room, term, rent, payment recipient, shared areas and utility allocation in the signed agreement. For both California demos, the sample refundable deposit equals one month's rent and the application fee is zero. California generally limits deposits to one month's rent and requires an accounting within 21 days. Check the current security-deposit rules for move-in and move-out photos and the required return method. [California DRE on subleasing](https://www.dre.ca.gov/Publications/ResourceGuidebook/gb08_living.html), [California Courts on deposits](https://selfhelp.courts.ca.gov/guide-security-deposits-california), [2026 California DRE legislative updates](https://www.dre.ca.gov/Newsroom/DRE_Updates/2026_05_06_EOY_Bill_Summaries_2025.html)
-- Confirm the disclosures for the actual property and tenancy, including bed bugs, mold, flood hazards when applicable, lead-based paint for most pre-1978 housing, and any required Tenant Protection Act notice. The newer houses in the demos include a working stove and refrigerator. [California DRE tenant guide](https://dre.ca.gov/Publications/ResourceGuidebook/index.html), [2026 appliance requirements](https://www.dre.ca.gov/Newsroom/DRE_Updates/2026_05_06_EOY_Bill_Summaries_2025.html)
+- Confirm the disclosures for the actual property and tenancy, including bed bugs, mold, flood hazards when applicable, lead-based paint for most pre-1978 housing, and any required Tenant Protection Act notice. Bay Laurel House was built in 1969, so its packet includes a lead-based paint disclosure. Both California houses include a working stove and refrigerator. [California DRE tenant guide](https://dre.ca.gov/Publications/ResourceGuidebook/index.html), [2026 appliance requirements](https://www.dre.ca.gov/Newsroom/DRE_Updates/2026_05_06_EOY_Bill_Summaries_2025.html)
 - Apply written screening criteria consistently, consider lawful income and rental assistance, and review the applicant's portion of rent when a subsidy applies. If credit is screened for a subsidized applicant, California requires an opportunity to offer alternative evidence of ability to pay. [California Civil Rights Department](https://calcivilrights.ca.gov/wp-content/uploads/sites/32/2020/02/SourceofIncomeFAQ_ENG.pdf)
 
 ### Boulder checks

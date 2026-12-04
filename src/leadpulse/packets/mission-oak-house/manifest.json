@@ -9,7 +9,7 @@
    "file": "rental-terms.pdf",
    "template": "",
    "pages": 3,
-   "version": "9aae15f5f6e8",
+   "version": "2c8d46b39109",
    "chunks": [
     {
      "section": "",
@@ -33,13 +33,13 @@
      "section": "",
      "title": "Utilities and internet",
      "page": 1,
-     "text": "The owner pays for garbage, recycling, compost collection and routine yard service. The tenant pays for water, electricity, gas and internet for the entire home. Water is through Alameda County Water District. Gas and electricity are through PG&E."
+     "text": "The owner pays for garbage, recycling, compost collection and routine yard service. The tenant pays for water, electricity, gas and internet for the entire home. Water service is from the Alameda County Water District, and gas and electricity are from PG&E."
     },
     {
      "section": "",
      "title": "Payment methods",
      "page": 1,
-     "text": "Pay the owner by check, money order or optional electronic transfer. The written lease provides the payment recipient and mailing address."
+     "text": "Pay the owner by check, money order or optional electronic transfer. The payment recipient and mailing address are in the written lease."
     },
     {
      "section": "",
@@ -57,13 +57,13 @@
      "section": "",
      "title": "Floor plans and other units",
      "page": 2,
-     "text": "One detached single-family home with three bedrooms, two bathrooms and about 1,620 square feet. This listing includes the entire house, garage and fenced backyard."
+     "text": "A detached single-family home of about 1,620 square feet with three bedrooms and two bathrooms. The lease covers the entire house, garage and fenced backyard."
     },
     {
      "section": "",
      "title": "Location and transit",
      "page": 2,
-     "text": "Warm Springs neighborhood of Fremont, California, in Alameda County. Warm Springs / South Fremont BART serves the area. The street address is shared for confirmed tours."
+     "text": "The home is in the Warm Springs neighborhood of Fremont, in Alameda County, California. Warm Springs / South Fremont BART Station serves the area. The street address is shared for confirmed tours."
     },
     {
      "section": "",
@@ -93,13 +93,13 @@
      "section": "",
      "title": "Shared spaces",
      "page": 2,
-     "text": "The kitchen, bathrooms, laundry, garage and backyard are for the exclusive use of the tenant."
+     "text": "The kitchen, bathrooms, laundry, garage and backyard are for the tenant's exclusive use."
     },
     {
      "section": "",
      "title": "Pets",
      "page": 3,
-     "text": "One cat or one dog may be approved in writing. The demo charges no extra pet rent or pet deposit. Contact the manager for assistance-animal accommodations."
+     "text": "One cat or one dog may be approved in writing. There is no pet rent or pet deposit. Contact the owner for assistance-animal accommodations."
     },
     {
      "section": "",
@@ -123,7 +123,7 @@
      "section": "",
      "title": "Other house norms",
      "page": 3,
-     "text": "Report maintenance to the owner. The owner schedules routine yard service and coordinates access in advance."
+     "text": "Report repairs to the owner. The owner schedules routine yard service and coordinates access in advance."
     },
     {
      "section": "",
@@ -139,7 +139,7 @@
    "file": "application-guide.pdf",
    "template": "",
    "pages": 1,
-   "version": "4e65506596e6",
+   "version": "941ad4ebf1e5",
    "chunks": [
     {
      "section": "",
@@ -157,7 +157,7 @@
      "section": "",
      "title": "Guarantors and co-signers",
      "page": 1,
-     "text": "Contact the owner to request a review of a proposed guarantor."
+     "text": "Ask the owner to review a proposed guarantor before signing."
     },
     {
      "section": "",

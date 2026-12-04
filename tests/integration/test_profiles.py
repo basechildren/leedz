@@ -100,6 +100,7 @@ def test_first_draft_is_seeded_from_the_lease_packet(app):
                 "Does the Master Suite have a private bathroom?": "private en suite bathroom",
                 "Is Xfinity Wi-Fi included?": "paid for by the landlord",
                 "How many roommates are there?": "Two tenants currently live in the home",
+                "When was the house built?": "built in 1969",
             },
         ),
         (

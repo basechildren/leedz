@@ -519,7 +519,7 @@ def sample_document(
             y -= 12
             chunks.append({"section": "", "title": heading, "page": page, "text": text})
         pdf.setFont("Helvetica", 9)
-        pdf.drawString(54, 39, "Sample information for Leedz")
+        pdf.drawString(54, 39, "Sample information for LeadPulse")
         pdf.drawRightString(558, 39, f"{page} / {len(pages)}")
         pdf.showPage()
     pdf.save()
