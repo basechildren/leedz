@@ -7,10 +7,17 @@ import json
 import re
 import string
 from collections.abc import Callable
+from io import BytesIO
 from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ContentStream, DecodedStreamObject, DictionaryObject, NameObject
+from reportlab.lib.colors import HexColor
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.utils import simpleSplit
+from reportlab.pdfgen.canvas import Canvas
+
+from leadpulse.profiles import LABELS, Profile
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "documents" / "templates"
@@ -470,11 +477,86 @@ def fill(template: Path, fields: dict[str, str]) -> bytes:
         writer.remove_annotations(subtypes="/Widget")
         if "/AcroForm" in writer._root_object:  # noqa: SLF001
             del writer._root_object["/AcroForm"]  # noqa: SLF001
-    from io import BytesIO
-
     buffer = BytesIO()
     writer.write(buffer)
     return buffer.getvalue()
+
+
+def sample_document(
+    folder: Path, spec: dict, slug: str, title: str, pages: list[list[str]]
+) -> dict:
+    """Publish sample terms directly from the profile so the PDF and citations agree."""
+    buffer = BytesIO()
+    pdf = Canvas(buffer, pagesize=letter, invariant=True)
+    pdf.setTitle(title)
+    chunks = []
+    for page, keys in enumerate(pages, 1):
+        pdf.setFillColor(HexColor("#1c3c34"))
+        pdf.setFont("Helvetica-Bold", 20)
+        pdf.drawString(54, 730, title)
+        pdf.setFont("Helvetica", 11)
+        pdf.drawString(54, 709, spec["city"])
+        pdf.setFont("Helvetica-Bold", 9)
+        pdf.drawString(54, 684, "FICTIONAL RENTAL DEMO")
+        pdf.setStrokeColor(HexColor("#9daaa6"))
+        pdf.line(54, 673, 558, 673)
+        y = 651
+        for key in keys:
+            text = spec["profile"]["details"][key]
+            heading = "Rent" if key == "rent" else LABELS[key]
+            lines = simpleSplit(text, "Helvetica", 11, 504)
+            if y - 15 - 14 * len(lines) < 57:
+                raise ValueError(f"{title}, page {page}: {heading} does not fit")
+            pdf.setFillColor(HexColor("#1c3c34"))
+            pdf.setFont("Helvetica-Bold", 12)
+            pdf.drawString(54, y, heading)
+            y -= 17
+            pdf.setFillColor(HexColor("#242b29"))
+            pdf.setFont("Helvetica", 11)
+            for line in lines:
+                pdf.drawString(54, y, line)
+                y -= 14
+            y -= 12
+            chunks.append({"section": "", "title": heading, "page": page, "text": text})
+        pdf.setFont("Helvetica", 9)
+        pdf.drawString(54, 39, "Sample information for Leedz")
+        pdf.drawRightString(558, 39, f"{page} / {len(pages)}")
+        pdf.showPage()
+    pdf.save()
+    data = buffer.getvalue()
+    filename = f"{slug}.pdf"
+    (folder / filename).write_bytes(data)
+    return {
+        "slug": slug,
+        "title": title,
+        "file": filename,
+        "template": "",
+        "pages": len(pages),
+        "version": hashlib.sha256(data).hexdigest()[:12],
+        "chunks": chunks,
+    }
+
+
+def sample_packet(folder: Path, spec: dict) -> list[dict]:
+    profile = spec["profile"]
+    Profile.model_validate(profile)
+    (folder / "details.json").write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
+    return [
+        sample_document(
+            folder, spec, "rental-terms", f"{spec['name']} Sample Rental Terms",
+            [
+                ["rent", "deposits", "fees", "utilities", "payment", "lease_term", "move_in_costs"],
+                ["unit_types", "location", "parking", "laundry", "furnishings", "amenities",
+                 "shared_spaces"],
+                ["pets", "quiet_hours", "smoking", "guests", "house_rules", "other"],
+            ],
+        ),
+        sample_document(
+            folder, spec, "application-guide", f"{spec['name']} Application Guide",
+            [["application", "screening", "guarantor", "co_applicants", "lease_documents",
+              "contact"]],
+        ),
+    ]  # fmt: skip
 
 
 def build(path: Path) -> dict:
@@ -482,7 +564,9 @@ def build(path: Path) -> dict:
     folder = OUT / spec["id"]
     folder.mkdir(parents=True, exist_ok=True)
     manifest = {"property": spec["id"], "name": spec["name"], "city": spec["city"], "documents": []}
-    for doc in spec["documents"]:
+    if spec.get("profile", {}).get("sample_packet"):
+        manifest["documents"] = sample_packet(folder, spec)
+    for doc in spec.get("documents", []):
         template = TEMPLATES / doc["template"]
         data = fill(template, doc["fields"])
         (folder / f"{doc['slug']}.pdf").write_bytes(data)

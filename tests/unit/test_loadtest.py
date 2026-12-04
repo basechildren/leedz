@@ -3,6 +3,7 @@ from email.parser import BytesParser
 
 from leadpulse import loadtest
 from leadpulse.email_intake import inquiry_from_email
+from leadpulse.models import PROPERTIES
 
 
 def row(n, created, dispatched, claimed, started, completed, state="ANSWERED", generation=1):
@@ -60,7 +61,7 @@ def test_plan_cycles_properties_and_questions():
     plan = loadtest.plan(5, ["pine-court", "nowhere"])
     assert [p for p, _ in plan] == ["pine-court"] * 5
     assert plan[0][1] == loadtest.QUESTIONS[0] and plan[4][1] == loadtest.QUESTIONS[0]
-    assert {p for p, _ in loadtest.plan(3)} == {"aspen-court", "pine-court", "maple-flats"}
+    assert [p for p, _ in loadtest.plan(len(PROPERTIES))] == list(PROPERTIES)
 
 
 def test_load_emails_are_tagged_and_other_headers_are_ignored():

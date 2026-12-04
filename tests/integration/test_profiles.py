@@ -89,6 +89,69 @@ def test_first_draft_is_seeded_from_the_lease_packet(app):
     assert view["limits"] == {"photos": 6, "photo_bytes": 5 * 1024 * 1024}
 
 
+@pytest.mark.parametrize(
+    ("prop", "name", "questions"),
+    [
+        (
+            "bay-laurel-house",
+            "Bay Laurel House",
+            {
+                "What is the rent for Extended Room 2?": "$1,450",
+                "Does the Master Suite have a private bathroom?": "private en suite bathroom",
+                "Is Xfinity Wi-Fi included?": "paid for by the landlord",
+                "How many roommates are there?": "Two tenants currently live in the home",
+            },
+        ),
+        (
+            "creekside-condo",
+            "Creekside Condo",
+            {
+                "How many square feet is it?": "817 square feet",
+                "Is the bathroom shared?": "Both roommates share the condo's only bathroom",
+                "Where does the current roommate sleep?": "sleeps in a nook in the living area",
+            },
+        ),
+        (
+            "mission-oak-house",
+            "Mission Oak House",
+            {
+                "Do I rent the entire house?": "directly from the owner under one lease",
+                "Are there current tenants?": "The home is vacant",
+            },
+        ),
+    ],
+)
+def test_demo_profiles_answer_inquiries_before_a_manager_saves(app, prop, name, questions):
+    _, workflow, client = app
+    assert client.get("/api/config").json()["properties"][prop] == name
+    view = client.get(f"/api/properties/{prop}/profile").json()
+    assert view["seeded"] and view["profile"]["revision"] == 0 and not view["warnings"]
+    docs = client.get(f"/api/documents/{prop}").json()
+    assert [d["slug"] for d in docs] == ["rental-terms", "application-guide"]
+    for doc in docs:
+        assert client.get(doc["url"]).content.startswith(b"%PDF-")
+    for index, (question, expected) in enumerate(questions.items()):
+        result = process(workflow, f"demo-{index}", question, prop)
+        assert result["state"] == "ANSWERED"
+        assert expected in result["result"]["answers"][0]["quote"]
+
+
+def test_bay_laurel_profile_lists_all_rates_and_only_open_rooms_in_availability_answers(app):
+    _, workflow, client = app
+    prop = "bay-laurel-house"
+    profile = client.get(f"/api/properties/{prop}/profile").json()["profile"]
+    assert len(profile["rooms"]) == len({unit["price"] for unit in profile["units"]}) == 6
+    assert len([room for room in profile["rooms"] if room["status"] == "available"]) == 4
+    result = process(workflow, "availability", "Which rooms are available?", prop)
+    [answer] = result["result"]["answers"]
+    assert "available Occupied" not in answer["quote"]
+    assert all(
+        f"Unit {room['room']}:" in answer["quote"]
+        for room in profile["rooms"]
+        if room["status"] == "available"
+    )
+
+
 def test_an_edit_answers_the_next_inquiry_and_is_property_specific(app, monkeypatch):
     monkeypatch.setattr(profiles, "starting_details", lambda prop: {})  # lease clauses only
     _, workflow, client = app

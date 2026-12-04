@@ -530,7 +530,7 @@ def seed(book: Handbook, prop: str) -> Profile:
             if hit:
                 details[key] = hit.text.strip()[:2000]
                 break
-    return Profile(details=details, units=start.get("units", []))
+    return Profile(details=details, units=start.get("units", []), rooms=start.get("rooms", []))
 
 
 def needs_current_details(question: str) -> bool:
@@ -638,13 +638,13 @@ def chunks(prop: str, profile: Profile) -> list[DetailChunk]:
         text = safe_text(profile.details.get(key, ""))
         if text and key != "occupancy":
             out.append(chunk(key, LABELS[key], text))
-    units = [u for u in profile.units if u.unit]
+    units = [u for u in profile.units if u.unit and u.available.casefold() != "occupied"]
     if units:
         lines = []
         for u in units:
             parts = [
                 f"{u.beds} bed" if u.beds else "",
-                f"{u.baths} bath" if u.baths else "",
+                f"{u.baths} bath" if u.baths.isdecimal() else u.baths,
                 u.price,
                 f"available {u.available}" if u.available else "",
             ]
@@ -689,6 +689,8 @@ class DetailsIndex:
         # A question that names a topic ("monthly rent", "how many roommates") prefers that
         # topic's section over one that merely shares a word ("paid monthly" under Parking).
         topics = {t.key for t, pattern in TOPIC_PATTERNS if pattern.search(query)}
+        if "occupancy" in topics:
+            topics.discard("co_applicants")
         topics |= {TOPIC_CHUNKS[k] for k in topics if k in TOPIC_CHUNKS}
         ranked = []
         for i, score in zip(ids[0], scores[0], strict=True):
@@ -719,8 +721,8 @@ _INDEXES: dict[tuple[str, int, str], DetailsIndex] = {}
 def index(prop: str, profile: Profile | None) -> DetailsIndex | None:
     """The details index for exactly this revision and content. Keyed by a digest as well, so
     two stores that reuse a revision number (tests, a reset emulator) never share one."""
-    if not profile or profile.revision == 0:
-        return None  # nothing saved yet; the packet-based draft is not searched
+    if not profile or not (profile.revision or profile.details):
+        return None
     digest = hashlib.sha256(profile.model_dump_json().encode()).hexdigest()[:16]
     key = (prop, profile.revision, digest)
     if key not in _INDEXES:

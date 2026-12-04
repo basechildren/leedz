@@ -79,6 +79,7 @@ payload returns HTTP 409. Use `leadpulse --help` for the status and maintenance 
 | How a question gets answered | [Answer selection](src/leadpulse/answering.py), [retrieval](src/leadpulse/retrieval.py), [field extraction](src/leadpulse/extraction.py) |
 | Property details (Properties page), photos, the fair-housing rule | [Property details](src/leadpulse/profiles.py), [console page](console/src/components/PropertyProfiles.tsx) |
 | A property or lease packet | Edit [property inputs](documents/properties/) and run `make packets`. The generator builds the PDFs and manifests in [packets](src/leadpulse/packets/). |
+| Room subleases, a condo roommate opening or a direct whole-home lease | See the [demo rentals](docs/demo-rentals.md) for rates, room assignments and local rental references. |
 | Inbox, documents or service status UI | [Console development guide](console/README.md) |
 | Talk to an agent | [Gemini Live agent](src/leadpulse/live.py), [console audio](console/src/agent.ts), [guide](docs/talk-to-an-agent.md) |
 | Runtime settings | [Settings and defaults](src/leadpulse/config.py), [local environment example](.env.example), [Compose overrides](docker-compose.yaml) |

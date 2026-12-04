@@ -5,11 +5,21 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-Property = Literal["aspen-court", "pine-court", "maple-flats"]
+Property = Literal[
+    "aspen-court",
+    "pine-court",
+    "maple-flats",
+    "bay-laurel-house",
+    "creekside-condo",
+    "mission-oak-house",
+]
 PROPERTIES = {
     "aspen-court": "Aspen Court",
     "pine-court": "Pine Court",
     "maple-flats": "Maple Flats",
+    "bay-laurel-house": "Bay Laurel House",
+    "creekside-condo": "Creekside Condo",
+    "mission-oak-house": "Mission Oak House",
 }
 TERMINAL = frozenset({"ANSWERED", "ESCALATED", "FAILED"})
 EXAMPLE = "Can I bring my indoor cat? Would the owner consider a lower rent?"

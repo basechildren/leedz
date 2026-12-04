@@ -1,0 +1,183 @@
+{
+ "property": "mission-oak-house",
+ "name": "Mission Oak House",
+ "city": "Fremont, CA",
+ "documents": [
+  {
+   "slug": "rental-terms",
+   "title": "Mission Oak House Sample Rental Terms",
+   "file": "rental-terms.pdf",
+   "template": "",
+   "pages": 3,
+   "version": "9aae15f5f6e8",
+   "chunks": [
+    {
+     "section": "",
+     "title": "Rent",
+     "page": 1,
+     "text": "Monthly rent for the entire house is $3,850, due on the 1st day of the month. The tenant rents the whole home directly from the owner under one lease."
+    },
+    {
+     "section": "",
+     "title": "Deposit",
+     "page": 1,
+     "text": "The refundable security deposit is $3,850, due at signing. The deposit balance is returned within 21 days after move-out with an itemized statement of any deductions."
+    },
+    {
+     "section": "",
+     "title": "Fees",
+     "page": 1,
+     "text": "There is no application fee, administrative fee, parking fee or late fee in this demo."
+    },
+    {
+     "section": "",
+     "title": "Utilities and internet",
+     "page": 1,
+     "text": "The owner pays for garbage, recycling, compost collection and routine yard service. The tenant pays for water, electricity, gas and internet for the entire home. Water is through Alameda County Water District. Gas and electricity are through PG&E."
+    },
+    {
+     "section": "",
+     "title": "Payment methods",
+     "page": 1,
+     "text": "Pay the owner by check, money order or optional electronic transfer. The written lease provides the payment recipient and mailing address."
+    },
+    {
+     "section": "",
+     "title": "Lease terms",
+     "page": 1,
+     "text": "The owner offers a direct 12-month residential lease from February 1, 2027 through January 31, 2028. Any renewal is agreed in writing."
+    },
+    {
+     "section": "",
+     "title": "Move-in costs and move-in day",
+     "page": 1,
+     "text": "The first month's $3,850 rent and $3,850 deposit total $7,700 before keys. The owner provides a move-in checklist, dated condition photos and garage remotes."
+    },
+    {
+     "section": "",
+     "title": "Floor plans and other units",
+     "page": 2,
+     "text": "One detached single-family home with three bedrooms, two bathrooms and about 1,620 square feet. This listing includes the entire house, garage and fenced backyard."
+    },
+    {
+     "section": "",
+     "title": "Location and transit",
+     "page": 2,
+     "text": "Warm Springs neighborhood of Fremont, California, in Alameda County. Warm Springs / South Fremont BART serves the area. The street address is shared for confirmed tours."
+    },
+    {
+     "section": "",
+     "title": "Parking",
+     "page": 2,
+     "text": "The tenant has exclusive use of the two-car garage and driveway. Legal street parking is subject to posted signs."
+    },
+    {
+     "section": "",
+     "title": "Laundry",
+     "page": 2,
+     "text": "The home has a private laundry area with a washer and dryer included."
+    },
+    {
+     "section": "",
+     "title": "Furnishings",
+     "page": 2,
+     "text": "The home is unfurnished. A working range, refrigerator, dishwasher, washer and dryer are included."
+    },
+    {
+     "section": "",
+     "title": "Other amenities",
+     "page": 2,
+     "text": "The home has central heat and air conditioning, a fenced backyard, an attached garage and a covered patio."
+    },
+    {
+     "section": "",
+     "title": "Shared spaces",
+     "page": 2,
+     "text": "The kitchen, bathrooms, laundry, garage and backyard are for the exclusive use of the tenant."
+    },
+    {
+     "section": "",
+     "title": "Pets",
+     "page": 3,
+     "text": "One cat or one dog may be approved in writing. The demo charges no extra pet rent or pet deposit. Contact the manager for assistance-animal accommodations."
+    },
+    {
+     "section": "",
+     "title": "Quiet hours",
+     "page": 3,
+     "text": "Keep outdoor noise low from 10 p.m. to 7 a.m. daily."
+    },
+    {
+     "section": "",
+     "title": "Smoking",
+     "page": 3,
+     "text": "Smoking and vaping are prohibited inside the home."
+    },
+    {
+     "section": "",
+     "title": "Guests",
+     "page": 3,
+     "text": "Overnight guests are permitted under the lease. Ask the owner to approve extended stays or a change to who lives in the home."
+    },
+    {
+     "section": "",
+     "title": "Other house norms",
+     "page": 3,
+     "text": "Report maintenance to the owner. The owner schedules routine yard service and coordinates access in advance."
+    },
+    {
+     "section": "",
+     "title": "Other details",
+     "page": 3,
+     "text": "The fictional house was built in 1999. The demo assumes working smoke and carbon monoxide alarms."
+    }
+   ]
+  },
+  {
+   "slug": "application-guide",
+   "title": "Mission Oak House Application Guide",
+   "file": "application-guide.pdf",
+   "template": "",
+   "pages": 1,
+   "version": "4e65506596e6",
+   "chunks": [
+    {
+     "section": "",
+     "title": "How to apply",
+     "page": 1,
+     "text": "Request the whole-home rental application from the owner. There is no application fee. Provide ID, rental history and verifiable proof of ability to pay through the application channel supplied by the owner."
+    },
+    {
+     "section": "",
+     "title": "Screening and verification",
+     "page": 1,
+     "text": "The owner uses the same written screening criteria for each application. Lawful verifiable income and rental assistance are accepted. When rental assistance applies, screening considers the applicant's share of rent."
+    },
+    {
+     "section": "",
+     "title": "Guarantors and co-signers",
+     "page": 1,
+     "text": "Contact the owner to request a review of a proposed guarantor."
+    },
+    {
+     "section": "",
+     "title": "Roommates and co-applicants",
+     "page": 1,
+     "text": "The owner signs one lease for the entire home. The owner reviews any request to add a lease signer or an occupant."
+    },
+    {
+     "section": "",
+     "title": "Lease documents and signing",
+     "page": 1,
+     "text": "The demo packet includes sample rental terms and an application guide. The owner provides the direct residential lease and required property disclosures before signing."
+    },
+    {
+     "section": "",
+     "title": "Contact",
+     "page": 1,
+     "text": "Reply to the listing to reach the owner for tours, applications and maintenance."
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,183 @@
+{
+ "property": "bay-laurel-house",
+ "name": "Bay Laurel House",
+ "city": "Fremont, CA",
+ "documents": [
+  {
+   "slug": "rental-terms",
+   "title": "Bay Laurel House Sample Rental Terms",
+   "file": "rental-terms.pdf",
+   "template": "",
+   "pages": 3,
+   "version": "bc53ae36ae0b",
+   "chunks": [
+    {
+     "section": "",
+     "title": "Rent",
+     "page": 1,
+     "text": "Monthly room rent is $1,695 for the Master Suite, $1,195 for Standard Room 1, $1,250 for Standard Room 2, $1,325 for Standard Room 3, $1,395 for Extended Room 1, and $1,450 for Extended Room 2. Each rate is for one room. Rent is due on the 1st day of the month."
+    },
+    {
+     "section": "",
+     "title": "Deposit",
+     "page": 1,
+     "text": "Each room has a refundable security deposit equal to its monthly rent, due at signing. The deposit balance is returned within 21 days after move-out with an itemized statement of any deductions."
+    },
+    {
+     "section": "",
+     "title": "Fees",
+     "page": 1,
+     "text": "There is no application fee, administrative fee, parking fee, or late fee in this demo."
+    },
+    {
+     "section": "",
+     "title": "Utilities and internet",
+     "page": 1,
+     "text": "Xfinity Wi-Fi internet and garbage, recycling, and compost collection are included in the rent and paid for by the landlord. The master tenant shares copies of the Alameda County Water District water and PG&E electricity and gas bills and splits the actual charges equally among tenants in occupied rooms. Vacant rooms are excluded and there is no markup. The house uses shared meters."
+    },
+    {
+     "section": "",
+     "title": "Payment methods",
+     "page": 1,
+     "text": "The master tenant accepts rent and the deposit by check, money order or optional electronic transfer. The payment recipient and mailing address are provided in the written sublease."
+    },
+    {
+     "section": "",
+     "title": "Lease terms",
+     "page": 1,
+     "text": "Each available room is offered under an individual fixed-term sublease from February 1, 2027 through January 31, 2028. The owner has given written consent for these subleases in the demo. The master tenant collects the room rent, lives off-site and remains responsible for the main lease to the owner. Renewals require written agreement and cannot extend past the main lease."
+    },
+    {
+     "section": "",
+     "title": "Move-in costs and move-in day",
+     "page": 1,
+     "text": "Budget the first month's room rent plus a refundable deposit equal to one month's room rent. There is no prepaid last month's rent. The master tenant supplies keys, a move-in checklist and dated condition photos."
+    },
+    {
+     "section": "",
+     "title": "Floor plans and other units",
+     "page": 2,
+     "text": "One detached single-family house of about 2,480 square feet with four original bedrooms, two extended rooms in a rear addition and three bathrooms. The extension is assumed to be approved for sleeping use in this demo. All six rooms use the same kitchen."
+    },
+    {
+     "section": "",
+     "title": "Location and transit",
+     "page": 2,
+     "text": "Central Fremont in Alameda County, California. Fremont BART Station is nearby for travel around the Bay Area. The demo assumes about a 12-minute walk to BART. The street address is shared for confirmed tours."
+    },
+    {
+     "section": "",
+     "title": "Parking",
+     "page": 2,
+     "text": "Two driveway parking spots and legal street parking are shared by all tenants on a first-come, first-served basis. There are no reserved spots or parking fees. Street signs, time limits and street sweeping rules apply."
+    },
+    {
+     "section": "",
+     "title": "Laundry",
+     "page": 2,
+     "text": "All tenants share the in-house laundry room with a washer and dryer. There is no per-load fee."
+    },
+    {
+     "section": "",
+     "title": "Furnishings",
+     "page": 2,
+     "text": "All rooms are unfurnished. The common living room has a sofa and dining table."
+    },
+    {
+     "section": "",
+     "title": "Other amenities",
+     "page": 2,
+     "text": "The house has central heating, a shared backyard patio, a dishwasher, a working range and a full-size refrigerator."
+    },
+    {
+     "section": "",
+     "title": "Shared spaces",
+     "page": 2,
+     "text": "Only the Master Suite has a private en suite bathroom. Standard Rooms 1, 2 and 3 share the hall bathroom with one another. Extended Rooms 1 and 2 share the rear bathroom with one another. All tenants share the laundry room, kitchen, refrigerator, common-area cabinets, dining area and living room."
+    },
+    {
+     "section": "",
+     "title": "Pets",
+     "page": 3,
+     "text": "The house has a no-pets policy for cats and dogs. Contact the manager for assistance-animal accommodations."
+    },
+    {
+     "section": "",
+     "title": "Quiet hours",
+     "page": 3,
+     "text": "Quiet hours are 10 p.m. to 7 a.m. daily."
+    },
+    {
+     "section": "",
+     "title": "Smoking",
+     "page": 3,
+     "text": "Smoking and vaping are prohibited inside the house."
+    },
+    {
+     "section": "",
+     "title": "Guests",
+     "page": 3,
+     "text": "Overnight guests may stay up to two nights in a rolling seven-day period. Ask the master tenant for written approval for a longer stay."
+    },
+    {
+     "section": "",
+     "title": "Other house norms",
+     "page": 3,
+     "text": "Clean the kitchen after use, keep exits and halls clear, and rotate common-area chores. Report repairs to the master tenant, who coordinates with the owner."
+    },
+    {
+     "section": "",
+     "title": "Other details",
+     "page": 3,
+     "text": "The fictional home was built in 1994. The oven, range and refrigerator are provided. The demo assumes working smoke and carbon monoxide alarms and a clear exit route from each room."
+    }
+   ]
+  },
+  {
+   "slug": "application-guide",
+   "title": "Bay Laurel House Application Guide",
+   "file": "application-guide.pdf",
+   "template": "",
+   "pages": 1,
+   "version": "d343e7ab4691",
+   "chunks": [
+    {
+     "section": "",
+     "title": "How to apply",
+     "page": 1,
+     "text": "Request an application for a specific available room through the property manager. There is no application fee. Submit ID, rental history and verifiable proof of ability to pay through the application channel supplied by the manager."
+    },
+    {
+     "section": "",
+     "title": "Screening and verification",
+     "page": 1,
+     "text": "The same written criteria apply to all applicants for a room. Lawful verifiable income and rental assistance are accepted. When rental assistance applies, screening considers the applicant's share of rent."
+    },
+    {
+     "section": "",
+     "title": "Guarantors and co-signers",
+     "page": 1,
+     "text": "Ask the manager to review a proposed guarantor before signing."
+    },
+    {
+     "section": "",
+     "title": "Roommates and co-applicants",
+     "page": 1,
+     "text": "Each room has its own written agreement and rate. Ask the master tenant to review any proposed change to who will live in or sign for a room."
+    },
+    {
+     "section": "",
+     "title": "Lease documents and signing",
+     "page": 1,
+     "text": "The demo packet includes sample rental terms and an application guide. The written room sublease identifies the room, bathroom rights, shared spaces, parking, utility split, payment instructions and owner consent."
+    },
+    {
+     "section": "",
+     "title": "Contact",
+     "page": 1,
+     "text": "Reply to the listing to reach the master tenant for tours, application questions or maintenance coordination."
+    }
+   ]
+  }
+ ]
+}

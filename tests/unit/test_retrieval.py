@@ -41,20 +41,27 @@ def page_texts(path: Path) -> list[str]:
 @pytest.mark.parametrize("prop", list(PROPERTIES))
 def test_packet_matches_template_pages_and_manifest(book, prop):
     manifest = json.loads((PACKETS / prop / "manifest.json").read_text())
-    assert [d["slug"] for d in manifest["documents"]][-1] == "rental-application"
+    assert manifest["documents"]
     for doc in manifest["documents"]:
         packet = PACKETS / prop / doc["file"]
-        template = ROOT / "documents" / "templates" / doc["template"]
         assert hashlib.sha256(packet.read_bytes()).hexdigest()[:12] == doc["version"]
-        assert len(PdfReader(packet).pages) == len(PdfReader(template).pages) == doc["pages"]
+        assert len(PdfReader(packet).pages) == doc["pages"]
+        if doc["template"]:
+            template = ROOT / "documents" / "templates" / doc["template"]
+            assert len(PdfReader(template).pages) == doc["pages"]
+            texts = page_texts(template)
+        else:
+            texts = page_texts(packet)
         if doc["slug"] != "rental-application":  # the application stays a blank fillable form
             assert not PdfReader(packet).get_fields()  # flattened: no form fields left
-        texts = page_texts(template)
         for chunk in doc["chunks"]:
             assert 1 <= chunk["page"] <= doc["pages"] and chunk["text"]
-            if chunk["section"].isdigit() and chunk["section"] != "0":
+            text = texts[chunk["page"] - 1]
+            if not doc["template"]:
+                assert chunk["title"] in text and chunk["text"] in text
+            elif chunk["section"].isdigit() and chunk["section"] != "0":
                 # The cited page really carries that numbered clause.
-                assert re.search(rf"(^| ){chunk['section']}\. ", texts[chunk["page"] - 1])
+                assert re.search(rf"(^| ){chunk['section']}\. ", text)
 
 
 @pytest.mark.parametrize("prop", list(PROPERTIES))
@@ -67,7 +74,7 @@ def test_chunks_carry_document_page_section_and_version(book, prop):
         assert not any(marker in c.text for marker in UNCHOSEN)
 
 
-@pytest.mark.parametrize("prop", list(PROPERTIES))
+@pytest.mark.parametrize("prop", list(PET_CHOICE))
 def test_pet_question_returns_this_propertys_choice(book, prop):
     hits = book.search(prop, "Can I bring my indoor cat?")
     assert hits and hits[0]["score"] >= MIN_SCORE
@@ -203,7 +210,7 @@ RENT = {
 }
 
 
-@pytest.mark.parametrize("prop", list(PROPERTIES))
+@pytest.mark.parametrize("prop", list(RENT))
 def test_plain_rent_questions_are_answered_and_exceptions_are_not(book, prop):
     amount, citation = RENT[prop]
     for question in ("How much is rent?", "When is rent due?", "What is the monthly rent?"):

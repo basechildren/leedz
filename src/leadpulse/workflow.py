@@ -423,7 +423,11 @@ class Workflow:
         Talk to an agent. Load runs never read the profile."""
         if inquiry.load_run:
             return analyze(inquiry, cfg or self.cfg, self.book)
-        return analyze(inquiry, cfg or self.cfg, self.book, self.profile(inquiry.property_id))
+        prop = inquiry.property_id
+        profile = self.profile(prop)
+        if not profile.revision and profiles.starting_details(prop).get("sample_packet"):
+            profile = profiles.seed(self.book, prop)
+        return analyze(inquiry, cfg or self.cfg, self.book, profile)
 
     def recheck_questions(self, key: str) -> dict:
         """Tidy the stored open questions of a processed inquiry (fragments merged, wording

@@ -9,6 +9,7 @@ from leadpulse.answering import REASONS, rule_kind
 from leadpulse.config import Settings
 from leadpulse.gmail import Gmail
 from leadpulse.models import PROPERTIES
+from leadpulse.profiles import starting_details
 
 
 def send(
@@ -229,12 +230,15 @@ def prospect_reply(record: dict, result: dict, call_answers: list[dict], flagged
             "",
         ]
         if (record.get("call") or {}).get("documents"):
-            lines += [
-                "As promised, the lease and the rental application are attached so you can"
-                " get started. Fill in and sign the application, and reply to this email with"
-                " any questions.",
-                "",
-            ]
+            if starting_details(record["input"]["property_id"]).get("sample_packet"):
+                lines += ["The sample rental terms and application guide are attached.", ""]
+            else:
+                lines += [
+                    "As promised, the lease and the rental application are attached so you can"
+                    " get started. Fill in and sign the application, and reply to this email with"
+                    " any questions.",
+                    "",
+                ]
     elif answers:
         lines += [
             f"Thank you for your interest in {name}. Here are the answers to your questions.",
@@ -319,9 +323,12 @@ def manager_summary(record: dict, result: dict, transcript: list[str], flagged: 
         if call.get("answered"):
             wanted = "no email (declined)"
             if call.get("email"):
-                wanted = "recap email" + (
-                    " with lease and application" if call.get("documents") else ""
-                )
+                wanted = "recap email"
+                if call.get("documents"):
+                    if starting_details(record["input"]["property_id"]).get("sample_packet"):
+                        wanted += " with sample rental terms and application guide"
+                    else:
+                        wanted += " with lease and application"
             elif call.get("email") is None:
                 wanted = "no email (not asked)"
             lines.append(f"Follow-up: {wanted}")

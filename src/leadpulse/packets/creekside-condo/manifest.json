@@ -1,0 +1,183 @@
+{
+ "property": "creekside-condo",
+ "name": "Creekside Condo",
+ "city": "Boulder, CO",
+ "documents": [
+  {
+   "slug": "rental-terms",
+   "title": "Creekside Condo Sample Rental Terms",
+   "file": "rental-terms.pdf",
+   "template": "",
+   "pages": 3,
+   "version": "81be324d81ff",
+   "chunks": [
+    {
+     "section": "",
+     "title": "Rent",
+     "page": 1,
+     "text": "Monthly rent for the incoming roommate's private bedroom is $1,250, due on the 1st day of the month. The full condo rent is $2,200 and the current roommate's share is $950."
+    },
+    {
+     "section": "",
+     "title": "Deposit",
+     "page": 1,
+     "text": "The incoming roommate's refundable security deposit is $750, due at signing. It is returned within 30 days after the tenancy ends and possession is returned, less itemized lawful deductions."
+    },
+    {
+     "section": "",
+     "title": "Fees",
+     "page": 1,
+     "text": "There is no application, administrative or condo move-in fee in this demo."
+    },
+    {
+     "section": "",
+     "title": "Utilities and internet",
+     "page": 1,
+     "text": "The owner includes water, sewer and trash in the rent. Both roommates split electricity, gas and internet equally."
+    },
+    {
+     "section": "",
+     "title": "Payment methods",
+     "page": 1,
+     "text": "The incoming roommate pays the owner through the resident portal or by check as specified in the addendum."
+    },
+    {
+     "section": "",
+     "title": "Lease terms",
+     "page": 1,
+     "text": "The incoming roommate joins the current tenant as a co-tenant under an owner-approved written lease addendum for February 1, 2027 through January 31, 2028. The two roommates also sign a household agreement for their rent split and shared-space use."
+    },
+    {
+     "section": "",
+     "title": "Move-in costs and move-in day",
+     "page": 1,
+     "text": "The first month's $1,250 rent share and $750 security deposit total $2,000 before keys. The manager coordinates a walk-through with both roommates and documents the bedroom and common areas."
+    },
+    {
+     "section": "",
+     "title": "Floor plans and other units",
+     "page": 2,
+     "text": "Unit 204 is a one-bedroom, one-bathroom condo of 817 square feet. The opening is for the only bedroom. The existing roommate uses a sleeping nook in the living area."
+    },
+    {
+     "section": "",
+     "title": "Location and transit",
+     "page": 2,
+     "text": "Central Boulder, Colorado, near Boulder Creek Path. The street address is shared for confirmed tours."
+    },
+    {
+     "section": "",
+     "title": "Parking",
+     "page": 2,
+     "text": "The condo has one assigned parking spot currently used by the existing roommate. The incoming roommate can use legal street parking subject to posted signs. Shared building bike storage is available."
+    },
+    {
+     "section": "",
+     "title": "Laundry",
+     "page": 2,
+     "text": "Both roommates share the in-unit washer and dryer."
+    },
+    {
+     "section": "",
+     "title": "Furnishings",
+     "page": 2,
+     "text": "The private bedroom is unfurnished. The shared kitchen has a range, refrigerator, microwave and dishwasher."
+    },
+    {
+     "section": "",
+     "title": "Other amenities",
+     "page": 2,
+     "text": "The condo has a small covered balcony, in-unit laundry and building bike storage."
+    },
+    {
+     "section": "",
+     "title": "Shared spaces",
+     "page": 2,
+     "text": "The incoming roommate gets the private bedroom. Both roommates share the condo's only bathroom, kitchen, laundry and balcony. The current roommate uses a sleeping nook in the living area, which remains shared during the day. The household agreement sets privacy and quiet times for that area."
+    },
+    {
+     "section": "",
+     "title": "Pets",
+     "page": 3,
+     "text": "No cats or dogs are permitted under the sample pet policy. Contact the manager for assistance-animal accommodations."
+    },
+    {
+     "section": "",
+     "title": "Quiet hours",
+     "page": 3,
+     "text": "Quiet hours are 10 p.m. to 7 a.m. daily. Keep the living area quiet when the current roommate is using the sleeping nook."
+    },
+    {
+     "section": "",
+     "title": "Smoking",
+     "page": 3,
+     "text": "Smoking and vaping are prohibited inside the condo and on the balcony."
+    },
+    {
+     "section": "",
+     "title": "Guests",
+     "page": 3,
+     "text": "Coordinate overnight guests in advance with the other roommate. Longer stays require the property manager's written approval."
+    },
+    {
+     "section": "",
+     "title": "Other house norms",
+     "page": 3,
+     "text": "Both roommates keep the kitchen, bathroom and exit paths clear. Schedule use of the living area around the current roommate's sleeping hours."
+    },
+    {
+     "section": "",
+     "title": "Other details",
+     "page": 3,
+     "text": "The demo assumes a valid Boulder long-term rental license, owner and condo association approval, and that the sleeping layout meets applicable occupancy, egress and life-safety requirements."
+    }
+   ]
+  },
+  {
+   "slug": "application-guide",
+   "title": "Creekside Condo Application Guide",
+   "file": "application-guide.pdf",
+   "template": "",
+   "pages": 1,
+   "version": "49b4795e93e6",
+   "chunks": [
+    {
+     "section": "",
+     "title": "How to apply",
+     "page": 1,
+     "text": "Request the co-tenant application from the manager. The application has no fee and asks for ID, rental history and verifiable proof of ability to pay."
+    },
+    {
+     "section": "",
+     "title": "Screening and verification",
+     "page": 1,
+     "text": "The owner reviews the incoming co-tenant using the written screening criteria and sends the approval and lease addendum through the manager."
+    },
+    {
+     "section": "",
+     "title": "Guarantors and co-signers",
+     "page": 1,
+     "text": "The owner reviews guarantor requests as part of the co-tenant application."
+    },
+    {
+     "section": "",
+     "title": "Roommates and co-applicants",
+     "page": 1,
+     "text": "One current roommate will stay and one incoming roommate will join. The owner, current tenant and incoming co-tenant sign the addendum. The household agreement records the two rent shares and shared-space rules."
+    },
+    {
+     "section": "",
+     "title": "Lease documents and signing",
+     "page": 1,
+     "text": "The demo packet includes sample rental terms and an application guide. The owner provides the written lease addendum and household agreement before signing."
+    },
+    {
+     "section": "",
+     "title": "Contact",
+     "page": 1,
+     "text": "Reply to the listing to reach the property manager for tours, the co-tenant application or maintenance requests."
+    }
+   ]
+  }
+ ]
+}
