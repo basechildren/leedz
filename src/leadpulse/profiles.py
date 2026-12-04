@@ -337,7 +337,7 @@ TOPICS = (
         "Roommates and co-applicants",
         APPLY,
         r"roommates?|co-?applicants?|share (?:the )?(?:apartment|unit|room)|split (?:the )?rent"
-        r"|another person|partner|matching",
+        r"|another person|partner|matching|sub-?let\w*|sub-?leas\w*",
         "Every adult applies and signs; rent does not change with the number of residents",
     ),
     Topic(

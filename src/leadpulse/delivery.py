@@ -95,7 +95,7 @@ def call_lines(call: dict) -> tuple[list[str], list[dict], list[str]]:
                 transcript.append("  Agent cited: " + cited(answer))
             if (answer["quote"], answer.get("citation", "")) not in seen:
                 seen.add((answer["quote"], answer.get("citation", "")))
-                answered.append(answer)
+                answered.append({"question": turn["question"], **answer})
         for question in turn["review"]:
             if not spoken:
                 transcript.append("  Flagged for review")

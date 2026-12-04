@@ -153,7 +153,11 @@ export function CallStage({
         <p className="call-sub">{properties[inquiry.input.property_id]}</p>
         <div className="call-captions" aria-live="polite">
           {captions.map((line, i) => (
-            <p key={`${captions.length}-${i}`} className={`call-line ${line.who}${"live" in line && line.live ? " live" : ""}`}>
+            // The newest line is what is being said now: bold and bright. Earlier ones fade.
+            <p
+              key={`${captions.length}-${i}`}
+              className={`call-line ${line.who}${i === captions.length - 1 ? " current" : " earlier"}`}
+            >
               <span>{line.who === "caller" ? "You" : "Agent"}</span> {line.text}
             </p>
           ))}

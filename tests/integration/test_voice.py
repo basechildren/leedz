@@ -104,3 +104,28 @@ def test_console_talk_checkbox_and_decline(tmp_path):
     assert client.post("/api/inquiries/unknown/decline").status_code == 404
     off = settings(tmp_path / "off", voice_mode="off")
     assert TestClient(create_app(off, Workflow(off))).get("/api/config").json()["voice"] == "off"
+
+
+def test_answers_from_property_details_reach_the_recap(tmp_path):
+    from leadpulse import live, profiles
+    from leadpulse.delivery import messages, open_items
+
+    cfg = settings(tmp_path)
+    workflow = Workflow(cfg)
+    key = run(workflow, accept(workflow, "d", talk=True))["id"]
+    record = workflow.store.get(key)
+    assert record is not None
+    details = profiles.seed(workflow.book, "aspen-court")
+    reply, turn = live.handbook_answer(
+        cfg, workflow, record, "Can I sublet to a roommate?", details
+    )
+    assert reply["found"] and turn["review"] == []
+    assert "written consent" in reply["answers"][0]["quote"]
+    record["call"] = {**record["call"], "answered": True, "email": True, "turns": [turn]}
+    body = messages(record, record["result"], cfg)["prospect"][2]  # no KeyError: 'question'
+    assert "Can I sublet to a roommate?" in body
+    assert "sublet" not in " ".join(o["question"] for o in open_items(record)).lower()
+    # A negotiation is never answered from the details.
+    assert live.from_details("Can you lower the rent?", details) == []
+    assert live.talk_only("Would you be available to discuss the rental property?")
+    assert not live.talk_only("Can I talk to the manager about lowering the rent?")
