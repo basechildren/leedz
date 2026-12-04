@@ -2157,18 +2157,12 @@ label.checkbox .field-hint {
 .call-captions .call-line {
   margin-top: 0;
 }
-.call-line.caller {
-  color: #b9c3dc;
-}
 .call-mic {
   font-size: 12px;
   color: #8b93aa;
 }
 .call-mic.on {
   color: #3ddc84;
-}
-.call-stage.light .call-line.caller {
-  color: #3d4652;
 }
 .call-stage.light .call-mic.on {
   color: var(--ok);
@@ -2195,6 +2189,25 @@ label.checkbox .field-hint {
   border-color: var(--warn);
   box-shadow: 0 0 0 2px rgb(154 103 0 / 20%);
 }
-.call-line.live {
-  opacity: 0.75;
+.call-captions .call-line.earlier,
+.call-captions .call-line.earlier span {
+  color: #6f778c;
+  font-size: 14px;
+}
+.call-captions .call-line.current {
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.call-captions .call-line.current span {
+  color: #aab1c5;
+  font-weight: 500;
+}
+.call-stage.light .call-captions .call-line.earlier,
+.call-stage.light .call-captions .call-line.earlier span {
+  color: #8a929c;
+}
+.call-stage.light .call-captions .call-line.current {
+  color: #0d1117;
 }
