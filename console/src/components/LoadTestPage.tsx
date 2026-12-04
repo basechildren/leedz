@@ -218,7 +218,13 @@ export function LoadTestPage({
         report={report}
         rows={rows}
         metrics={running ? metrics : null}
-        workers={tier?.current.workers ?? null}
+        workers={
+          // During a run, the tier it was recorded against (a sweep pins 1, 2, 4, then 8
+          // instances); otherwise the tier as deployed now.
+          running && run?.info
+            ? { count: run.info.workers, pinned: run.info.pinned !== false }
+            : { count: tier?.current.workers ?? null, pinned: !!tier?.current.pinned }
+        }
         config={config}
         trace={trace}
         onStopTrace={onStopTrace}

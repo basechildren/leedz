@@ -171,7 +171,13 @@ function Icon({ icon }: { icon?: string }) {
 
 /** Live counts per node, from the inquiries the console already polls and the running load
  * test, so the map adds no requests. [text, how busy] */
-function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: number | null, config: Config | null) {
+/** Worker instances: an exact count when pinned (a sweep step), else the autoscaling ceiling. */
+const instances = ({ count, pinned }: WorkerTierNow) =>
+  !count ? "" : ` · ${pinned ? "" : "up to "}${count} instance${count === 1 ? "" : "s"}`;
+
+export type WorkerTierNow = { count: number | null; pinned: boolean };
+
+function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: WorkerTierNow, config: Config | null) {
   const rate = metrics && metrics.in_flight > 0 ? ` · ${metrics.throughput_per_s.toFixed(0)}/s` : "";
   const now = Date.now() / 1000;
   const minute = (t?: number | null) => !!t && now - t < 60;
@@ -193,7 +199,7 @@ function activity(rows: Inquiry[], metrics: LoadMetrics | null, workers: number 
     firestore: [`${rows.length} recent inquiries`, busy + accepted],
     gemini: [busy ? "Extracting" : "Idle", busy],
     tasks: [load ? `${queued + load} in flight${rate}` : `${queued} queued`, queued + load],
-    worker: [`${busy} busy${workers ? ` · ${workers} up` : ""}`, busy],
+    worker: [`${busy} in flight${instances(workers)}`, busy],
     events: [`${pushed} pushed / min`, pushed],
     dead: [failed ? `${failed} failed` : "Empty", failed],
     voice: [calling ? `${calling} talking or waiting` : "Idle", calling],
@@ -304,7 +310,7 @@ export function SystemMap({
   report: StatusReport | null;
   rows: Inquiry[];
   metrics: LoadMetrics | null;
-  workers: number | null;
+  workers: WorkerTierNow;
   config: Config | null;
   trace?: Inquiry; // one inquiry to follow through the map, stage by stage
   onStopTrace?: () => void;
