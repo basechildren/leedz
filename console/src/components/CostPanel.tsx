@@ -12,7 +12,8 @@ function usd(value: number) {
   return `$${value.toFixed(digits)}`;
 }
 
-/** Estimated Google Cloud cost: the run on screen, live, and every finished run so far. */
+/** Estimated Google Cloud cost: the run on screen, live, and every finished run so far. With
+ * no run on screen, only the running total shows. */
 export function CostPanel({ cost, running }: { cost: CostEstimate | null; running: boolean }) {
   const [spend, setSpend] = useState<Spend | null>(null);
   usePoll(
@@ -25,18 +26,20 @@ export function CostPanel({ cost, running }: { cost: CostEstimate | null; runnin
   const ids = [...new Set([...(cost?.services.map((s) => s.id) ?? []), ...Object.keys(spend?.services ?? {})])];
   if (!ids.length) return null;
   const name = (id: string) => cost?.services.find((s) => s.id === id)?.name ?? spend?.services[id]?.name ?? id;
+  const allRuns = `All runs${spend?.runs ? ` (${spend.runs})` : ""}`;
   return (
     <section className="cost" aria-label="Estimated cost">
       <h2>
         Estimated cost{running && <span className="muted"> · updating live</span>}
       </h2>
+      {!cost && <p className="muted small">Start a run to see what it costs, live, next to the running total.</p>}
       <table className="stages cost-table tabular">
         <thead>
           <tr>
             <th>Service</th>
-            <th>This run's usage</th>
-            <th>This run</th>
-            <th>All runs{spend?.runs ? ` (${spend.runs})` : ""}</th>
+            {cost && <th>This run's usage</th>}
+            {cost && <th>This run</th>}
+            <th>{allRuns}</th>
           </tr>
         </thead>
         <tbody>
@@ -45,8 +48,8 @@ export function CostPanel({ cost, running }: { cost: CostEstimate | null; runnin
             return (
               <tr key={id}>
                 <td>{name(id)}</td>
-                <td className="muted">{now?.usage ?? "—"}</td>
-                <td>{now ? usd(now.usd) : "—"}</td>
+                {cost && <td className="muted">{now?.usage ?? ""}</td>}
+                {cost && <td>{now ? usd(now.usd) : "$0"}</td>}
                 <td>{usd(spend?.services[id]?.usd ?? 0)}</td>
               </tr>
             );
@@ -55,8 +58,8 @@ export function CostPanel({ cost, running }: { cost: CostEstimate | null; runnin
         <tfoot>
           <tr>
             <th>Total</th>
-            <th className="muted">{cost ? `${usd(cost.per_inquiry_usd)} per inquiry` : ""}</th>
-            <th>{cost ? usd(cost.total_usd) : "—"}</th>
+            {cost && <th>{`${usd(cost.per_inquiry_usd)} per inquiry`}</th>}
+            {cost && <th>{usd(cost.total_usd)}</th>}
             <th>{usd(spend?.total_usd ?? 0)}</th>
           </tr>
         </tfoot>
@@ -64,7 +67,8 @@ export function CostPanel({ cost, running }: { cost: CostEstimate | null; runnin
       <p className="muted small">
         An estimate from Google Cloud list prices (us-central1) and what each run used, before free
         tiers, so the real bill is lower and often zero. It includes the console reading the run while it
-        runs. All runs counts every finished run, deleted ones included
+        runs. Load runs skip Gemini and only capture their emails, and the Gmail API has no per-call
+        charge. All runs counts every finished run, deleted ones included
         {spend?.inquiries ? ` (${spend.inquiries.toLocaleString()} inquiries)` : ""}.
       </p>
     </section>

@@ -679,8 +679,8 @@ button.link:hover {
 /* Section index on the left, sections on the right; the index stays in view. */
 .profile-layout {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 32px;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 28px;
   align-items: start;
 }
 .profile-index {
@@ -688,20 +688,32 @@ button.link:hover {
   top: 24px;
   display: grid;
   gap: 2px;
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
 }
 .profile-index a {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
   border-radius: 6px;
   color: var(--text);
   font-size: 13px;
 }
 .profile-index a span:last-child {
   white-space: nowrap;
+  font-size: 12px;
+}
+.profile-index a.complete span:last-child {
+  color: var(--ok);
+}
+.index-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .profile-index a:hover {
   background: var(--subtle);
@@ -709,23 +721,125 @@ button.link:hover {
 }
 .profile-sections {
   display: grid;
-  gap: 28px;
+  gap: 20px;
 }
+/* Each section is a card: icon, title and how much is filled in, then its fields. */
 .profile-section {
   display: grid;
-  gap: 14px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
+  gap: 20px;
+  padding: 20px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
   scroll-margin-top: 24px;
 }
-/* The first section sits right under the meta line: no rule needed between them. */
-.profile-meta + .profile-section {
-  padding-top: 0;
-  border-top: 0;
-}
-.profile-section header {
+.section-head {
   display: grid;
-  gap: 4px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.section-head h2 {
+  font-size: 17px;
+}
+.section-head p {
+  margin-top: 2px;
+  font-size: 13px;
+}
+.section-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--accent-tint);
+}
+.section-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.section-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.meter {
+  width: 56px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--subtle);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+/* A field reads like content: icon and label on top, the text on a soft panel that becomes an
+   input when focused. Empty fields say "Add" and show the example as a placeholder. */
+.field-tile {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--subtle);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.field-tile:focus-within {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.field-tile.empty {
+  border-style: dashed;
+  background: var(--surface);
+}
+.field-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.field-mark {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.field-tile textarea {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+}
+.field-tile textarea:focus {
+  outline: none;
+  box-shadow: none;
 }
 .profile-section fieldset {
   min-width: 0;
@@ -765,7 +879,8 @@ button.link:hover {
   gap: 12px;
 }
 .profile-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
 }
 .profile-photo {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
@@ -783,7 +898,7 @@ button.link:hover {
 }
 .profile-grid textarea {
   field-sizing: content;
-  min-height: 3.4em;
+  min-height: 1.5em;
   max-height: 14em;
 }
 .profile-meta {
@@ -2073,6 +2188,10 @@ label.checkbox .field-hint {
   font-size: 12px;
   font-weight: 400;
 }
-.cost p {
+.cost-table + p {
   margin-top: -12px;
+}
+.field-tile.flagged {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px rgb(154 103 0 / 20%);
 }
