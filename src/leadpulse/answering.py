@@ -61,10 +61,13 @@ CALLBACK = re.compile(
     re.I,
 )
 RENT_EXCEPTION = re.compile(
-    r"\b(discount\w*|negotiat\w*|concession\w*|waive\w*)\b"
+    r"\b(discount\w*|negotiat\w*|concession\w*|waive\w*|wiggle room)\b"
     r"|\$\s?\d[\d,]*\s+off\b"
-    r"|\b(rent|price|rate)\b.*\b(lower|reduc\w*|less|cheaper|deal|exception|special|break)\b"
-    r"|\b(lower|reduc\w*|less|cheaper|deal|exception|special|break)\b.*\b(rent|price|rate)\b",
+    r"|\b(?:knock|take)\s+\$?\s?\d[\d,]*\s+off\b"
+    r"|\b(rent|price|rate|deposit|fee)\b.*\b(lower|reduc\w*|less|cheaper|deal|exception|special|"
+    r"break|flexible|budge|come down|split|installments?)\b"
+    r"|\b(lower|reduc\w*|less|cheaper|deal|exception|special|break|flexible|budge|come down)\b"
+    r".*\b(rent|price|rate|deposit)\b",
     re.I,
 )
 

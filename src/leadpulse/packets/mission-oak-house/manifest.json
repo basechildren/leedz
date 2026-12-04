@@ -9,7 +9,7 @@
    "file": "rental-terms.pdf",
    "template": "",
    "pages": 3,
-   "version": "2c8d46b39109",
+   "version": "83cb16c46be0",
    "chunks": [
     {
      "section": "",
@@ -27,67 +27,67 @@
      "section": "",
      "title": "Fees",
      "page": 1,
-     "text": "There is no application fee, administrative fee, parking fee or late fee in this demo."
+     "text": "There is no application fee, administrative fee, parking fee, pet fee, or late fee in this demo."
     },
     {
      "section": "",
      "title": "Utilities and internet",
      "page": 1,
-     "text": "The owner pays for garbage, recycling, compost collection and routine yard service. The tenant pays for water, electricity, gas and internet for the entire home. Water service is from the Alameda County Water District, and gas and electricity are from PG&E."
+     "text": "The owner pays for garbage, recycling, compost collection and routine bi-weekly yard service. The tenant sets up and pays for Alameda County Water District water, PG&E gas and electricity (typically about $180 to $290 per month combined depending on household size and AC use), and internet (AT&T fiber and Xfinity cable are available)."
     },
     {
      "section": "",
      "title": "Payment methods",
      "page": 1,
-     "text": "Pay the owner by check, money order or optional electronic transfer. The payment recipient and mailing address are in the written lease."
+     "text": "Pay the owner rent and deposit by check, money order or optional electronic transfer (ACH/bank transfer). No cash. The payment recipient and instructions are in the written lease."
     },
     {
      "section": "",
      "title": "Lease terms",
      "page": 1,
-     "text": "The owner offers a direct 12-month residential lease from February 1, 2027 through January 31, 2028. Any renewal is agreed in writing."
+     "text": "The owner offers a direct 12-month residential lease from February 1, 2027 through January 31, 2028. Any renewal or month-to-month continuation requires 30 days' written notice and mutual agreement. Subletting, short-term rentals (such as Airbnb), or early lease termination require the owner's prior written consent."
     },
     {
      "section": "",
      "title": "Move-in costs and move-in day",
      "page": 1,
-     "text": "The first month's $3,850 rent and $3,850 deposit total $7,700 before keys. The owner provides a move-in checklist, dated condition photos and garage remotes."
+     "text": "The first month's $3,850 rent and $3,850 refundable deposit total $7,700 before keys. Mid-month move-ins are prorated daily based on a 30-day month. Renter's insurance ($100,000 liability) is recommended before move-in. The owner provides a move-in checklist, dated condition photos and garage remotes."
     },
     {
      "section": "",
      "title": "Floor plans and other units",
      "page": 2,
-     "text": "A detached single-family home of about 1,620 square feet with three bedrooms and two bathrooms. The lease covers the entire house, garage and fenced backyard."
+     "text": "A detached single-family home of about 1,620 square feet with three bedrooms (primary suite plus two guest bedrooms) and two bathrooms. The lease covers the entire house, attached two-car garage and fenced backyard."
     },
     {
      "section": "",
      "title": "Location and transit",
      "page": 2,
-     "text": "The home is in the Warm Springs neighborhood of Fremont, in Alameda County, California. Warm Springs / South Fremont BART Station serves the area. The street address is shared for confirmed tours."
+     "text": "The home is in the Warm Springs neighborhood of Fremont, in Alameda County, California. Warm Springs / South Fremont BART Station, parks, schools, and groceries are nearby. The street address is shared for confirmed tours."
     },
     {
      "section": "",
      "title": "Parking",
      "page": 2,
-     "text": "The tenant has exclusive use of the two-car garage and driveway. Legal street parking is subject to posted signs."
+     "text": "The tenant has exclusive use of the attached two-car garage and private driveway (4 off-street spaces total). Legal street parking is subject to posted signs. The garage has standard 120V outlets (Level 1 EV trickle charging); installing a 240V Level 2 EV charger requires the owner's written approval."
     },
     {
      "section": "",
      "title": "Laundry",
      "page": 2,
-     "text": "The home has a private laundry area with a washer and dryer included."
+     "text": "The home has a private indoor laundry area with a washer and dryer included at no extra cost."
     },
     {
      "section": "",
      "title": "Furnishings",
      "page": 2,
-     "text": "The home is unfurnished. A working range, refrigerator, dishwasher, washer and dryer are included."
+     "text": "The home is unfurnished. A working gas range, oven, refrigerator, dishwasher, washer and dryer are included."
     },
     {
      "section": "",
      "title": "Other amenities",
      "page": 2,
-     "text": "The home has central heat and air conditioning, a fenced backyard, an attached garage and a covered patio."
+     "text": "The home has central heating and central air conditioning, a fenced private backyard, an attached two-car garage with opener remotes, and a covered patio."
     },
     {
      "section": "",
@@ -99,7 +99,7 @@
      "section": "",
      "title": "Pets",
      "page": 3,
-     "text": "One cat or one dog may be approved in writing. There is no pet rent or pet deposit. Contact the owner for assistance-animal accommodations."
+     "text": "One cat or one dog may be approved in writing. There is no pet rent or pet deposit. Assistance animals are not pets and are always welcome—contact the owner for accommodations. Ask the owner in advance before bringing more than one pet or extended visiting pets."
     },
     {
      "section": "",
@@ -111,25 +111,25 @@
      "section": "",
      "title": "Smoking",
      "page": 3,
-     "text": "Smoking and vaping are prohibited inside the home."
+     "text": "Smoking and vaping are prohibited inside the home and garage."
     },
     {
      "section": "",
      "title": "Guests",
      "page": 3,
-     "text": "Overnight guests are permitted under the lease. Ask the owner to approve extended stays or a change to who lives in the home."
+     "text": "Overnight guests are permitted under the lease (generally up to 14 days per stay). Ask the owner in writing to approve extended stays or adding a permanent occupant to the home."
     },
     {
      "section": "",
      "title": "Other house norms",
      "page": 3,
-     "text": "Report repairs to the owner. The owner schedules routine yard service and coordinates access in advance."
+     "text": "Tenants handle routine light bulb, smoke-detector battery, and HVAC air filter replacements, and water the backyard lawn/planters between routine owner-provided yard visits. No painting, heavy wall anchors, or lock changes without written consent. Report repairs promptly to the owner (24/7 emergency response for urgent leaks, heating, or lockouts; 24 hours' written notice for non-emergency entry)."
     },
     {
      "section": "",
      "title": "Other details",
      "page": 3,
-     "text": "The fictional house was built in 1999. The demo assumes working smoke and carbon monoxide alarms."
+     "text": "The fictional house was built in 1999 (after 1978, so no lead-based paint disclosure is required). Mail and packages go to the street mailbox and front porch. The demo assumes working smoke and carbon monoxide alarms."
     }
    ]
   },
@@ -138,44 +138,98 @@
    "title": "Mission Oak House Application Guide",
    "file": "application-guide.pdf",
    "template": "",
-   "pages": 1,
-   "version": "941ad4ebf1e5",
+   "pages": 3,
+   "version": "85e8af6c3f28",
    "chunks": [
     {
      "section": "",
      "title": "How to apply",
      "page": 1,
-     "text": "Request the whole-home rental application from the owner. There is no application fee. Provide ID, rental history and verifiable proof of ability to pay through the application channel supplied by the owner."
+     "text": "Request the whole-home rental application from the owner. There is no application fee. Provide photo ID, rental history and verifiable proof of ability to pay (typically combined gross monthly income around 3x the $3,850 rent). Decisions take 1 to 2 business days."
     },
     {
      "section": "",
      "title": "Screening and verification",
      "page": 1,
-     "text": "The owner uses the same written screening criteria for each application. Lawful verifiable income and rental assistance are accepted. When rental assistance applies, screening considers the applicant's share of rent."
+     "text": "The owner uses the same written screening criteria for each adult applicant (18+): photo ID, income verification, rental history, and credit/eviction screening. Lawful verifiable income and rental assistance are accepted; when rental assistance applies, screening considers the applicant's share of rent. Applicants without standard U.S. credit or SSN may supply bank statements, offer letters, or a guarantor."
     },
     {
      "section": "",
      "title": "Guarantors and co-signers",
      "page": 1,
-     "text": "Ask the owner to review a proposed guarantor before signing."
+     "text": "Ask the owner to review a proposed guarantor before signing. Guarantors submit ID and income verification (typically around 5x rent) and sign a guaranty addendum."
     },
     {
      "section": "",
      "title": "Roommates and co-applicants",
      "page": 1,
-     "text": "The owner signs one lease for the entire home. The owner reviews any request to add a lease signer or an occupant."
+     "text": "The owner signs one lease for the entire home. Co-applicants or roommates may combine incomes to meet the 3x rent requirement; every adult resident (18+) applies and signs the lease, and all signers are jointly responsible. Ask the owner to review any request to add an occupant later."
     },
     {
      "section": "",
      "title": "Lease documents and signing",
      "page": 1,
-     "text": "The demo packet includes sample rental terms and an application guide. The owner provides the direct residential lease and required property disclosures before signing."
+     "text": "The demo packet includes sample rental terms and an application guide. After approval, the owner provides the direct residential lease, lead/hazard disclosures, and move-in checklist for signing; the $3,850 deposit is due within 48 hours of approval to hold the home."
     },
     {
      "section": "",
      "title": "Contact",
      "page": 1,
      "text": "Reply to the listing to reach the owner for tours, applications and maintenance."
+    },
+    {
+     "section": "",
+     "title": "Which utilities do I set up in my name, what do they cost, and how does yard service work?",
+     "page": 2,
+     "text": "The owner pays garbage, recycling, compost, and routine bi-weekly yard maintenance (with advance access notice). You set up water (Alameda County Water District), electricity and gas (PG&E), and internet in your own name—water, gas, and electric typically run around $180 to $290/month combined depending on household size and AC usage."
+    },
+    {
+     "section": "",
+     "title": "Can I charge an electric vehicle (EV) in the garage?",
+     "page": 2,
+     "text": "Yes for Level 1 charging: parking inside the attached two-car garage includes standard 120V outlets so you can charge an EV at trickle speed. Installing a hardwired or 240V Level 2 EV charger requires the owner's prior written approval."
+    },
+    {
+     "section": "",
+     "title": "What pets are allowed, are there pet fees, and what about multiple pets or assistance animals?",
+     "page": 2,
+     "text": "One cat or one dog may be approved in writing with no pet rent or pet deposit. Assistance animals (service animals and emotional support animals) are always welcome without pet fees. If you have more than one pet, ask the owner to review an exception."
+    },
+    {
+     "section": "",
+     "title": "Can roommates or partners combine income to qualify, and who must apply?",
+     "page": 2,
+     "text": "Yes. Combined gross income of co-applicants is counted toward the ~3x rent requirement ($11,550/month). Every adult occupant (18+) completes the free application, provides photo ID, and signs the single joint lease."
+    },
+    {
+     "section": "",
+     "title": "Can a friend tour the house for me, or can I schedule a video walkthrough?",
+     "page": 2,
+     "text": "Yes. Both live video tours and proxy tours (a friend viewing in person with advance notice to the owner) are available. Every adult applicant still completes their own application and ID verification."
+    },
+    {
+     "section": "",
+     "title": "Can I sublet, run Airbnb, or break the 12-month lease early?",
+     "page": 2,
+     "text": "Short-term rentals like Airbnb are not allowed. Subletting or terminating the lease early requires the owner's prior written consent; if you need to leave early, contact the owner to discuss a qualified replacement tenant or lease-break terms."
+    },
+    {
+     "section": "",
+     "title": "Is rent prorated if I move in mid-month, and how much is due upfront?",
+     "page": 2,
+     "text": "Yes, mid-month move-ins are prorated daily based on a 30-day month. Before key pickup, the first month's $3,850 rent (or prorated portion) plus the $3,850 refundable deposit ($7,700 total for a full month) are due, with $0 application fee."
+    },
+    {
+     "section": "",
+     "title": "Are housing vouchers accepted, or what if I am self-employed or lack U.S. credit history?",
+     "page": 3,
+     "text": "Yes. Lawful verifiable income and rental assistance (vouchers) are accepted, with screening based on the tenant's share of rent. Self-employed applicants or applicants without U.S. credit/SSN may provide tax returns, bank statements, offer letters, or a proposed guarantor."
+    },
+    {
+     "section": "",
+     "title": "Does the house have AC, who handles repairs, and can I paint or mount a TV?",
+     "page": 3,
+     "text": "The home has central heating and central AC. Report repairs to the owner (24/7 emergency response; 24 hours' notice before routine entry); tenants replace light bulbs, detector batteries, and HVAC filters. Do not paint, drill heavy wall mounts, or change locks without written owner consent."
     }
    ]
   }

@@ -4,6 +4,7 @@ import array
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from typing import Protocol
 
@@ -33,6 +34,13 @@ QUIET = (
     " they seem finished, move on to wrapping up. Do not repeat your last answer.)"
 )
 QUIET_TOOLS = {"record_details"}
+PLACEHOLDER_TIME = re.compile(
+    r"^(?:the )?(?:caller'?s? |prospect'?s? )?(?:preferred|desired|chosen|selected|any)?\s*"
+    r"(?:day|date|time|slot|window)(?:\s*(?:and|or|/)\s*(?:day|date|time|slot|window))?$"
+    r"|^(?:tbd|to be (?:determined|decided|confirmed)|not (?:yet )?(?:specified|known|given)|"
+    r"unknown|none|n/a)$",
+    re.I,
+)
 SILENT_SAVE = (
     "Saved quietly. Do not mention it and do not repeat or rephrase what you already said;"
     " if you had finished your answer, say nothing more and wait for the caller."
@@ -230,15 +238,27 @@ class Call:
             return {"saved": sorted(learned), "note": SILENT_SAVE}
         if name == "request_tour":
             when = " ".join(str(args.get("proposed_time", "")).split())
-            if not when:
-                return {"error": "ask the caller which day and time works for them"}
+            if not when or PLACEHOLDER_TIME.match(when):
+                return {"error": "ask the caller which specific day and time works for them"}
             notes = " ".join(str(args.get("notes", "")).split())
             tour = {"proposed_time": when, "notes": notes, "at": time.time()}
-            self.update_call(lambda call: {**call, "tour": tour})
-            tour_key = question_key("tour " + when)
-            if tour_key not in self.flagged:
-                self.flagged.add(tour_key)
-                self.flag(f"Tour request for {when} (to confirm)", notes)
+            tour_turn = {
+                "at": tour["at"],
+                "question": f"Tour request for {when} (to confirm)",
+                "answers": [],
+                "review": [f"Tour request for {when} (to confirm)"],
+                "reason": notes,
+            }
+
+            def save_tour(call):
+                turns = [
+                    t
+                    for t in call.get("turns", [])
+                    if not (t.get("review") and t["review"][0].startswith("Tour request for "))
+                ]
+                return {**call, "tour": tour, "turns": [*turns, tour_turn]}
+
+            self.update_call(save_tour)
             await self.transport.event({"type": "tool", "name": name, "args": tour})
             return {"recorded": True, "say": "The manager will confirm the tour time."}
         if name == "set_follow_up":

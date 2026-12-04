@@ -483,14 +483,42 @@ def fill(template: Path, fields: dict[str, str]) -> bytes:
 
 
 def sample_document(
-    folder: Path, spec: dict, slug: str, title: str, pages: list[list[str]]
+    folder: Path,
+    spec: dict,
+    slug: str,
+    title: str,
+    groups: list[list[tuple[str, str]]],
 ) -> dict:
     """Publish sample terms directly from the profile so the PDF and citations agree."""
+    pages: list[list[tuple[list[str], list[str], str, str]]] = []
+    for group in groups:
+        if not group:
+            continue
+        current: list[tuple[list[str], list[str], str, str]] = []
+        y = 651
+        for raw_heading, raw_text in group:
+            heading = " ".join(raw_heading.split())
+            text = " ".join(raw_text.split())
+            h_lines = simpleSplit(heading, "Helvetica-Bold", 12, 504)
+            t_lines = simpleSplit(text, "Helvetica", 11, 504)
+            needed = 14 * len(h_lines) + 3 + 14 * len(t_lines)
+            if y - needed < 57 and current:
+                pages.append(current)
+                current = []
+                y = 651
+            if y - needed < 57:
+                raise ValueError(f"{title}: {heading} does not fit on one page")
+            current.append((h_lines, t_lines, heading, text))
+            y -= needed + 12
+        if current:
+            pages.append(current)
+
     buffer = BytesIO()
     pdf = Canvas(buffer, pagesize=letter, invariant=True)
     pdf.setTitle(title)
     chunks = []
-    for page, keys in enumerate(pages, 1):
+    total = len(pages)
+    for page_no, entries in enumerate(pages, 1):
         pdf.setFillColor(HexColor("#1c3c34"))
         pdf.setFont("Helvetica-Bold", 20)
         pdf.drawString(54, 730, title)
@@ -501,26 +529,23 @@ def sample_document(
         pdf.setStrokeColor(HexColor("#9daaa6"))
         pdf.line(54, 673, 558, 673)
         y = 651
-        for key in keys:
-            text = spec["profile"]["details"][key]
-            heading = "Rent" if key == "rent" else LABELS[key]
-            lines = simpleSplit(text, "Helvetica", 11, 504)
-            if y - 15 - 14 * len(lines) < 57:
-                raise ValueError(f"{title}, page {page}: {heading} does not fit")
+        for h_lines, t_lines, heading, text in entries:
             pdf.setFillColor(HexColor("#1c3c34"))
             pdf.setFont("Helvetica-Bold", 12)
-            pdf.drawString(54, y, heading)
-            y -= 17
+            for line in h_lines:
+                pdf.drawString(54, y, line)
+                y -= 14
+            y -= 3
             pdf.setFillColor(HexColor("#242b29"))
             pdf.setFont("Helvetica", 11)
-            for line in lines:
+            for line in t_lines:
                 pdf.drawString(54, y, line)
                 y -= 14
             y -= 12
-            chunks.append({"section": "", "title": heading, "page": page, "text": text})
+            chunks.append({"section": "", "title": heading, "page": page_no, "text": text})
         pdf.setFont("Helvetica", 9)
         pdf.drawString(54, 39, "Sample information for LeadPulse")
-        pdf.drawRightString(558, 39, f"{page} / {len(pages)}")
+        pdf.drawRightString(558, 39, f"{page_no} / {total}")
         pdf.showPage()
     pdf.save()
     data = buffer.getvalue()
@@ -531,7 +556,7 @@ def sample_document(
         "title": title,
         "file": filename,
         "template": "",
-        "pages": len(pages),
+        "pages": total,
         "version": hashlib.sha256(data).hexdigest()[:12],
         "chunks": chunks,
     }
@@ -541,22 +566,65 @@ def sample_packet(folder: Path, spec: dict) -> list[dict]:
     profile = spec["profile"]
     Profile.model_validate(profile)
     (folder / "details.json").write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
+    details = profile["details"]
+
+    def entries(keys: list[str]) -> list[tuple[str, str]]:
+        return [
+            ("Rent" if key == "rent" else LABELS[key], details[key])
+            for key in keys
+            if details.get(key)
+        ]
+
+    qa_entries = [
+        (q["question"], q["answer"]) for q in profile.get("questions", []) if q.get("answer")
+    ]
+    guide_groups = [
+        entries(
+            ["application", "screening", "guarantor", "co_applicants", "lease_documents", "contact"]
+        )
+    ]
+    if qa_entries:
+        guide_groups.append(qa_entries)
     return [
         sample_document(
-            folder, spec, "rental-terms", f"{spec['name']} Sample Rental Terms",
+            folder,
+            spec,
+            "rental-terms",
+            f"{spec['name']} Sample Rental Terms",
             [
-                ["rent", "deposits", "fees", "utilities", "payment", "lease_term", "move_in_costs"],
-                ["unit_types", "location", "parking", "laundry", "furnishings", "amenities",
-                 "shared_spaces"],
-                ["pets", "quiet_hours", "smoking", "guests", "house_rules", "other"],
+                entries(
+                    [
+                        "rent",
+                        "deposits",
+                        "fees",
+                        "utilities",
+                        "payment",
+                        "lease_term",
+                        "move_in_costs",
+                    ]
+                ),
+                entries(
+                    [
+                        "unit_types",
+                        "location",
+                        "parking",
+                        "laundry",
+                        "furnishings",
+                        "amenities",
+                        "shared_spaces",
+                    ]
+                ),
+                entries(["pets", "quiet_hours", "smoking", "guests", "house_rules", "other"]),
             ],
         ),
         sample_document(
-            folder, spec, "application-guide", f"{spec['name']} Application Guide",
-            [["application", "screening", "guarantor", "co_applicants", "lease_documents",
-              "contact"]],
+            folder,
+            spec,
+            "application-guide",
+            f"{spec['name']} Application Guide",
+            guide_groups,
         ),
-    ]  # fmt: skip
+    ]
 
 
 def build(path: Path) -> dict:

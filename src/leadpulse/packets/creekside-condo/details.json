@@ -3,31 +3,31 @@
   "details": {
     "rent": "Monthly rent for the incoming roommate's private bedroom is $1,250, due on the 1st day of the month. The full condo rent is $2,200 and the current roommate's share is $950.",
     "deposits": "The incoming roommate's refundable security deposit is $750, due at signing. It is returned within 30 days after the tenancy ends and the keys are returned, less any lawful deductions itemized in writing.",
-    "fees": "There is no application, administrative or condo move-in fee in this demo.",
-    "utilities": "The owner includes water, sewer and trash in the rent. Both roommates split electricity, gas and internet equally.",
+    "fees": "There is no application, administrative, or condo HOA move-in fee in this demo. Late rent (after a 5-day grace period) or returned check fees follow the lease addendum ($50 late fee, $25 bounced check fee if applicable).",
+    "utilities": "The owner includes water, sewer and trash in the rent. Both roommates split Xcel Energy electricity and gas plus high-speed internet equally (typically about $75 to $110 per person per month combined, depending on season). You pay your half of shared utilities monthly when bills arrive per the household agreement.",
     "availability": "The private bedroom is available February 1, 2027. One current roommate will remain in the condo.",
-    "unit_types": "Unit 204 is a one-bedroom, one-bathroom condo of 817 square feet. The opening is for the only bedroom. The current roommate uses a sleeping nook in the living area.",
-    "lease_term": "The incoming roommate joins the current tenant as a co-tenant under an owner-approved written lease addendum for February 1, 2027 through January 31, 2028. The two roommates also sign a household agreement for their rent split and shared-space use.",
-    "location": "Central Boulder, Colorado, near Boulder Creek Path. The street address is shared for confirmed tours.",
-    "parking": "The condo has one assigned parking spot, used by the current roommate. The incoming roommate can use legal street parking subject to posted signs. Shared building bike storage is available.",
-    "laundry": "Both roommates share the in-unit washer and dryer.",
-    "pets": "No cats or dogs are allowed. Contact the manager for assistance-animal accommodations.",
-    "furnishings": "The private bedroom is unfurnished. The shared kitchen has a range, refrigerator, microwave and dishwasher.",
-    "amenities": "The condo has a small covered balcony, in-unit laundry and building bike storage.",
+    "unit_types": "Unit 204 is a second-floor one-bedroom, one-bathroom condo of 817 square feet. The opening is for the only bedroom (~11 by 12 feet, ~132 sq ft, with a reach-in closet, ceiling fan, and window). The current roommate uses a partitioned sleeping nook in the living area.",
+    "lease_term": "The incoming roommate joins the current tenant as a co-tenant under an owner-approved written lease addendum for February 1, 2027 through January 31, 2028. The two roommates also sign a household agreement for their rent split and shared-space use. Renewing or continuing month-to-month after January 31, 2028 requires 60 days' written notice and agreement from the owner and both roommates. Leaving early or subletting requires written owner and co-tenant approval.",
+    "location": "Central Boulder, Colorado, near Boulder Creek Path, Pearl Street, and bus routes to CU Boulder and downtown. The street address is shared for confirmed tours.",
+    "parking": "The condo has one assigned parking spot, used by the current roommate. The incoming roommate can use legal street parking subject to posted signs and city residential parking rules. Shared building bike storage is available. There is no on-site EV charger.",
+    "laundry": "Both roommates share the in-unit washer and dryer at no extra cost.",
+    "pets": "No cats or dogs are allowed, including visiting pets. Contact the manager for assistance-animal accommodations (service animals and emotional support animals are reviewed without pet fees).",
+    "furnishings": "The private bedroom is completely unfurnished (bring your own bed, desk, and dresser). The shared living and dining area is partially furnished by the current roommate (sofa, coffee table, and dining table with chairs), while the living-area sleeping nook holds the current roommate's bed behind a privacy curtain/screen. In the shared kitchen, the owner provides the range, refrigerator, microwave and dishwasher; cookware, dishes, utensils, and small countertop appliances belong to the current roommate and are shared or supplemented by household agreement.",
+    "amenities": "The condo has central heating, ceiling fans (no central air conditioning; portable window-vented AC units must follow HOA rules), a small covered balcony, in-unit laundry, lobby mailboxes/package area, and building bike storage.",
     "occupancy": "One roommate currently lives in the condo and will remain. One incoming roommate will rent the private bedroom. The current roommate sleeps in a nook in the living area.",
     "shared_spaces": "The incoming roommate gets the private bedroom. Both roommates share the condo's only bathroom, kitchen, laundry and balcony. The current roommate uses a sleeping nook in the living area, which remains shared during the day. The household agreement sets privacy and quiet times for that area.",
     "quiet_hours": "Quiet hours are 10 p.m. to 7 a.m. daily. Keep the living area quiet when the current roommate is using the sleeping nook.",
     "smoking": "Smoking and vaping are prohibited inside the condo and on the balcony.",
-    "guests": "Coordinate overnight guests in advance with your roommate. Longer stays require the property manager's written approval.",
-    "house_rules": "Keep the kitchen, bathroom and exit paths clear. Schedule use of the living area around the current roommate's sleeping hours.",
-    "tour_times": "Reply with your preferred time. The manager coordinates the showing with the current roommate, typically on weekday evenings or Saturday afternoons.",
-    "application": "Request the co-tenant application from the manager. The application has no fee and asks for ID, rental history and verifiable proof of ability to pay.",
-    "screening": "The owner reviews every incoming co-tenant with the same written screening criteria. Lawful verifiable income and rental assistance are accepted. The manager sends the approval and lease addendum.",
-    "guarantor": "The owner reviews guarantor requests as part of the co-tenant application.",
+    "guests": "Coordinate overnight guests in advance with your roommate (typically up to 2 nights per week). Longer stays require the property manager's written approval. Visiting pets are not allowed.",
+    "house_rules": "Keep the kitchen, bathroom and exit paths clear. Schedule use of the living area around the current roommate's sleeping hours. No painting, wall drilling, or lock changes without written owner consent. Report maintenance to the property manager (24/7 response for urgent leaks, heat, or lock issues; 24 hours' notice before routine entry).",
+    "tour_times": "Reply with your preferred time. The manager coordinates the showing with the current roommate, typically on weekday evenings or Saturday afternoons. Live video walkthroughs and proxy tours (a friend touring on your behalf with advance notice) are welcome, though you submit your own application and ID.",
+    "application": "Step-by-step process: (1) Tour in person or by video, (2) Request and submit the free co-tenant application from the manager with photo ID, rental history, and proof of ability to pay (typically gross income around 2.5x to 3x your $1,250 share), (3) Owner reviews in 1 to 2 business days, (4) Sign the addendum and household agreement, (5) Pay move-in funds and confirm renter's insurance before keys.",
+    "screening": "The owner reviews every incoming co-tenant with the same written screening criteria (income, credit, and eviction check; no application fee). Lawful verifiable income and rental assistance are accepted (considered against your $1,250 share). Applicants without standard credit history or SSN may qualify with alternative proof of funds, student financial aid, or a guarantor.",
+    "guarantor": "The owner reviews guarantor requests as part of the co-tenant application. Guarantors typically verify income around 4x to 5x the $1,250 share and sign a guaranty addendum.",
     "co_applicants": "One current roommate will stay and one incoming roommate will join. The owner, current tenant and incoming co-tenant sign the addendum. The household agreement records the two rent shares and shared-space rules.",
-    "payment": "The incoming roommate pays the owner through the resident portal or by check, as the addendum specifies.",
-    "lease_documents": "The demo packet includes sample rental terms and an application guide. The owner provides the written lease addendum and household agreement before signing.",
-    "move_in_costs": "The first month's $1,250 rent share and $750 security deposit total $2,000 before keys. The manager coordinates a walk-through with both roommates and documents the bedroom and common areas.",
+    "payment": "The incoming roommate pays their $1,250 rent share and $750 deposit to the owner through the online resident portal (free ACH bank transfer; card payments carry a portal fee) or by check/money order, as the addendum specifies. No cash. Utility shares are settled monthly between roommates.",
+    "lease_documents": "The demo packet includes sample rental terms and an application guide. After approval, the owner provides the written lease addendum and household agreement for e-signature before signing, and the $750 deposit holds the bedroom.",
+    "move_in_costs": "The first month's $1,250 rent share and $750 security deposit total $2,000 before keys. Mid-month move-ins are prorated daily. Renter's insurance with $100,000 liability is required before move-in. The manager coordinates a walk-through with both roommates and documents the bedroom and common areas.",
     "contact": "Reply to the listing to reach the property manager for tours, the co-tenant application or maintenance requests.",
     "other": "The demo assumes a valid Boulder long-term rental license, owner and condo association approval, and that the sleeping layout meets applicable occupancy, egress and life-safety requirements."
   },
@@ -44,7 +44,59 @@
     {
       "room": "Private bedroom",
       "status": "available",
-      "notes": "Exclusive bedroom use. Bathroom shared with the current roommate."
+      "notes": "~11x12 ft (~132 sq ft) unfurnished bedroom with reach-in closet and window. Bathroom shared with the current roommate."
+    }
+  ],
+  "questions": [
+    {
+      "id": "furnishings-living-kitchen",
+      "question": "Is the living room or kitchen furnished, or do I need to buy furniture and cookware?",
+      "answer": "Your private bedroom is completely unfurnished (bring a bed and bedroom furniture). The living and dining area is partially furnished by the current roommate (sofa, coffee table, dining set), with the current roommate's bed in a curtained sleeping nook. The owner provides major kitchen appliances (range, fridge, microwave, dishwasher); cookware and dishes belong to the current roommate and are shared or supplemented by household agreement."
+    },
+    {
+      "id": "rental-process-steps",
+      "question": "What is the step-by-step rental process and how long does approval take?",
+      "answer": "First, schedule an in-person or video tour. Next, request the free co-tenant application from the manager and submit photo ID, rental history, and proof of income (around 2.5x to 3x your $1,250 share). Owner review takes 1 to 2 business days. Once approved, you, the current roommate, and the owner sign the lease addendum and household agreement, and you pay $2,000 ($1,250 first month + $750 deposit) and provide renter's insurance before key pickup."
+    },
+    {
+      "id": "utilities-split-pay",
+      "question": "What utilities do we split, how much do they run, and how are they paid?",
+      "answer": "Water, sewer, and trash are included in rent. You and the current roommate split Xcel Energy electricity/gas and high-speed internet 50/50—typically around $75 to $110 per person per month. You settle your half monthly when bills arrive per the household agreement, while your $1,250 rent share goes directly to the owner via the online portal or check."
+    },
+    {
+      "id": "proxy-video-tours",
+      "question": "Can a friend tour the condo for me, or can I do a video tour?",
+      "answer": "Yes. Live video walkthroughs and proxy tours by a friend or relative are available when coordinated in advance with the manager and current roommate. Each applicant still submits their own application and photo ID directly."
+    },
+    {
+      "id": "early-exit-sublet",
+      "question": "What if I need to move out early or what happens at the end of the lease?",
+      "answer": "The co-tenant addendum runs February 1, 2027 through January 31, 2028. Leaving early or subletting requires written consent from both the owner and the remaining co-tenant, plus screening of an approved replacement. Renewals or continuing month-to-month after January 31, 2028 require 60 days' written notice and mutual agreement."
+    },
+    {
+      "id": "proration-insurance-fees",
+      "question": "Is rent prorated mid-month, is renter's insurance required, and are there late fees?",
+      "answer": "Yes, mid-month move-ins are prorated daily. Renter's insurance with $100,000 liability is required prior to receiving keys. There is no application, admin, or HOA move-in fee; per the addendum, a $50 late fee applies after a 5-day grace period and a $25 fee applies for returned checks."
+    },
+    {
+      "id": "no-credit-vouchers",
+      "question": "What if I am a student, self-employed, use rental assistance, or have no U.S. credit score?",
+      "answer": "Lawful verifiable income and rental assistance are accepted, and screening looks at your $1,250 rent share. Students, self-employed applicants, or applicants without U.S. credit/SSN can provide offer letters, bank statements, financial aid documentation, an ITIN, or a qualified guarantor."
+    },
+    {
+      "id": "parking-ev-bikes",
+      "question": "Where do I park, is there guest parking or EV charging, and where do bikes and packages go?",
+      "answer": "The single assigned parking space is used by the current roommate; the incoming roommate and guests use legal street parking subject to Boulder posted signs and time limits. There is no on-site EV charger to charge electric cars. Shared building bike storage and lobby mailboxes/package areas are included."
+    },
+    {
+      "id": "ac-repairs-alterations",
+      "question": "Is there air conditioning, can I hang things on the walls, and how do repairs work?",
+      "answer": "The condo has central heating and ceiling fans, but no central AC (portable window-vented AC must comply with HOA rules). Do not paint, drill large mounts, or change locks without written owner consent. Report repairs to the property manager (24/7 emergency response; 24 hours' notice for routine entry)."
+    },
+    {
+      "id": "assistance-animals",
+      "question": "Are assistance animals (service animals or ESAs) allowed even though pets are not?",
+      "answer": "No cats or dogs (including visiting pets) are allowed. Assistance animals (service animals and emotional support animals) are not pets; contact the property manager for a reasonable accommodation review with no pet fee or pet deposit."
     }
   ]
 }

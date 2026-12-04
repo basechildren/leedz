@@ -3,33 +3,33 @@
   "details": {
     "rent": "Monthly rent for the entire house is $3,850, due on the 1st day of the month. The tenant rents the whole home directly from the owner under one lease.",
     "deposits": "The refundable security deposit is $3,850, due at signing. The deposit balance is returned within 21 days after move-out with an itemized statement of any deductions.",
-    "fees": "There is no application fee, administrative fee, parking fee or late fee in this demo.",
-    "utilities": "The owner pays for garbage, recycling, compost collection and routine yard service. The tenant pays for water, electricity, gas and internet for the entire home. Water service is from the Alameda County Water District, and gas and electricity are from PG&E.",
+    "fees": "There is no application fee, administrative fee, parking fee, pet fee, or late fee in this demo.",
+    "utilities": "The owner pays for garbage, recycling, compost collection and routine bi-weekly yard service. The tenant sets up and pays for Alameda County Water District water, PG&E gas and electricity (typically about $180 to $290 per month combined depending on household size and AC use), and internet (AT&T fiber and Xfinity cable are available).",
     "availability": "The whole house is vacant and available February 1, 2027.",
-    "unit_types": "A detached single-family home of about 1,620 square feet with three bedrooms and two bathrooms. The lease covers the entire house, garage and fenced backyard.",
-    "lease_term": "The owner offers a direct 12-month residential lease from February 1, 2027 through January 31, 2028. Any renewal is agreed in writing.",
-    "location": "The home is in the Warm Springs neighborhood of Fremont, in Alameda County, California. Warm Springs / South Fremont BART Station serves the area. The street address is shared for confirmed tours.",
-    "parking": "The tenant has exclusive use of the two-car garage and driveway. Legal street parking is subject to posted signs.",
-    "laundry": "The home has a private laundry area with a washer and dryer included.",
-    "pets": "One cat or one dog may be approved in writing. There is no pet rent or pet deposit. Contact the owner for assistance-animal accommodations.",
-    "furnishings": "The home is unfurnished. A working range, refrigerator, dishwasher, washer and dryer are included.",
-    "amenities": "The home has central heat and air conditioning, a fenced backyard, an attached garage and a covered patio.",
+    "unit_types": "A detached single-family home of about 1,620 square feet with three bedrooms (primary suite plus two guest bedrooms) and two bathrooms. The lease covers the entire house, attached two-car garage and fenced backyard.",
+    "lease_term": "The owner offers a direct 12-month residential lease from February 1, 2027 through January 31, 2028. Any renewal or month-to-month continuation requires 30 days' written notice and mutual agreement. Subletting, short-term rentals (such as Airbnb), or early lease termination require the owner's prior written consent.",
+    "location": "The home is in the Warm Springs neighborhood of Fremont, in Alameda County, California. Warm Springs / South Fremont BART Station, parks, schools, and groceries are nearby. The street address is shared for confirmed tours.",
+    "parking": "The tenant has exclusive use of the attached two-car garage and private driveway (4 off-street spaces total). Legal street parking is subject to posted signs. The garage has standard 120V outlets (Level 1 EV trickle charging); installing a 240V Level 2 EV charger requires the owner's written approval.",
+    "laundry": "The home has a private indoor laundry area with a washer and dryer included at no extra cost.",
+    "pets": "One cat or one dog may be approved in writing. There is no pet rent or pet deposit. Assistance animals are not pets and are always welcome—contact the owner for accommodations. Ask the owner in advance before bringing more than one pet or extended visiting pets.",
+    "furnishings": "The home is unfurnished. A working gas range, oven, refrigerator, dishwasher, washer and dryer are included.",
+    "amenities": "The home has central heating and central air conditioning, a fenced private backyard, an attached two-car garage with opener remotes, and a covered patio.",
     "occupancy": "The home is vacant, with no current tenants or roommates. The tenant has exclusive use of the whole home.",
     "shared_spaces": "The kitchen, bathrooms, laundry, garage and backyard are for the tenant's exclusive use.",
     "quiet_hours": "Keep outdoor noise low from 10 p.m. to 7 a.m. daily.",
-    "smoking": "Smoking and vaping are prohibited inside the home.",
-    "guests": "Overnight guests are permitted under the lease. Ask the owner to approve extended stays or a change to who lives in the home.",
-    "house_rules": "Report repairs to the owner. The owner schedules routine yard service and coordinates access in advance.",
-    "tour_times": "Reply with two preferred tour times. The owner confirms showings on weekday afternoons or Saturday mornings.",
-    "application": "Request the whole-home rental application from the owner. There is no application fee. Provide ID, rental history and verifiable proof of ability to pay through the application channel supplied by the owner.",
-    "screening": "The owner uses the same written screening criteria for each application. Lawful verifiable income and rental assistance are accepted. When rental assistance applies, screening considers the applicant's share of rent.",
-    "guarantor": "Ask the owner to review a proposed guarantor before signing.",
-    "co_applicants": "The owner signs one lease for the entire home. The owner reviews any request to add a lease signer or an occupant.",
-    "payment": "Pay the owner by check, money order or optional electronic transfer. The payment recipient and mailing address are in the written lease.",
-    "lease_documents": "The demo packet includes sample rental terms and an application guide. The owner provides the direct residential lease and required property disclosures before signing.",
-    "move_in_costs": "The first month's $3,850 rent and $3,850 deposit total $7,700 before keys. The owner provides a move-in checklist, dated condition photos and garage remotes.",
+    "smoking": "Smoking and vaping are prohibited inside the home and garage.",
+    "guests": "Overnight guests are permitted under the lease (generally up to 14 days per stay). Ask the owner in writing to approve extended stays or adding a permanent occupant to the home.",
+    "house_rules": "Tenants handle routine light bulb, smoke-detector battery, and HVAC air filter replacements, and water the backyard lawn/planters between routine owner-provided yard visits. No painting, heavy wall anchors, or lock changes without written consent. Report repairs promptly to the owner (24/7 emergency response for urgent leaks, heating, or lockouts; 24 hours' written notice for non-emergency entry).",
+    "tour_times": "Reply with two preferred tour times. The owner confirms showings on weekday afternoons or Saturday mornings. Live video tours and proxy tours (a friend touring on your behalf with advance notice) are available.",
+    "application": "Request the whole-home rental application from the owner. There is no application fee. Provide photo ID, rental history and verifiable proof of ability to pay (typically combined gross monthly income around 3x the $3,850 rent). Decisions take 1 to 2 business days.",
+    "screening": "The owner uses the same written screening criteria for each adult applicant (18+): photo ID, income verification, rental history, and credit/eviction screening. Lawful verifiable income and rental assistance are accepted; when rental assistance applies, screening considers the applicant's share of rent. Applicants without standard U.S. credit or SSN may supply bank statements, offer letters, or a guarantor.",
+    "guarantor": "Ask the owner to review a proposed guarantor before signing. Guarantors submit ID and income verification (typically around 5x rent) and sign a guaranty addendum.",
+    "co_applicants": "The owner signs one lease for the entire home. Co-applicants or roommates may combine incomes to meet the 3x rent requirement; every adult resident (18+) applies and signs the lease, and all signers are jointly responsible. Ask the owner to review any request to add an occupant later.",
+    "payment": "Pay the owner rent and deposit by check, money order or optional electronic transfer (ACH/bank transfer). No cash. The payment recipient and instructions are in the written lease.",
+    "lease_documents": "The demo packet includes sample rental terms and an application guide. After approval, the owner provides the direct residential lease, lead/hazard disclosures, and move-in checklist for signing; the $3,850 deposit is due within 48 hours of approval to hold the home.",
+    "move_in_costs": "The first month's $3,850 rent and $3,850 refundable deposit total $7,700 before keys. Mid-month move-ins are prorated daily based on a 30-day month. Renter's insurance ($100,000 liability) is recommended before move-in. The owner provides a move-in checklist, dated condition photos and garage remotes.",
     "contact": "Reply to the listing to reach the owner for tours, applications and maintenance.",
-    "other": "The fictional house was built in 1999. The demo assumes working smoke and carbon monoxide alarms."
+    "other": "The fictional house was built in 1999 (after 1978, so no lead-based paint disclosure is required). Mail and packages go to the street mailbox and front porch. The demo assumes working smoke and carbon monoxide alarms."
   },
   "units": [
     {
@@ -38,6 +38,53 @@
       "baths": "2 private bathrooms",
       "price": "$3,850/mo",
       "available": "Feb 1, 2027"
+    }
+  ],
+  "questions": [
+    {
+      "id": "utilities-and-yard",
+      "question": "Which utilities do I set up in my name, what do they cost, and how does yard service work?",
+      "answer": "The owner pays garbage, recycling, compost, and routine bi-weekly yard maintenance (with advance access notice). You set up water (Alameda County Water District), electricity and gas (PG&E), and internet in your own name—water, gas, and electric typically run around $180 to $290/month combined depending on household size and AC usage."
+    },
+    {
+      "id": "ev-charging-garage",
+      "question": "Can I charge an electric vehicle (EV) in the garage?",
+      "answer": "Yes for Level 1 charging: parking inside the attached two-car garage includes standard 120V outlets so you can charge an EV at trickle speed. Installing a hardwired or 240V Level 2 EV charger requires the owner's prior written approval."
+    },
+    {
+      "id": "pets-and-breeds",
+      "question": "What pets are allowed, are there pet fees, and what about multiple pets or assistance animals?",
+      "answer": "One cat or one dog may be approved in writing with no pet rent or pet deposit. Assistance animals (service animals and emotional support animals) are always welcome without pet fees. If you have more than one pet, ask the owner to review an exception."
+    },
+    {
+      "id": "coapplicants-income",
+      "question": "Can roommates or partners combine income to qualify, and who must apply?",
+      "answer": "Yes. Combined gross income of co-applicants is counted toward the ~3x rent requirement ($11,550/month). Every adult occupant (18+) completes the free application, provides photo ID, and signs the single joint lease."
+    },
+    {
+      "id": "proxy-video-tours",
+      "question": "Can a friend tour the house for me, or can I schedule a video walkthrough?",
+      "answer": "Yes. Both live video tours and proxy tours (a friend viewing in person with advance notice to the owner) are available. Every adult applicant still completes their own application and ID verification."
+    },
+    {
+      "id": "early-break-sublet",
+      "question": "Can I sublet, run Airbnb, or break the 12-month lease early?",
+      "answer": "Short-term rentals like Airbnb are not allowed. Subletting or terminating the lease early requires the owner's prior written consent; if you need to leave early, contact the owner to discuss a qualified replacement tenant or lease-break terms."
+    },
+    {
+      "id": "proration-movein-total",
+      "question": "Is rent prorated if I move in mid-month, and how much is due upfront?",
+      "answer": "Yes, mid-month move-ins are prorated daily based on a 30-day month. Before key pickup, the first month's $3,850 rent (or prorated portion) plus the $3,850 refundable deposit ($7,700 total for a full month) are due, with $0 application fee."
+    },
+    {
+      "id": "no-credit-vouchers",
+      "question": "Are housing vouchers accepted, or what if I am self-employed or lack U.S. credit history?",
+      "answer": "Yes. Lawful verifiable income and rental assistance (vouchers) are accepted, with screening based on the tenant's share of rent. Self-employed applicants or applicants without U.S. credit/SSN may provide tax returns, bank statements, offer letters, or a proposed guarantor."
+    },
+    {
+      "id": "repairs-alterations-ac",
+      "question": "Does the house have AC, who handles repairs, and can I paint or mount a TV?",
+      "answer": "The home has central heating and central AC. Report repairs to the owner (24/7 emergency response; 24 hours' notice before routine entry); tenants replace light bulbs, detector batteries, and HVAC filters. Do not paint, drill heavy wall mounts, or change locks without written owner consent."
     }
   ]
 }

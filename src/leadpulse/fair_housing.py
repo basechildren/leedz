@@ -51,12 +51,16 @@ SELF = re.compile(
     r"as an?|for my|bring my|bringing my)\s+(?:an?\s+|two\s+|\d+\s+)?(?:\w+\s+)?)$",
     re.I,
 )
-# Private regardless of trait: names and contact details of residents.
+# Private regardless of trait: names, contact details, and personal history/tenure of residents.
+_RESIDENT = r"(?:roommates?|housemates?|flatmates?|tenants?|residents?|neighbou?rs?|occupants?)"
 CONTACT = re.compile(
-    r"\b(?:names?|phone numbers?|numbers?|emails?|contact (?:info|details)|instagram|socials?)\b"
-    r".{0,30}\b(?:roommates?|housemates?|tenants?|residents?|neighbou?rs?|occupants?)\b"
-    r"|\b(?:roommates?|housemates?|tenants?|residents?|neighbou?rs?|occupants?)(?:'s?)?\s+"
-    r"(?:names?|phone numbers?|emails?|contact (?:info|details))\b",
+    rf"\b(?:names?|phone numbers?|numbers?|emails?|contact (?:info|details)|instagram|socials?)\b"
+    rf".{{0,30}}\b{_RESIDENT}\b"
+    rf"|\b{_RESIDENT}(?:'s?)?\s+"
+    rf"(?:names?|phone numbers?|emails?|contact (?:info|details)|jobs?|majors?|workplaces?)\b"
+    rf"|\bhow long\b.{{0,35}}\b{_RESIDENT}\b.{{0,25}}\b(?:live|lived|living|stay|stayed|been)\b"
+    rf"|\bwhen did\b.{{0,30}}\b{_RESIDENT}\b.{{0,20}}\bmove in\b"
+    rf"|\b(?:where|what)\b.{{0,25}}\b{_RESIDENT}\b.{{0,25}}\b(?:work|do for a living|study)\b",
     re.I,
 )
 _STORED = _TRAITS.removesuffix("|" + _AGE)

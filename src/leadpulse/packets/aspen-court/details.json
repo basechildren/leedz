@@ -17,7 +17,7 @@
     "smoking": "No smoking or vaping anywhere on the property, including balconies.",
     "guests": "Guests may stay up to 48 hours at a time; longer stays need the landlord's written approval.",
     "house_rules": "Grills only on the rooftop deck. Trash and recycling go to the enclosure by the parking lot. Maintenance requests go through the resident portal; emergencies are answered 24/7.",
-    "tour_times": "In-person tours Monday to Friday 10 am to 6 pm and Saturday 10 am to 2 pm; self-guided and video tours are also available. Tell us a day and time and the property manager confirms by email.",
+    "tour_times": "In-person tours Monday to Friday 10 am to 6 pm and Saturday 10 am to 2 pm; self-guided, proxy (friend touring for you with advance notice), and video tours are also available. Tell us a day and time and the property manager confirms by email.",
     "application": "Apply online or with the one-page Rental Application. Each adult applies and pays the $45 fee. We ask for a photo ID, proof of income of about 3 times the rent (pay stubs or an offer letter), rental history and references. A credit and background check is run; decisions usually take 1 to 2 business days. The lease is signed and the $900 deposit paid to hold the unit.",
     "contact": "The property manager answers email within one business day and is in the office Monday to Friday 9 am to 5 pm.",
     "other": "Renter's insurance with at least $100,000 liability is required. The building was built after 1978. Storage lockers are $25 a month when available. Reasonable accommodations and modifications are available on request. Early termination: 60 days' notice and a fee of one month's rent, or find an approved replacement resident.",
@@ -37,6 +37,28 @@
       "baths": "1",
       "price": "$1,850/mo",
       "available": "Feb 1, 2027"
+    }
+  ],
+  "questions": [
+    {
+      "id": "proxy-tour",
+      "question": "Can a friend tour the apartment for me, or can I do a virtual tour?",
+      "answer": "Yes. Self-guided tours, live video tours, and proxy tours (a friend attending in person with advance notice and their name) are available Monday to Friday 10 am to 6 pm and Saturday 10 am to 2 pm. Each adult applicant still submits their own application and ID directly."
+    },
+    {
+      "id": "ev-charging",
+      "question": "Is there EV charging on site?",
+      "answer": "There are currently no EV charging stations to charge electric cars in the surface parking lot, and extension cords cannot be run from apartments. Public Level 2 charging is available nearby in downtown Boulder."
+    },
+    {
+      "id": "alterations-repairs",
+      "question": "Can I paint or mount a TV, and how are repairs and entry notices handled?",
+      "answer": "Painting or major wall alterations require the landlord's written consent (small picture nails and removable hooks are fine). Maintenance requests go through the resident portal with 24/7 emergency response and advance written notice before routine entry."
+    },
+    {
+      "id": "vouchers-assistance",
+      "question": "Do you accept housing vouchers or rental assistance, and what about visiting pets?",
+      "answer": "Lawful verifiable income and rental assistance are accepted, and screening considers the applicant's share of rent. Visiting dogs or unapproved pets are not allowed; assistance animals are welcome on request without pet fees or pet deposits."
     }
   ]
 }

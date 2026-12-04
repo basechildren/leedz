@@ -16,7 +16,7 @@
     "quiet_hours": "Quiet hours are 10 pm to 7 am.",
     "smoking": "No smoking or vaping anywhere in the building.",
     "guests": "Guests may stay up to 7 days a month without the owner's written consent. Occupancy is limited to 2 people who sign the agreement.",
-    "tour_times": "Tours on weekdays 5 pm to 7 pm and Sundays noon to 4 pm. Tell us a time and the property manager confirms by email.",
+    "tour_times": "Tours on weekdays 5 pm to 7 pm and Sundays noon to 4 pm; live video tours and proxy tours (a friend touring for you with advance notice) are also available. Tell us a time and the property manager confirms by email.",
     "application": "Fill in and sign the one-page Rental Application. Each adult applies and pays the $35 fee, with a photo ID, proof of income of about 3 times the rent, rental history and references.",
     "contact": "The owner answers email within one business day.",
     "unit_types": "Maple Flats has 8 flats, mostly 1-bedrooms around $2,250 and two studios around $1,800. Flat 3, a 1-bedroom, is open now.",
@@ -35,6 +35,28 @@
       "baths": "1",
       "price": "$2,250/mo",
       "available": "Now"
+    }
+  ],
+  "questions": [
+    {
+      "id": "proxy-tour",
+      "question": "Can a friend tour Flat 3 for me, or can I do a video walkthrough?",
+      "answer": "Yes. Live video walkthroughs and proxy tours (a friend viewing in person with advance notice to the manager) are welcome during tour hours. Each adult applicant still completes their own application and ID check."
+    },
+    {
+      "id": "hvac-repairs",
+      "question": "Is there air conditioning, and how are repairs and notice before entry handled?",
+      "answer": "The building has radiator/central heating and large windows, with no central air conditioning; portable AC units require owner approval. Tenants replace light bulbs and smoke-detector batteries; report all other repairs to the owner (24/7 emergency response; 24 hours' written notice before non-emergency entry)."
+    },
+    {
+      "id": "early-move-out-vouchers",
+      "question": "How much notice do I give to move out, and are housing vouchers accepted?",
+      "answer": "Under the month-to-month agreement, either side may end the tenancy with 30 days' written notice. Lawful verifiable income and rental assistance (vouchers) are accepted, and screening considers the applicant's share of rent."
+    },
+    {
+      "id": "renters-insurance-packages",
+      "question": "Is renter's insurance required, and where are packages and mail delivered?",
+      "answer": "Renter's insurance is strongly recommended to cover your personal belongings and liability. Mailboxes and package delivery are inside the secured main foyer."
     }
   ]
 }

@@ -3,33 +3,33 @@
   "details": {
     "rent": "Monthly room rent is $1,695 for the Master Suite, $1,195 for Standard Room 1, $1,250 for Standard Room 2, $1,325 for Standard Room 3, $1,395 for Extended Room 1 and $1,450 for Extended Room 2. Each rate is for one room. Rent is due on the 1st day of the month.",
     "deposits": "Each room has a refundable security deposit equal to its monthly rent, due at signing. The deposit balance is returned within 21 days after move-out with an itemized statement of any deductions.",
-    "fees": "There is no application fee, administrative fee, parking fee or late fee in this demo.",
-    "utilities": "Xfinity Wi-Fi and garbage, recycling and compost collection are included in the rent and paid for by the landlord. The house has shared meters, so the master tenant shares copies of the Alameda County Water District water bill and the PG&E electricity and gas bills and splits the actual charges equally among the tenants in occupied rooms. Vacant rooms are not counted and there is no markup.",
+    "fees": "There is no application fee, administrative fee, parking fee, or late fee in this demo.",
+    "utilities": "Xfinity Wi-Fi and garbage, recycling and compost collection are included in the rent and paid for by the landlord. The house has shared meters, so the master tenant shares copies of the Alameda County Water District water bill and the PG&E electricity and gas bills monthly before the 1st, and splits the actual charges equally among the tenants in occupied rooms (typically about $65 to $95 per occupied room per month, depending on season and occupancy). Vacant rooms are not counted and there is no markup. Tenants pay their monthly utility share to the master tenant alongside rent using the same payment methods.",
     "availability": "Four rooms are available February 1, 2027: Master Suite, Standard Room 2, Standard Room 3 and Extended Room 2. Standard Room 1 and Extended Room 1 are occupied.",
-    "unit_types": "One detached single-family house of about 2,480 square feet with four original bedrooms, two extended rooms in a rear addition and three bathrooms. The extension is assumed to be approved for sleeping use in this demo. All six rooms share one kitchen.",
-    "lease_term": "Each available room is offered under an individual fixed-term sublease from February 1, 2027 through January 31, 2028. The owner has given written consent for these subleases in the demo. The master tenant collects the room rent, lives off-site and remains responsible for the main lease to the owner. Renewals require written agreement and cannot extend past the main lease.",
-    "location": "Central Fremont in Alameda County, California. Fremont BART Station is about a 12-minute walk away (a demo estimate), with trains across the Bay Area. The street address is shared for confirmed tours.",
-    "parking": "Two driveway parking spots and legal street parking are shared by all tenants on a first-come, first-served basis. There are no reserved spots or parking fees. Posted signs, time limits and street-sweeping rules apply.",
+    "unit_types": "One detached single-family house of about 2,480 square feet with four original bedrooms, two extended rooms in a rear addition and three bathrooms. The extension is assumed to be approved for sleeping use in this demo. Room sizes and features explain the price differences: Master Suite (~260 sq ft upstairs, walk-in closet, dual windows, private en suite bathroom); Standard Room 1 (~115 sq ft interior room, reach-in closet, shared hall bathroom); Standard Room 2 (~125 sq ft front-facing room, reach-in closet, single window, shared hall bathroom); Standard Room 3 (~150 sq ft corner room, larger double closet, two side-yard windows, shared hall bathroom); Extended Room 1 (~175 sq ft rear-addition room, patio door, shared rear bathroom); Extended Room 2 (~195 sq ft quiet rear corner room, storage nook, backyard view, shared rear bathroom). All six rooms share one kitchen.",
+    "lease_term": "Each available room is offered under an individual fixed-term sublease from February 1, 2027 through January 31, 2028. The owner has given written consent for these subleases in the demo. The master tenant collects the room rent, lives off-site and remains responsible for the main lease to the owner. Renewals require 30 days' written notice and agreement and cannot extend past the main lease. Early termination or subletting requires written approval from the master tenant and owner.",
+    "location": "Central Fremont in Alameda County, California. Fremont BART Station is about a 12-minute walk away (a demo estimate), with trains across the Bay Area, plus nearby groceries and parks. The street address is shared for confirmed tours.",
+    "parking": "Two driveway parking spots and legal street parking are shared by all tenants on a first-come, first-served basis. There are no reserved spots or parking fees. Posted signs, time limits and Tuesday street-sweeping rules apply. There is no on-site EV charger (extension cords may not run from windows or across walkways). Bicycles may be parked on the covered side patio rack.",
     "laundry": "All tenants share the in-house laundry room with a washer and dryer. There is no per-load fee.",
-    "pets": "No cats or dogs are allowed. Contact the master tenant for assistance-animal accommodations.",
-    "furnishings": "All rooms are unfurnished. The common living room has a sofa and dining table.",
-    "amenities": "The house has central heating, a shared backyard patio, a dishwasher, a working range and a full-size refrigerator.",
-    "occupancy": "Two tenants currently live in the home, in Standard Room 1 and Extended Room 1. Four rooms are open. The master tenant manages the subleases and lives off-site.",
-    "shared_spaces": "Only the Master Suite has a private en suite bathroom. Standard Rooms 1, 2 and 3 share the hall bathroom with one another. Extended Rooms 1 and 2 share the rear bathroom with one another. All tenants share the laundry room, kitchen, refrigerator, common-area cabinets, dining area and living room.",
+    "pets": "No cats or dogs are allowed, including visiting pets. Contact the master tenant for assistance-animal accommodations (service animals and emotional support animals are reviewed without pet fees).",
+    "furnishings": "All bedrooms are unfurnished and each room door has its own keyed privacy lock. The common living room has a sofa, coffee table and dining table. The shared kitchen has major appliances, and tenants bring their own cookware and dishes or share by mutual agreement.",
+    "amenities": "The house has central heating (no central air conditioning; portable AC units require master tenant approval for electrical load), a shared backyard patio, a dishwasher, a working range, a full-size refrigerator, and assigned pantry and refrigerator shelf space for each room.",
+    "occupancy": "Two tenants currently live in the home, in Standard Room 1 and Extended Room 1. Four rooms are open. Each room sublease is for one occupant. The master tenant manages the subleases and lives off-site.",
+    "shared_spaces": "Only the Master Suite has a private en suite bathroom. Standard Rooms 1, 2 and 3 share the hall bathroom with one another. Extended Rooms 1 and 2 share the rear bathroom with one another. All tenants share the laundry room, kitchen, refrigerator, assigned common-area cabinets, dining area and living room.",
     "quiet_hours": "Quiet hours are 10 p.m. to 7 a.m. daily.",
-    "smoking": "Smoking and vaping are prohibited inside the house.",
-    "guests": "Overnight guests may stay up to two nights in a rolling seven-day period. Ask the master tenant for written approval for a longer stay.",
-    "house_rules": "Clean the kitchen after use, keep exits and halls clear and rotate common-area chores. Report repairs to the master tenant, who coordinates with the owner.",
-    "tour_times": "Reply with your preferred room and two tour times. The master tenant confirms tours, usually on weekday evenings or Saturday mornings.",
-    "application": "Request an application for a specific available room from the master tenant. There is no application fee. Submit ID, rental history and verifiable proof of ability to pay through the application channel the master tenant provides.",
-    "screening": "The same written criteria apply to all applicants for a room. Lawful verifiable income and rental assistance are accepted. When rental assistance applies, screening considers the applicant's share of rent.",
-    "guarantor": "Ask the master tenant to review a proposed guarantor before signing.",
-    "co_applicants": "Each room has its own written agreement and rate. Ask the master tenant to review any proposed change to who will live in or sign for a room.",
-    "payment": "The master tenant accepts rent and the deposit by check, money order or optional electronic transfer. The payment recipient and mailing address are provided in the written sublease.",
-    "lease_documents": "The demo packet includes sample rental terms and an application guide. The written room sublease identifies the room, bathroom rights, shared spaces, parking, utility split, payment instructions and owner consent. The lead-based paint disclosure is provided with it.",
-    "move_in_costs": "Budget the first month's room rent plus a refundable deposit equal to one month's room rent. There is no prepaid last month's rent. The master tenant supplies keys, a move-in checklist and dated condition photos.",
+    "smoking": "Smoking and vaping are prohibited inside the house and within 20 feet of doors and windows.",
+    "guests": "Overnight guests may stay up to two nights in a rolling seven-day period. Ask the master tenant for written approval for a longer stay. Visiting pets are not permitted.",
+    "house_rules": "Clean the kitchen after use, store food on your assigned shelves, keep exits and halls clear, and rotate weekly common-area chores. No painting, wall drilling, or lock changes without written consent (small removable picture strips are fine). Report repairs to the master tenant, who coordinates with the owner (24/7 response for urgent leaks, heat, or lock issues; 24 hours' written notice for non-emergency entry).",
+    "tour_times": "Reply with your preferred room and two tour times. The master tenant confirms tours, usually on weekday evenings or Saturday mornings. Live video walkthroughs and proxy tours (a friend touring on your behalf with advance notice and their name) are welcome, though each applicant must submit their own application and ID directly.",
+    "application": "Request an application for a specific available room from the master tenant. There is no application fee. Submit photo ID, rental history and verifiable proof of ability to pay (typically gross monthly income around 2.5x to 3x the room rent, or alternative proof). Decisions usually take 2 to 3 business days.",
+    "screening": "The same written criteria apply to all applicants for a room. Lawful verifiable income and rental assistance (such as housing vouchers) are accepted. When rental assistance applies, screening considers the applicant's share of rent. Applicants without U.S. credit history or an SSN may submit an offer letter, bank statements, financial aid, or a proposed guarantor.",
+    "guarantor": "Ask the master tenant to review a proposed guarantor before signing. Guarantors typically show income around 4x to 5x the room rent, submit ID and income verification, and sign a guaranty addendum.",
+    "co_applicants": "Each room has its own written agreement and rate for one resident. Ask the master tenant to review any proposed change to who will live in or sign for a room, or a replacement subtenant if you need to move out early.",
+    "payment": "The master tenant accepts rent, the security deposit, and monthly utility shares by check, money order or optional electronic transfer (ACH/bank transfer). No cash. The payment recipient and instructions are provided in the written sublease.",
+    "lease_documents": "The demo packet includes sample rental terms and an application guide. The written room sublease identifies the room, bathroom rights, shared spaces, parking, utility split, payment instructions and owner consent. The lead-based paint disclosure is provided with it, and the deposit is due at signing to hold the room.",
+    "move_in_costs": "Budget the first month's room rent plus a refundable deposit equal to one month's room rent (for example, $1,250 rent + $1,250 deposit = $2,500 total for Standard Room 2). Mid-month move-ins are prorated daily based on a 30-day month. There is no prepaid last month's rent. Renter's insurance is strongly recommended. The master tenant supplies keys, a move-in checklist and dated condition photos.",
     "contact": "Reply to the listing to reach the master tenant for tours, application questions or repairs.",
-    "other": "The fictional home was built in 1969. Because it was built before 1978, the master tenant provides the federal lead-based paint disclosure and the EPA lead pamphlet before signing. The oven, range and refrigerator are provided. The demo assumes working smoke and carbon monoxide alarms and a clear exit route from each room."
+    "other": "The fictional home was built in 1969. Because it was built before 1978, the master tenant provides the federal lead-based paint disclosure and the EPA lead pamphlet before signing. The oven, range and refrigerator are provided. Mail and packages go to the front mailbox and covered porch. The demo assumes working smoke and carbon monoxide alarms and a clear exit route from each room."
   },
   "units": [
     {
@@ -79,32 +79,104 @@
     {
       "room": "Master Suite",
       "status": "available",
-      "notes": "Private en suite bathroom."
+      "notes": "~260 sq ft upstairs primary room with walk-in closet, dual windows, and private en suite bathroom."
     },
     {
       "room": "Standard Room 1",
       "status": "occupied",
-      "notes": "Hall bathroom shared by Standard Rooms 1-3."
+      "notes": "~115 sq ft interior main-level room with reach-in closet. Hall bathroom shared by Standard Rooms 1-3."
     },
     {
       "room": "Standard Room 2",
       "status": "available",
-      "notes": "Hall bathroom shared by Standard Rooms 1-3."
+      "notes": "~125 sq ft front-facing room with single window and reach-in closet. Hall bathroom shared by Standard Rooms 1-3."
     },
     {
       "room": "Standard Room 3",
       "status": "available",
-      "notes": "Hall bathroom shared by Standard Rooms 1-3."
+      "notes": "~150 sq ft corner room with larger double closet and two side-yard windows. Hall bathroom shared by Standard Rooms 1-3."
     },
     {
       "room": "Extended Room 1",
       "status": "occupied",
-      "notes": "Rear bathroom shared by Extended Rooms 1-2."
+      "notes": "~175 sq ft rear-addition room with patio access. Rear bathroom shared by Extended Rooms 1-2."
     },
     {
       "room": "Extended Room 2",
       "status": "available",
-      "notes": "Rear bathroom shared by Extended Rooms 1-2."
+      "notes": "~195 sq ft quiet rear corner room with storage nook and backyard view. Rear bathroom shared by Extended Rooms 1-2."
+    }
+  ],
+  "questions": [
+    {
+      "id": "room-comparison",
+      "question": "What is the difference between Standard Room 2 and Standard Room 3, and why do the room prices vary?",
+      "answer": "Prices vary by size, bathroom access, closet space, and light: Standard Room 2 ($1,250/mo) is ~125 sq ft with a single front window and reach-in closet, whereas Standard Room 3 ($1,325/mo) is larger at ~150 sq ft on a corner with two side-yard windows and a double closet. Both share the hall bathroom with Standard Room 1 (~115 sq ft, $1,195/mo). Extended Room 2 ($1,450/mo) is ~195 sq ft sharing the rear bathroom, and Master Suite ($1,695/mo) is ~260 sq ft with a private en suite bathroom."
+    },
+    {
+      "id": "utility-billing",
+      "question": "How do shared utilities work, how much are they, and who and how do I pay?",
+      "answer": "Xfinity Wi-Fi and garbage, recycling, and compost are included in the rent. Water (Alameda County Water District) and gas/electricity (PG&E) are split equally among occupied rooms only (typically about $65 to $95 per occupied room per month). The master tenant shares bill copies monthly before the 1st, and you pay your utility share to the master tenant along with rent by check, money order, or electronic transfer."
+    },
+    {
+      "id": "proxy-video-tour",
+      "question": "Can a friend tour the property for me, or can I do a video tour?",
+      "answer": "Yes. A friend or relative may attend an in-person tour on your behalf if you give the master tenant their name in advance when scheduling, and live video walkthroughs are also available on request. If you decide to apply, you still submit your own application and photo ID directly."
+    },
+    {
+      "id": "early-termination",
+      "question": "What happens if I need to break the sublease early or sublet my room?",
+      "answer": "Each room sublease runs February 1, 2027 through January 31, 2028. Subletting or leaving early requires written consent from the master tenant and the owner. If approved, you work with the master tenant to screen and transition an approved replacement subtenant."
+    },
+    {
+      "id": "lease-renewal",
+      "question": "What happens at the end of the 12-month sublease term?",
+      "answer": "At least 30 days before January 31, 2028, let the master tenant know whether you wish to renew or move out. Renewals require a new written agreement and cannot extend beyond the master tenant's main lease with the owner."
+    },
+    {
+      "id": "proration-move-in",
+      "question": "Is rent prorated for a mid-month move-in, and what is due before move-in?",
+      "answer": "Yes, mid-month move-ins are prorated daily based on a 30-day month. Before getting keys, you pay the first month's room rent (or prorated portion) plus a refundable security deposit equal to one month's rent. There is no application fee and no last month's rent required upfront."
+    },
+    {
+      "id": "no-credit-vouchers",
+      "question": "Do you accept housing vouchers, students, self-employed applicants, or applicants without U.S. credit or SSN?",
+      "answer": "Yes. Lawful verifiable income and rental assistance (including housing vouchers) are accepted, and subsidized applicants are screened only on their share of rent. Applicants without U.S. credit history or an SSN may provide alternative proof of ability to pay (job offer letter, bank statements, financial aid) or a qualified guarantor."
+    },
+    {
+      "id": "room-couples",
+      "question": "Can two people or a couple share one bedroom?",
+      "answer": "Each room rate and written sublease is structured for one occupant. Any request for a second occupant in a room or a change in occupancy must be submitted to the master tenant and owner for written review and approval."
+    },
+    {
+      "id": "locks-kitchen",
+      "question": "Do bedroom doors have locks, and how are fridge and kitchen storage shared?",
+      "answer": "Yes, every bedroom has an individual keyed privacy lock. In the shared kitchen, each room receives an assigned pantry shelf and refrigerator/freezer shelf. Cookware and dishes are personal or shared by roommate agreement, and everyone cleans up right after cooking."
+    },
+    {
+      "id": "hvac-ac",
+      "question": "Is there air conditioning, or can I bring a portable AC unit or space heater?",
+      "answer": "The house has central heating but no central air conditioning. Small portable AC units or low-wattage space heaters require master tenant approval first so circuit breakers are not overloaded."
+    },
+    {
+      "id": "assistance-animals",
+      "question": "Are service animals or emotional support animals (ESAs) allowed, and can guests bring pets?",
+      "answer": "No pets (including visiting pets brought by guests) are allowed. However, assistance animals (service animals and emotional support animals) are not pets; contact the master tenant for a reasonable accommodation review, with no pet fee or pet deposit."
+    },
+    {
+      "id": "ev-bikes-packages",
+      "question": "Is there EV charging, bike storage, or a secure place for packages?",
+      "answer": "There is no EV charger to charge electric cars on site, and extension cords cannot be run from windows or across walkways. Bicycles can be stored on the covered side patio rack. Mail and packages arrive at the front mailbox and covered porch."
+    },
+    {
+      "id": "alterations-repairs",
+      "question": "Can I paint or hang items on the walls, and how are repairs and entry notices handled?",
+      "answer": "Do not paint, drill heavy wall anchors, or change locks without written approval; small removable picture strips are fine. Report repairs to the master tenant, who coordinates with the owner (24/7 response for urgent plumbing, heating, or lock emergencies; at least 24 hours' written notice before non-emergency entry)."
+    },
+    {
+      "id": "renters-insurance",
+      "question": "Is renter's insurance required?",
+      "answer": "Renter's insurance covering your personal belongings and personal liability is strongly recommended and protects against theft or accidental damage not covered by the owner's property policy."
     }
   ]
 }

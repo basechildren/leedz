@@ -10,7 +10,7 @@ from leadpulse import delivery, profiles, voice_agent
 from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.fair_housing import PRIVATE_REPLY
-from leadpulse.models import Inquiry, Property
+from leadpulse.models import PROPERTIES, Inquiry, Property
 from leadpulse.workflow import Workflow
 
 PROFILE_PATH = "/api/properties/aspen-court/profile"
@@ -396,3 +396,61 @@ def test_manager_summary_lists_declines_separately():
     }
     summary = delivery.manager_summary(record, result, [], [])
     assert "Answered" not in summary and DECLINED in summary
+
+
+def test_run_gaps_and_edge_case_qas_across_all_properties(app):
+    _, workflow, client = app
+    for prop in PROPERTIES:
+        view = client.get(f"/api/properties/{prop}/profile").json()
+        assert not view["warnings"], (
+            f"Unexpected fair housing warnings for {prop}: {view['warnings']}"
+        )
+        assert view["profile"]["questions"], f"Expected seeded Q&As for {prop}"
+
+    cases: list[tuple[Property, str, str]] = [
+        (
+            "bay-laurel-house",
+            "What is the difference between Standard Room 2 and Standard Room 3?",
+            "~150 sq ft",
+        ),
+        (
+            "bay-laurel-house",
+            "Is Standard Room 3 larger than Standard Room 2?",
+            "~150 sq ft",
+        ),
+        (
+            "bay-laurel-house",
+            "How do shared utilities work and who do I pay?",
+            "master tenant",
+        ),
+        ("bay-laurel-house", "Can a friend tour the house for me?", "on your behalf"),
+        ("creekside-condo", "Is the living room furnished?", "partially furnished"),
+        (
+            "creekside-condo",
+            "What is the rental process and how long does approval take?",
+            "1 to 2 business days",
+        ),
+        ("mission-oak-house", "Can I charge an EV in the garage?", "120V outlets"),
+        ("mission-oak-house", "Do you accept housing vouchers?", "rental assistance"),
+    ]
+    for idx, (prop, question, expected) in enumerate(cases):
+        result = process(workflow, f"edge-{idx}", question, prop)
+        assert result["state"] == "ANSWERED", (prop, question, result["result"]["open"])
+        assert expected in result["result"]["answers"][0]["quote"]
+
+    privacy = process(
+        workflow,
+        "creekside-tenure",
+        "How long has the current roommate lived there?",
+        "creekside-condo",
+    )
+    assert privacy["state"] == "ANSWERED"
+    assert privacy["result"]["answers"][0]["source"] == "privacy"
+    assert PRIVATE_REPLY in privacy["deliveries"]["prospect"]["body"]
+    assert "parking spot" not in privacy["deliveries"]["prospect"]["body"].lower()
+
+    wiggle = process(
+        workflow, "bay-wiggle", "Is there any wiggle room on the rent?", "bay-laurel-house"
+    )
+    assert wiggle["state"] == "ESCALATED"
+    assert [o["kind"] for o in wiggle["result"]["open"]] == ["negotiation"]

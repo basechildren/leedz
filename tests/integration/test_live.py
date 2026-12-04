@@ -378,3 +378,61 @@ def test_talk_route_streams_one_session(tmp_path, fake_live):
         with client.websocket_connect(f"/api/inquiries/{other}/talk") as ws:
             closed = ws.receive()
             assert closed["type"] == "websocket.close" and closed["code"] == 1008
+
+
+def test_placeholder_tour_is_rejected_and_updated_tour_deduplicates(tmp_path, fake_live):
+    workflow = Workflow(settings(tmp_path))
+    key = workflow.accept(
+        Inquiry(
+            property_id="bay-laurel-house",
+            source_id="bay-tour",
+            message="Hi, I would like to talk it through.",
+            talk=True,
+        )
+    )["id"]
+    workflow.process(key)
+    fake_live["turns"] = [
+        [
+            audio("Hi, I'm an AI leasing assistant for Bay Laurel House."),
+            content(turn_complete=True),
+        ],
+        [
+            content(
+                input_transcription=ns(
+                    text=(
+                        "A friend can come tour for me. Actually next week after 5pm."
+                        " Any wiggle room on the rent?"
+                    )
+                )
+            ),
+            tool(
+                "request_tour",
+                proposed_time="caller's preferred day and time",
+                notes="Friend will attend.",
+            ),
+            tool("request_tour", proposed_time="Next week after 5pm", notes="Friend will attend."),
+            tool("search_handbook", question="How long has the current roommate lived there?"),
+        ],
+        [audio("The manager will confirm that tour time."), content(turn_complete=True)],
+        [tool("set_follow_up", send_email=True)],
+        [tool("end_call")],
+        [audio("Goodbye!"), content(turn_complete=True)],
+    ]
+    asyncio.run(live.Call(workflow.cfg, workflow, key, FakeTransport()).run())
+
+    replies = [r.response for r in fake_live["session"].tool_responses]
+    assert "error" in replies[0]  # placeholder time rejected
+    assert replies[1]["recorded"] is True
+    assert replies[2]["answers"][0]["source"] == "privacy"
+
+    final = workflow.process(key)
+    assert final is not None and final["state"] == "ESCALATED"
+    summary = final["deliveries"]["manager"]["body"]
+    assert "caller's preferred day and time" not in summary
+    assert summary.count("Tour request for ") == 1
+    assert "Tour request for Next week after 5pm (to confirm)" in summary
+    assert "Any wiggle room on the rent?" in summary
+    recap = final["deliveries"]["prospect"]["body"]
+    assert "caller's preferred day and time" not in recap
+    assert "Tour request for Next week after 5pm (to confirm)" in recap
+    assert "wiggle room" not in recap.lower()

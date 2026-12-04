@@ -10,14 +10,14 @@ Open **Properties** in the LeadPulse console to browse or edit these fictional l
 
 ### Bay Laurel room schedule
 
-| Room | Monthly rent | Bathroom | Demo availability |
-| --- | ---: | --- | --- |
-| Master Suite | $1,695 | Private en suite | Open |
-| Standard Room 1 | $1,195 | Hall bath shared by Standard Rooms 1–3 | Occupied |
-| Standard Room 2 | $1,250 | Hall bath shared by Standard Rooms 1–3 | Open |
-| Standard Room 3 | $1,325 | Hall bath shared by Standard Rooms 1–3 | Open |
-| Extended Room 1 | $1,395 | Rear bath shared by Extended Rooms 1–2 | Occupied |
-| Extended Room 2 | $1,450 | Rear bath shared by Extended Rooms 1–2 | Open |
+| Room | Approx. size & notes | Monthly rent | Bathroom | Demo availability |
+| --- | --- | ---: | --- | --- |
+| Master Suite | ~260 sq ft upstairs, walk-in closet, dual windows | $1,695 | Private en suite | Open |
+| Standard Room 1 | ~115 sq ft interior, reach-in closet | $1,195 | Hall bath shared by Standard Rooms 1–3 | Occupied |
+| Standard Room 2 | ~125 sq ft front-facing, single window, reach-in closet | $1,250 | Hall bath shared by Standard Rooms 1–3 | Open |
+| Standard Room 3 | ~150 sq ft corner, double closet, two side-yard windows | $1,325 | Hall bath shared by Standard Rooms 1–3 | Open |
+| Extended Room 1 | ~175 sq ft rear addition, patio door | $1,395 | Rear bath shared by Extended Rooms 1–2 | Occupied |
+| Extended Room 2 | ~195 sq ft quiet rear corner, storage nook, yard view | $1,450 | Rear bath shared by Extended Rooms 1–2 | Open |
 
 All tenants share the laundry room, kitchen, refrigerator, common-area cabinets, two driveway spots and legal street parking. Parking is first come, first served. The landlord pays for Xfinity Wi-Fi and garbage. Tenants in occupied rooms split actual water, electricity and gas charges equally.
 

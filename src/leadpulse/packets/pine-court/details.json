@@ -16,7 +16,7 @@
     "quiet_hours": "Quiet hours are 10 pm to 7 am.",
     "smoking": "No smoking anywhere on the property.",
     "guests": "Guests may stay up to 48 hours at a time; longer stays need written approval.",
-    "tour_times": "Tours Tuesday to Saturday 11 am to 5 pm. Tell us a day and time and the property manager confirms by email.",
+    "tour_times": "Tours Tuesday to Saturday 11 am to 5 pm; live video tours and proxy tours (a friend touring for you with advance notice) are also available. Tell us a day and time and the property manager confirms by email.",
     "application": "Fill in and sign the one-page Rental Application. Each adult applies and pays the $40 fee. Bring a photo ID, proof of income of about 2.5 times the rent, rental history and references; a credit check is run and decisions take 1 to 2 business days.",
     "contact": "The property manager answers email within one business day, Monday to Friday 9 am to 5 pm.",
     "other": "Renter's insurance is recommended.",
@@ -36,6 +36,28 @@
       "baths": "1",
       "price": "$2,100/mo",
       "available": "Feb 1, 2027"
+    }
+  ],
+  "questions": [
+    {
+      "id": "proxy-tour",
+      "question": "Can a friend tour Apartment 12 for me, or can I do a video tour?",
+      "answer": "Yes. Live video walkthroughs and proxy tours (a friend attending with advance notice) are available Tuesday to Saturday 11 am to 5 pm. Each adult applicant still submits their own application and photo ID directly."
+    },
+    {
+      "id": "ev-vouchers",
+      "question": "Is there EV charging in the gated lot, and do you accept rental assistance?",
+      "answer": "There are no EV chargers to charge electric cars in the gated parking lot. Lawful verifiable income and rental assistance (vouchers) are accepted, and screening considers the applicant's share of rent."
+    },
+    {
+      "id": "repairs-early-exit",
+      "question": "How are repairs handled, and what if I need to break the lease early?",
+      "answer": "Report repairs to the property manager (24/7 response for urgent issues; advance written notice before routine entry). Subletting or ending the fixed lease before October 31, 2027 requires the landlord's written consent and screening of any replacement tenant."
+    },
+    {
+      "id": "visiting-pets",
+      "question": "Can guests bring dogs, and what about service or emotional support animals?",
+      "answer": "Dogs are not allowed on the property, including visiting pets. Assistance animals (service animals and emotional support animals) are welcome on request with no pet fee or pet deposit."
     }
   ]
 }

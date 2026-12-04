@@ -63,7 +63,8 @@ TOPICS = (
         "utilities",
         "Utilities and internet",
         COST,
-        r"utilit(?:y|ies)|bills|electricity|water bill|internet|wi-?fi|covered in (?:the )?rent",
+        r"utilit(?:y|ies)|utility bills?|bills|electricity|electric|gas|water bill|internet|wi-?fi"
+        r"|pg&e|xcel|acwd|covered in (?:the )?rent",
         "Electricity split between rooms (about $40 each), 1 Gbps Wi-Fi included",
     ),
     Topic(
@@ -79,7 +80,9 @@ TOPICS = (
         "Floor plans and other units",
         MOVE_IN,
         r"floor ?plans?|unit types?|studios?|(?:one|two|three|1|2|3)[- ]bed(?:room)?s?|other units?"
-        r"|square (?:feet|footage)|sq\.? ?ft|waitlist|wait list",
+        r"|square (?:feet|footage)|sq\.? ?ft|waitlist|wait list"
+        r"|larger|smaller|bigger|room sizes?|dimensions?|closets?|windows?"
+        r"|master suite|standard room|extended room|difference between|compare rooms?",
         "Studios, 1 and 2 bedrooms; what is open now; waitlist",
     ),
     Topic(
@@ -122,7 +125,7 @@ TOPICS = (
         "furnishings",
         "Furnishings",
         HOME,
-        r"(?:un)?furnished|furnishings|furniture",
+        r"(?:un)?furnished|furnishings|furniture|living room|cookware|dishes|appliances?",
         "Bedrooms unfurnished; kitchen and living room furnished",
     ),
     Topic(
@@ -212,8 +215,9 @@ TOPICS = (
         "payment",
         "Payment methods",
         APPLY,
-        r"cashier'?s? checks?|money orders?|certified (?:funds|check)|cash|pay(?:ing|ment)? "
-        r"(?:the )?(?:deposit|rent|first month)|how (?:do|can) i pay|zelle|venmo|ach|portal",
+        r"cashier'?s? checks?|money orders?|certified (?:funds|check)|cash"
+        r"|pay(?:ing|ment)? (?:the |for )?(?:deposit|rent|first month|utilit(?:y|ies))"
+        r"|how (?:do|can) i pay|who (?:do|should) i pay|zelle|venmo|ach|portal",
         "Deposit by cashier's check, money order or portal ACH; rent through the portal",
     ),
     Topic(
@@ -277,8 +281,8 @@ PHOTO_ONLY = frozenset(
 BOOK_TOUR = re.compile(
     r"\b(?:book|schedule|arrange|reserve|confirm|set up)\s+(?:(?:me|us)\s+)?"
     r"(?:(?:a|an|the|my|our)\s+)?(?:tour|showing|viewing)\b"
-    r"|\b(?:can|could|may) (?:i|we) tour\b.{0,25}\b(?:today|tomorrow|at \d|this weekend|"
-    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+    r"|\b(?:can|could|may) (?:i|we|my \w+) (?:tour|view)\b.{0,25}\b(?:today|tomorrow|at \d|"
+    r"this weekend|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
     re.I,
 )
 
@@ -393,7 +397,13 @@ def seed(book: Handbook, prop: str) -> Profile:
             if hit:
                 details[key] = hit.text.strip()[:2000]
                 break
-    return Profile(details=details, units=start.get("units", []), rooms=start.get("rooms", []))
+    return Profile(
+        details=details,
+        units=start.get("units", []),
+        rooms=start.get("rooms", []),
+        tenants=start.get("tenants", []),
+        questions=start.get("questions", []),
+    )
 
 
 def needs_current_details(question: str) -> bool:
@@ -424,8 +434,8 @@ def decline_text(profile: Profile | None) -> str:
     )
 
 
-def household_text(profile: Profile) -> str:
-    """General household info (counts, rooms, norms, consented notes); never protected traits."""
+def household_summary(profile: Profile) -> str:
+    """Occupancy, room statuses, and consented tenant lifestyle notes (never protected traits)."""
     d = profile.details
     lines = []
     if safe_text(d.get("occupancy", "")):
@@ -437,9 +447,6 @@ def household_text(profile: Profile) -> str:
             for r in rooms
         )
         lines.append(f"Rooms: {listed}.")
-    for key in HOUSEHOLD_KEYS[1:]:
-        if safe_text(d.get(key, "")):
-            lines.append(f"{LABELS[key]}: {safe_text(d[key])}".rstrip(".") + ".")
     shared = [
         f"{t.label or 'a tenant'}: {safe_text(t.notes)}"
         for t in profile.tenants
@@ -447,6 +454,16 @@ def household_text(profile: Profile) -> str:
     ]
     if shared:
         lines.append("Shared by the current tenants: " + "; ".join(shared) + ".")
+    return " ".join(lines)
+
+
+def household_text(profile: Profile) -> str:
+    """General household info (counts, rooms, norms, consented notes); never protected traits."""
+    d = profile.details
+    lines = [household_summary(profile)] if household_summary(profile) else []
+    for key in HOUSEHOLD_KEYS[1:]:
+        if safe_text(d.get(key, "")):
+            lines.append(f"{LABELS[key]}: {safe_text(d[key])}".rstrip(".") + ".")
     return " ".join(lines)
 
 
@@ -523,7 +540,7 @@ def chunks(prop: str, profile: Profile) -> list[DetailChunk]:
             ]
             lines.append(f"Unit {u.unit}: " + ", ".join(p for p in parts if p) + ".")
         out.append(chunk("units", "Available units", " ".join(lines)))
-    house = household_text(profile)
+    house = household_summary(profile)
     if house:
         out.append(chunk("household", "Current household and roommates", house))
     for item in profile.questions:
@@ -551,7 +568,7 @@ class DetailsIndex(ChunkIndex):
         return super().search(
             query,
             k,
-            extra_bonus=lambda c: 1.0 if c.chunk_id.rsplit(":", 1)[1] in topics else 0.0,
+            extra_bonus=lambda c: 2.0 if c.chunk_id.rsplit(":", 1)[1] in topics else 0.0,
             extra_fields={"source": "profile"},
         )
 
