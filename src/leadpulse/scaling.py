@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -54,12 +55,21 @@ def backend(cfg: Settings) -> str | None:
 # --- Cloud Run -------------------------------------------------------------------------------
 
 
-def _session():
-    import google.auth
-    from google.auth.transport.requests import AuthorizedSession
+_SESSION_LOCAL = threading.local()
 
-    credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-    return AuthorizedSession(credentials)
+
+def _session():
+    session = getattr(_SESSION_LOCAL, "session", None)
+    if session is None:
+        import google.auth
+        from google.auth.transport.requests import AuthorizedSession
+
+        credentials, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        session = AuthorizedSession(credentials)
+        _SESSION_LOCAL.session = session
+    return session
 
 
 def _service_url(cfg: Settings) -> str:

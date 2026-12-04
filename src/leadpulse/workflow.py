@@ -209,18 +209,37 @@ class Workflow:
         )
         try:
             result = record["result"] or self.analyze(Inquiry(**record["input"]), cfg)
-            save({"result": result})
             source = record["input"]["source_id"]
-            if generation == 1:
-                crash(self.cfg, "crash_mid_processing", source)
-            parked = None if load else self.call_first(record, save)
-            if parked:
-                log.info("inquiry=%s generation=%d state=CALLING", key, generation)
-                return parked
+            needs_voice = not load and self.call_first_needed(record)
+            failpoint_armed = generation == 1 and (
+                armed(self.cfg, "crash_mid_processing", source)
+                or armed(self.cfg, "crash_after_send", source)
+            )
+            capture_fast = (
+                cfg.delivery_mode == "capture"
+                and not needs_voice
+                and not failpoint_armed
+                and not (record.get("call") or {}).get("documents")
+                and all(
+                    deliveries_item.get("status") != "IN_PROGRESS"
+                    for deliveries_item in record["deliveries"].values()
+                )
+            )
+            if not capture_fast:
+                save({"result": result})
+                if generation == 1:
+                    crash(self.cfg, "crash_mid_processing", source)
+                parked = None if load else self.call_first(record, save)
+                if parked:
+                    log.info("inquiry=%s generation=%d state=CALLING", key, generation)
+                    return parked
 
             deliveries = record["deliveries"].copy()
             photos = self.reply_photos(record, result)
-            for role, (recipient, subject, body) in messages(record, result, cfg).items():
+            outgoing = list(messages(record, result, cfg).items())
+            pending_changes: dict = {"result": result} if capture_fast else {}
+            for idx, (role, (recipient, subject, body)) in enumerate(outgoing):
+                is_last = idx == len(outgoing) - 1
                 prior = deliveries.get(role, {})
                 if prior.get("status") == "IN_PROGRESS":
                     deliveries[role] = {
@@ -228,7 +247,8 @@ class Workflow:
                         "status": "REVIEW",
                         "reason": "Previous send outcome unknown",
                     }
-                    save({"deliveries": deliveries})
+                    if not is_last:
+                        save({"deliveries": deliveries})
                     continue
                 if prior:
                     continue
@@ -244,7 +264,8 @@ class Workflow:
                 if attach:
                     delivery["attachments"] = [{"id": p.id, "name": p.name} for p in attach]
                 deliveries[role] = delivery
-                save({"deliveries": deliveries})
+                if not capture_fast:
+                    save({"deliveries": deliveries})
                 docs = self.call_documents(record) if role == "prospect" else []
                 if docs:
                     delivery["documents"] = [name for name, _, _ in docs]
@@ -266,7 +287,8 @@ class Workflow:
                         "status": "CAPTURED" if cfg.delivery_mode == "capture" else "SENT",
                         "provider_id": provider_id,
                     }
-                save({"deliveries": deliveries})
+                if not is_last and not capture_fast:
+                    save({"deliveries": deliveries})
 
             call_review = any(t["review"] for t in (record.get("call") or {}).get("turns", []))
             review = (
@@ -276,6 +298,8 @@ class Workflow:
             )
             final = save(
                 {
+                    **pending_changes,
+                    "deliveries": deliveries,
                     "state": "ESCALATED" if review else "ANSWERED",
                     "completed": time.time(),
                     "lease_until": 0,
@@ -294,14 +318,18 @@ class Workflow:
             save({"lease_until": 0, "last_error": type(exc).__name__})
             raise
 
-    def analyze(self, inquiry: Inquiry, cfg: Settings | None = None):
+    def analyze(self, inquiry: Inquiry, cfg: Settings | None = None, single_question: bool = False):
         """Shared entry point for email and Talk to an agent. Load runs never read profiles."""
         if inquiry.load_run:
+            if single_question:
+                return analyze(inquiry, cfg or self.cfg, self.book, single_question=True)
             return analyze(inquiry, cfg or self.cfg, self.book)
         prop = inquiry.property_id
         profile = self.profiles.get(prop)
         if not profile.revision and profiles.starting_details(prop).get("sample_packet"):
             profile = profiles.seed(self.book, prop)
+        if single_question:
+            return analyze(inquiry, cfg or self.cfg, self.book, profile, single_question=True)
         return analyze(inquiry, cfg or self.cfg, self.book, profile)
 
     def follow_up(self, key: str, follow_up_id: str, replies: list[dict]) -> dict:
@@ -426,13 +454,18 @@ class Workflow:
         assert record is not None
         return record
 
-    def call_first(self, record, save):
-        """Park an inquiry in CALLING for browser voice before emailing, if enabled."""
+    def call_first_needed(self, record) -> bool:
+        """True when this inquiry should park in CALLING before emailing."""
         data = record["input"]
         if record.get("call") or self.cfg.voice_mode != "browser":
+            return False
+        return bool(data.get("talk") or data.get("phone"))
+
+    def call_first(self, record, save):
+        """Park an inquiry in CALLING for browser voice before emailing, if enabled."""
+        if not self.call_first_needed(record):
             return None
-        if not (data.get("talk") or data.get("phone")):
-            return None
+        data = record["input"]
         call = {
             "status": "RINGING",
             "phone": data.get("phone"),
@@ -446,7 +479,7 @@ class Workflow:
     def expire_calls(self, now: float | None = None) -> None:
         """Fall back to email for unanswered or abandoned voice sessions."""
         now = time.time() if now is None else now
-        for row in self.store.recent(100):
+        for row in self.store.by_state("CALLING", 100):
             call = row.get("call") or {}
             if row["state"] != "CALLING" or not call:
                 continue

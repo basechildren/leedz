@@ -23,8 +23,8 @@ PRICES = {
 
 # What one inquiry uses, from the code paths it takes (see workflow.py).
 CPU = 1  # vCPU per Cloud Run instance (--cpu=1)
-MEMORY_GIB = 1  # --memory=1Gi
-TRANSACTIONS = 9  # accept, dispatch, claim, result, 2 per email x 2, finish: 1 read + 1 write each
+MEMORY_GIB = 0.5  # --memory=512Mi
+TRANSACTIONS = 4  # accept, dispatch, claim, consolidated capture/final save: 1 read + 1 write each
 PUBSUB_BYTES = 2 * 1000  # publish + push delivery, each billed at least 1,000 bytes
 POLL_SECONDS = 1.5  # the console reads the whole run this often while it runs
 INDEX_OBJECTS = 6  # lease files a worker reads from Cloud Storage when it starts

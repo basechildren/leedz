@@ -201,7 +201,11 @@ resource "google_cloud_run_v2_service" "service" {
     }
     containers {
       image = var.image
-      resources { limits = { cpu = "1", memory = "1Gi" } }
+      resources {
+        limits            = { cpu = "1", memory = "512Mi" }
+        cpu_idle          = true
+        startup_cpu_boost = true
+      }
       dynamic "env" {
         for_each = {
           ROLE                   = each.key, PROFILE = "gcp", GOOGLE_CLOUD_PROJECT = var.project_id,
@@ -300,7 +304,7 @@ resource "google_pubsub_subscription_iam_member" "dead_subscriber" {
   member       = "serviceAccount:${google_project_service_identity.pubsub.email}"
 }
 resource "google_cloud_scheduler_job" "maintenance" {
-  for_each = var.gmail_secret == "" ? { sweep = "* * * * *" } : { sweep = "* * * * *", gmail-sync = "*/5 * * * *" }
+  for_each = var.gmail_secret == "" ? { sweep = "*/5 * * * *" } : { sweep = "*/5 * * * *", gmail-sync = "*/5 * * * *" }
   name     = "leadpulse-${each.key}"
   region   = var.region
   schedule = each.value

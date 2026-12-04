@@ -28,6 +28,7 @@ DECLINED = [
     "How long has the current roommate lived there?",
     "When did the current tenant move in?",
     "Where does the current roommate work?",
+    "Are there many college students living here?",
 ]
 
 ANSWERED = [
@@ -45,6 +46,7 @@ ANSWERED = [
     "Is there a white fence around the yard?",
     "My girlfriend and I are looking, do the tenants share the kitchen?",
     "Can I bring my wheelchair, is there a ramp?",
+    "Do you rent to college students?",
 ]
 
 

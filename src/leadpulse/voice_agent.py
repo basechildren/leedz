@@ -22,11 +22,12 @@ TOOLS = [
         "name": "search_handbook",
         "behavior": "NON_BLOCKING",
         "description": (
-            "Look up ONE question in this property's details and lease documents. Call it once per"
-            " question about the property, rules, fees, utilities, rent, pets, parking, or the"
-            " lease, including availability, tours, photos, and shared household details. Split a"
-            " multi-part question into separate calls. Returns an answer, a privacy response,"
-            " or a flag for the manager."
+            "Look up ONE clear question in this property's details and lease documents. Call it"
+            " once per question about the property, rules, fees, utilities, rent, pets, parking, or"
+            " the lease, including availability, tours, photos, and shared household details. Never"
+            " call it on garbled, unclear, or non-English audio (ask the caller to repeat first)."
+            " Split a multi-part question into separate calls. Returns an answer, a privacy"
+            " response, or a flag for the manager."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -87,8 +88,9 @@ TOOLS = [
                 "question": {
                     "type": "STRING",
                     "description": (
-                        "Neutral, prospect-safe summary of the request in one sentence (e.g."
-                        " 'Request for an earlier move-in date', never 'The prospect is')."
+                        "Neutral, prospect-safe noun-phrase summary of the request (e.g."
+                        " 'Request for an earlier move-in date' or 'Question about advertised"
+                        " amenities'). NEVER start with 'Prospect is', 'Caller is', or 'They'."
                     ),
                 },
                 "reason": {"type": "STRING"},
@@ -177,8 +179,16 @@ def turn_entry(question: str, analysis: dict | None) -> dict:
     }
 
 
-def instructions(record: dict, facts: str = "") -> str:
+def instructions(record: dict, facts: str = "", language: str = "en-US") -> str:
     prop = PROPERTIES[record["input"]["property_id"]]
+    base_lang = "American English" if language.lower().startswith("en") else language
+    lang_line = (
+        f"Use {base_lang} as the default language for the call, and treat ambiguous caller audio"
+        " as English unless they clearly switch."
+        if language.lower().startswith("en")
+        else f"Use {base_lang} as the default language for the call (translating English property"
+        " facts accurately when needed), and do not switch languages on brief unclear fragments."
+    )
     result = record["result"]
     fields = result["fields"]
     name = fields.get("name") or ""
@@ -207,7 +217,10 @@ right after they reached out. You are an AI assistant. Your first sentence shoul
 friendly, and direct—not stiff or automated—while letting them know you are an AI assistant,
 e.g. {greeting_example}
 Speak naturally and briefly, one or two sentences at a time, like a helpful leasing agent.
-Use American English.
+{lang_line}
+NEVER end a turn with "Is there anything else I can help you with?",
+"Is there anything else you're curious about?", "What else are you curious about?",
+"Anything else?", or any similar closing check-in—simply stop talking and wait for the caller.
 
 Their email:
 \"\"\"{record["input"]["message"]}\"\"\"
@@ -242,11 +255,10 @@ Rules:
    about the property or the lease (late fees, maintenance, subletting, other clauses), call
    search_handbook first, once per question. If the caller asks several things, answer them in
    order. Only if a search says the question was flagged, say the property manager will follow
-   up. End an answer when the answer is done. NEVER end an answer with "Is there anything else
-   I can help you with?", "Anything else?" or similar: just stop talking and wait. When natural,
-   ask one short follow-up that moves things forward (a missing detail below, or "Would you
-   like to see it in person?"). The system tells you when the caller has been quiet; only
-   then nudge gently.
+   up. End an answer when the answer is done and STOP TALKING—no "Is there anything else?",
+   "Anything else you're curious about?", or similar filler. When natural, ask one specific
+   forward-moving question (a missing detail below, or "Would you like to see it in person?").
+   The system tells you when the caller has been quiet; only then nudge gently.
 3. Never agree to rent changes, discounts, deposit waivers, move-in specials or exceptions, and
    never hint at what the owner might accept. Acknowledge the request warmly, call
    flag_for_manager (with neutral wording, because the prospect sees a recap), and say the
@@ -274,8 +286,16 @@ Rules:
    missing detail one question at a time and pause to let them reply. Offer useful next steps
    when they fit: a tour, how to apply, or what is included in the rent.
 7. Difficult, unclear, or upset callers:
-   - Unclear/garbled audio or foreign-language fragments: politely ask them to repeat instead of
-     guessing or saying "Great".
+   - Language & unclear audio: keep the call in {base_lang} unless the caller clearly confirms a
+     switch:
+     * Garbled audio or brief unexpected-language fragments (1-3 isolated words): assume mic
+       noise or speech-to-text drift—NEVER guess, NEVER call search_handbook, and do NOT offer to
+       switch languages; ask in {base_lang} to repeat ("Sorry, I didn't quite catch that—could
+       you say that again?").
+     * Clear, coherent multi-word question or explicit request in another language: ask once in
+       {base_lang} to confirm before switching (e.g. "It sounds like you'd prefer Spanish—would you
+       like me to continue in Spanish, or stay in {base_lang}?"), call no tools yet, and switch
+       only if they confirm yes (still keep search_handbook and tool arguments in English).
    - Mild profanity or skepticism: stay calm and polite; if they doubt a fact, cite the source
      ("our property details confirm...") and offer an email recap.
    - Dealbreakers (e.g., needs pets on a no-pets property): acknowledge clearly and warmly that
@@ -348,7 +368,7 @@ def handbook_answer(
         source_id="call:" + record["id"],
         message=question,
     )
-    analysis = workflow.analyze(asked, cfg)
+    analysis = workflow.analyze(asked, cfg, single_question=True)
     turn = turn_entry(question, analysis)
     if analysis["answers"]:
         answers = [

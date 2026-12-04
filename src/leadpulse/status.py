@@ -15,6 +15,7 @@ Three rules keep the page from crying wolf:
 - each service has its own slow threshold, in SLOW_MS below.
 """
 
+import contextvars
 import threading
 import time
 from collections import deque
@@ -22,6 +23,10 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import dataclass, field
 from urllib.request import urlopen
+
+_CYCLE_MEMO: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "_cycle_memo", default=None
+)
 
 HISTORY = 90
 MAX_INCIDENTS = 20
@@ -73,7 +78,7 @@ SERVICES = {
     "pubsub": ("Google Cloud", "Pub/Sub", "Task queue with push delivery and dead letters"),
     "firestore": ("Google Cloud", "Firestore", "Inquiries, outbox and worker claims"),
     "gcs": ("Google Cloud", "Cloud Storage", "Lease document packets"),
-    "scheduler": ("Google Cloud", "Cloud Scheduler", "Outbox sweep every minute"),
+    "scheduler": ("Google Cloud", "Cloud Scheduler", "Outbox sweep every 5 minutes"),
     "gemini": ("Google Cloud", "Gemini", "Inquiry extraction on Vertex AI"),
     "redis": ("Supporting", "Redis", "Retrieval result cache"),
     "mailpit": ("Supporting", "Mail", "Outgoing email (captured by Mailpit)"),
@@ -227,9 +232,14 @@ class Monitor:
         active = {n: s.check for n, s in self.services.items() if s.check is not None}
         if not active or not self._running.acquire(blocking=False):
             return  # another request or the loop is already checking
+        memo = {"lock": threading.Lock(), "data": {}}
+        token = _CYCLE_MEMO.set(memo)
         try:
             pool = ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="status-check")
-            futures = {n: pool.submit(self.check, c) for n, c in active.items()}
+            futures = {
+                n: pool.submit(contextvars.copy_context().run, self.check, c)
+                for n, c in active.items()
+            }
             deadline = time.monotonic() + CHECK_TIMEOUT + 0.5
             for name, future in futures.items():
                 try:
@@ -240,6 +250,7 @@ class Monitor:
             pool.shutdown(wait=False, cancel_futures=True)
             self.last_run = time.time()
         finally:
+            _CYCLE_MEMO.reset(token)
             self._running.release()
 
     def refresh_if_stale(self) -> None:
@@ -319,7 +330,7 @@ def worker_settings(cfg) -> dict:
 
 
 STUCK_SECONDS = 120  # an inquiry waiting longer than this for a publish or a worker needs attention
-SWEEP_LATE_SECONDS = 180  # the sweep runs every minute; three missed runs is an outage
+SWEEP_LATE_SECONDS = 600  # the sweep runs every 5 minutes; two missed runs is an outage
 
 
 def ago(t: float) -> str:
@@ -342,8 +353,20 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
         if name.strip() != "api":
             checks.append((name.strip(), url.strip()))
 
+    def _cycle_read[T](key: str, loader: Callable[[], T]) -> T:
+        memo = _CYCLE_MEMO.get()
+        if memo is None:
+            return loader()
+        with memo["lock"]:
+            if key not in memo["data"]:
+                memo["data"][key] = loader()
+            return memo["data"][key]
+
+    def _recent_50() -> list[dict]:
+        return _cycle_read("recent50", lambda: svc().store.recent(50))
+
     def firestore() -> str:
-        svc().store.recent(1)
+        _recent_50()
         return "read ok"
 
     def outbox() -> str:
@@ -355,7 +378,7 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
 
     def worker() -> str:
         now = time.time()
-        rows = svc().store.recent(50)
+        rows = _recent_50()
         waiting = [
             r
             for r in rows
@@ -428,7 +451,7 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
 
     def reported() -> dict:
         """The settings the worker last reported (it writes them at startup), else the API's."""
-        worker = svc().store.meta(WORKER_CONFIG)
+        worker = _cycle_read(WORKER_CONFIG, lambda: svc().store.meta(WORKER_CONFIG))
         return worker or {**worker_settings(cfg), "from_api": True}
 
     def gemini() -> str:

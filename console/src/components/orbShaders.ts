@@ -2,7 +2,7 @@
  * Shaders, Fibonacci sphere geometry, and 3D rotation utilities for the Gemini voice orb.
  */
 
-export type OrbState = "ring" | "agent" | "caller" | "processing" | "ended";
+export type OrbState = "ring" | "agent" | "listening" | "caller" | "processing" | "ended";
 export type OrbTheme = "light" | "dark";
 export type Mat3 = [
   [number, number, number],
@@ -28,6 +28,7 @@ export const STAGE_FRAGMENT_SHADER = `
   uniform float uEnergy;
   uniform float uRing;
   uniform float uAgent;
+  uniform float uListen;
   uniform float uCaller;
   uniform float uProcess;
   uniform float uEnded;
@@ -81,10 +82,10 @@ export const STAGE_FRAGMENT_SHADER = `
     float blueMask = smoothstep(0.42, 0.70, blueField);
     float purpleMask = smoothstep(0.45, 0.72, purpleField);
 
-    float blueWeight = uAgent * 0.98 + uCaller * 0.62 + uProcess * 0.55 + uRing * 0.75 + uEnded * 0.40;
-    float purpleWeight = uAgent * 0.58 + uCaller * 0.96 + uProcess * 1.05 + uRing * 0.48 + uEnded * 0.35;
-    float reactivity = (0.72 + 0.26 * (1.0 - uRing - uEnded) + 0.10 * uEnergy + 0.10 * uRingBeat + 0.08 * uPulse)
-                     * (1.0 - 0.35 * uEnded);
+    float blueWeight = uAgent * 1.12 + uListen * 0.42 + uCaller * 0.25 + uProcess * 0.50 + uRing * 0.72 + uEnded * 0.30;
+    float purpleWeight = uAgent * 0.22 + uListen * 0.32 + uCaller * 1.18 + uProcess * 1.12 + uRing * 0.45 + uEnded * 0.25;
+    float reactivity = (0.70 + 0.30 * (uAgent + uCaller + uProcess) + 0.14 * uEnergy + 0.10 * uRingBeat + 0.08 * uPulse)
+                     * (1.0 - 0.38 * uEnded);
 
     // Light Mode: white canvas with subtle drifting Gemini Blue & Purple gradients
     vec3 lWhite = vec3(0.992, 0.994, 1.000);
@@ -115,6 +116,7 @@ export const PARTICLE_VERTEX_SHADER = `
   uniform float uEnergy;
   uniform float uRing;
   uniform float uAgent;
+  uniform float uListen;
   uniform float uCaller;
   uniform float uProcess;
   uniform float uEnded;
@@ -153,31 +155,38 @@ export const PARTICLE_VERTEX_SHADER = `
     float ringDisp = uRing * uRingBeat * (0.036 + 0.016 * ringWave);
     float ringGlow = uRing * uRingBeat * (0.45 + 0.55 * ringWave);
 
-    // 2. Agent talking: outward rhythmic vocal waves radiating smoothly
+    // 2. Agent talking: outward rhythmic cobalt-cyan waves expanding smoothly with voice energy
     float outPolar = atan(length(rotDir.xy), rotDir.z);
-    float outRipple = 0.5 + 0.5 * sin(outPolar * 3.2 - uOutPhase);
-    float outHarmonic = sin(rotDir.x * 2.4 + uOutPhase * 0.55)
-                      * cos(rotDir.y * 2.3 - uOutPhase * 0.45) * 0.032 * uEnergy;
-    float agentDisp = uAgent * (0.044 * uEnergy + outHarmonic + 0.012 * outRipple * uEnergy);
-    float agentGlow = uAgent * pow(outRipple, 2.0) * (0.35 + 0.65 * uEnergy);
+    float outRipple = 0.5 + 0.5 * sin(outPolar * 3.6 - uOutPhase);
+    float outHarmonic = sin(rotDir.x * 2.6 + uOutPhase * 0.65)
+                      * cos(rotDir.y * 2.4 - uOutPhase * 0.55) * 0.055 * uEnergy;
+    float agentDisp = uAgent * (0.045 + 0.095 * uEnergy + outHarmonic + 0.022 * outRipple * uEnergy);
+    float agentGlow = uAgent * pow(outRipple, 1.8) * (0.40 + 0.60 * uEnergy);
 
-    // 3. Caller talking: attentive inward-rippling shimmer
-    float inRipple = 0.5 + 0.5 * sin(outPolar * 3.8 + uInPhase);
-    float callerDisp = uCaller * (-0.026 * uEnergy + 0.014 * inRipple * uEnergy);
-    float callerGlow = uCaller * pow(inRipple, 2.0) * (0.35 + 0.65 * uEnergy);
+    // 2b. Listening: calm, steady, slow breathing sphere at rest
+    float listenBreath = 0.016 * sin(uTime * 1.4);
+    float listenDisp = uListen * (-0.025 + listenBreath);
+    float listenGlow = uListen * 0.06;
 
-    // 4. Processing: tightened orb with helical violet-blue scan sweep
-    vec3 scanAxis = normalize(vec3(sin(uScanPhase * 0.45) * 0.65, cos(uScanPhase * 0.35) * 0.85, 0.45));
+    // 3. Caller talking: crisp inward-contracting orchid-violet equatorial equalizer
+    float eqWave = 0.5 + 0.5 * cos(rotDir.y * 5.2 + uInPhase * 1.15);
+    float inRipple = 0.5 + 0.5 * sin(outPolar * 4.2 + uInPhase);
+    float callerDisp = uCaller * (-0.032 * uEnergy + 0.048 * uEnergy * eqWave + 0.022 * inRipple * uEnergy);
+    float callerGlow = uCaller * pow(max(inRipple, eqWave * 0.85), 2.0) * (0.38 + 0.62 * uEnergy);
+
+    // 4. Processing: tightened core with sharp high-contrast orbital scan sweep
+    vec3 scanAxis = normalize(vec3(sin(uScanPhase * 0.55) * 0.72, cos(uScanPhase * 0.45) * 0.82, 0.42));
     float scanPos = dot(rotDir, scanAxis);
-    float scanSweep = sin(uScanPhase * 1.45) * 0.82;
-    float scanBand = exp(-pow(scanPos - scanSweep, 2.0) * 16.0);
-    float procDisp = uProcess * (-0.052 + 0.026 * scanBand);
-    float procGlow = uProcess * scanBand * 1.15;
+    float scanSweep = sin(uScanPhase * 1.85) * 0.80;
+    float scanBand = exp(-pow(scanPos - scanSweep, 2.0) * 28.0);
+    float orbitRing = exp(-pow(scanPos, 2.0) * 34.0) * (0.55 + 0.45 * sin(atan(rotDir.y, rotDir.x) * 3.0 + uScanPhase * 3.2));
+    float procDisp = uProcess * (-0.11 + 0.048 * scanBand + 0.028 * orbitRing);
+    float procGlow = uProcess * clamp(scanBand * 1.35 + orbitRing * 0.9, 0.0, 1.3);
 
     // 5. Ended: gentle contraction to rest
     float endDisp = uEnded * (-0.08);
 
-    float radius = 1.0 + ringDisp + agentDisp + callerDisp + procDisp + endDisp + 0.032 * uPulse;
+    float radius = 1.0 + ringDisp + agentDisp + listenDisp + callerDisp + procDisp + endDisp + 0.032 * uPulse;
     vec3 world = rotDir * radius;
 
     world = rotY(world, uPointer.x * 0.45);
@@ -207,11 +216,11 @@ export const PARTICLE_VERTEX_SHADER = `
     vGrad = clamp(0.5 + 0.22 * gw1 + 0.16 * gw2 + 0.12 * gw3, 0.0, 1.0);
 
     float backFade = 0.24 + 0.76 * pow(depth, 1.15);
-    float stateVis = (1.0 - 0.58 * uEnded) * (0.78 + 0.22 * uEnergy + 0.18 * vGlow);
-    vAlpha = backFade * stateVis * mix(0.90, 0.86, uDark);
+    float stateVis = (1.0 - 0.58 * uEnded) * (1.0 - 0.24 * uListen) * (0.76 + 0.24 * uEnergy + 0.22 * vGlow);
+    vAlpha = backFade * stateVis * mix(0.90, 0.88, uDark);
 
-    float px = (1.15 + 1.22 * depth + 0.58 * vGlow - 0.25 * uEnded) * (0.82 + 0.36 * aSizeBias) * uDpr;
-    gl_PointSize = clamp(px, 1.15, 8.5);
+    float px = (1.15 + 1.25 * depth + 0.72 * vGlow - 0.14 * uListen - 0.25 * uEnded) * (0.82 + 0.36 * aSizeBias) * uDpr;
+    gl_PointSize = clamp(px, 1.15, 9.0);
   }
 `;
 
@@ -219,6 +228,7 @@ export const PARTICLE_FRAGMENT_SHADER = `
   precision highp float;
   uniform float uRing;
   uniform float uAgent;
+  uniform float uListen;
   uniform float uCaller;
   uniform float uProcess;
   uniform float uEnded;
@@ -244,26 +254,37 @@ export const PARTICLE_FRAGMENT_SHADER = `
 
     float disc = smoothstep(0.5, 0.18, r);
 
-    // Light Mode palettes (balanced Gemini Blue & Purple)
+    // Light Mode palettes (distinct contrast within Gemini Blue / Indigo / Orchid-Violet)
     vec3 lRi = evalStop(vGrad, vec3(0.22, 0.40, 0.78), vec3(0.30, 0.48, 0.86), vec3(0.42, 0.42, 0.84), vec3(0.48, 0.44, 0.86));
-    vec3 lAg = evalStop(vGrad, vec3(0.14, 0.42, 0.88), vec3(0.22, 0.50, 0.95), vec3(0.38, 0.38, 0.92), vec3(0.54, 0.34, 0.88));
-    vec3 lCa = evalStop(vGrad, vec3(0.22, 0.52, 0.95), vec3(0.42, 0.44, 0.94), vec3(0.58, 0.34, 0.88), vec3(0.68, 0.38, 0.92));
-    vec3 lPr = evalStop(vGrad, vec3(0.42, 0.30, 0.88), vec3(0.56, 0.36, 0.92), vec3(0.32, 0.48, 0.94), vec3(0.20, 0.56, 0.96));
+    vec3 lAg = evalStop(vGrad, vec3(0.05, 0.40, 0.92), vec3(0.10, 0.54, 0.98), vec3(0.14, 0.66, 0.98), vec3(0.24, 0.74, 1.00));
+    vec3 lLi = evalStop(vGrad, vec3(0.30, 0.38, 0.64), vec3(0.36, 0.44, 0.70), vec3(0.42, 0.44, 0.72), vec3(0.46, 0.46, 0.74));
+    vec3 lCa = evalStop(vGrad, vec3(0.48, 0.18, 0.88), vec3(0.62, 0.24, 0.92), vec3(0.76, 0.28, 0.90), vec3(0.84, 0.38, 0.94));
+    vec3 lPr = evalStop(vGrad, vec3(0.24, 0.20, 0.72), vec3(0.34, 0.26, 0.84), vec3(0.44, 0.32, 0.92), vec3(0.28, 0.46, 0.94));
     vec3 lEn = vec3(0.42, 0.48, 0.62);
 
-    vec3 lightCol = lRi * uRing + lAg * uAgent + lCa * uCaller + lPr * uProcess + lEn * uEnded;
-    vec3 lCrest = mix(vec3(0.24, 0.56, 1.00), vec3(0.64, 0.42, 0.98), clamp(uCaller * 0.55 + uProcess, 0.0, 1.0));
-    lightCol = mix(lightCol, lCrest, vGlow * 0.48);
+    vec3 lightCol = lRi * uRing + lAg * uAgent + lLi * uListen + lCa * uCaller + lPr * uProcess + lEn * uEnded;
+    vec3 lCrest = mix(
+      mix(vec3(0.14, 0.68, 1.00), vec3(0.86, 0.36, 0.98), uCaller),
+      vec3(0.48, 0.74, 1.00),
+      uProcess
+    );
+    lightCol = mix(lightCol, lCrest, vGlow * 0.58);
 
-    // Dark Mode palettes (balanced luminous Gemini Blue & Purple)
+    // Dark Mode palettes (distinct Gemini Blue / Slate-Indigo / Orchid-Violet / Bright Indigo Scan)
     vec3 dRi = evalStop(vGrad, vec3(0.30, 0.50, 0.90), vec3(0.38, 0.56, 0.94), vec3(0.48, 0.50, 0.90), vec3(0.56, 0.54, 0.92));
-    vec3 dAg = evalStop(vGrad, vec3(0.30, 0.56, 0.98), vec3(0.44, 0.64, 1.00), vec3(0.56, 0.50, 0.96), vec3(0.66, 0.46, 0.92));
-    vec3 dCa = evalStop(vGrad, vec3(0.40, 0.68, 1.00), vec3(0.56, 0.56, 1.00), vec3(0.72, 0.48, 0.96), vec3(0.80, 0.56, 1.00));
-    vec3 dPr = evalStop(vGrad, vec3(0.54, 0.44, 0.96), vec3(0.68, 0.52, 1.00), vec3(0.48, 0.66, 1.00), vec3(0.76, 0.84, 1.00));
+    vec3 dAg = evalStop(vGrad, vec3(0.12, 0.56, 1.00), vec3(0.22, 0.70, 1.00), vec3(0.34, 0.80, 1.00), vec3(0.48, 0.86, 1.00));
+    vec3 dLi = evalStop(vGrad, vec3(0.28, 0.36, 0.64), vec3(0.34, 0.42, 0.70), vec3(0.40, 0.44, 0.74), vec3(0.46, 0.48, 0.76));
+    vec3 dCa = evalStop(vGrad, vec3(0.58, 0.26, 0.96), vec3(0.72, 0.34, 0.98), vec3(0.84, 0.42, 0.96), vec3(0.92, 0.56, 1.00));
+    vec3 dPr = evalStop(vGrad, vec3(0.26, 0.22, 0.76), vec3(0.38, 0.28, 0.88), vec3(0.50, 0.38, 0.96), vec3(0.36, 0.54, 0.98));
     vec3 dEn = vec3(0.46, 0.52, 0.66);
 
-    vec3 darkCol = dRi * uRing + dAg * uAgent + dCa * uCaller + dPr * uProcess + dEn * uEnded;
-    darkCol = mix(darkCol, vec3(0.86, 0.92, 1.00), vGlow * 0.56);
+    vec3 darkCol = dRi * uRing + dAg * uAgent + dLi * uListen + dCa * uCaller + dPr * uProcess + dEn * uEnded;
+    vec3 dCrest = mix(
+      mix(vec3(0.68, 0.92, 1.00), vec3(0.98, 0.76, 1.00), uCaller),
+      vec3(0.92, 0.96, 1.00),
+      uProcess
+    );
+    darkCol = mix(darkCol, dCrest, vGlow * 0.72);
 
     vec3 col = mix(lightCol, darkCol, uDark);
     gl_FragColor = vec4(col, disc * vAlpha);
@@ -349,7 +370,8 @@ export function advanceRotation(m: Mat3, wx: number, wy: number, wz: number, dt:
 
 export function speechEnvelope(t: number, state: OrbState): number {
   if (state === "ring") return 0.1 + 0.05 * Math.sin(t * 1.5);
-  if (state === "processing") return 0.45 + 0.1 * Math.sin(t * 2.8);
+  if (state === "listening") return 0.12 + 0.04 * Math.sin(t * 1.4);
+  if (state === "processing") return 0.55 + 0.12 * Math.sin(t * 3.4);
   if (state === "ended") return 0.04;
   const phrase = clamp(Math.sin(t * 0.92) + 0.36 * Math.sin(t * 0.41 + 1.8) + 0.36);
   const syllable = 0.5 + 0.5 * Math.sin(t * 8.6 + 1.8 * Math.sin(t * 2.5));

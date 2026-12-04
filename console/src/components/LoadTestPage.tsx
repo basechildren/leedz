@@ -91,22 +91,28 @@ export function LoadTestPage({
   const [busy, setBusy] = useState(false);
 
   const props = chosen.length ? chosen : Object.keys(properties);
-  const running = busy || (!!run && !run.error && (!metrics || metrics.completed < run.size));
+  const runDone = !!run && (!!run.error || (!!metrics && metrics.completed + metrics.failed >= run.size));
+  const running = busy || (!!run && !runDone);
   const canPin = !!tier?.backend;
 
-  usePoll(async () => {
-    if (view !== "run" || busy) return;
-    setTier(await request<WorkerTier>("/api/load/workers").catch(() => null));
-  }, 5000);
+  usePoll(
+    async () => {
+      setTier(await request<WorkerTier>("/api/load/workers").catch(() => null));
+    },
+    view === "run" && !busy ? 30000 : null,
+  );
 
-  usePoll(async () => {
-    if (!run) return;
-    try {
-      setMetrics(await request<LoadMetrics>(`/api/load/${run.id}`));
-    } catch {
-      /* keep the last numbers */
-    }
-  }, 1500);
+  usePoll(
+    async () => {
+      if (!run) return;
+      try {
+        setMetrics(await request<LoadMetrics>(`/api/load/${run.id}`));
+      } catch {
+        /* keep the last numbers */
+      }
+    },
+    run && !busy && !runDone ? 1500 : null,
+  );
 
   /** Record a run and send its inquiries; returns once they are all submitted. */
   async function launch(group?: string): Promise<Run> {
@@ -197,6 +203,7 @@ export function LoadTestPage({
       setRun((r) => (r ? { ...r, error: "stopped" } : r));
     } finally {
       if (pinned) await restore();
+      setTier(await request<WorkerTier>("/api/load/workers").catch(() => null));
       setPhase(group && !failed ? "Sweep finished. Open Compare runs to see it side by side." : "");
       setBusy(false);
     }

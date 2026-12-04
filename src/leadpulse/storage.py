@@ -16,6 +16,7 @@ class Store(Protocol):
     def get(self, key: str) -> Record | None: ...
     def recent(self, limit: int) -> list[Record]: ...
     def pending(self, limit: int) -> list[Record]: ...
+    def by_state(self, state: str, limit: int) -> list[Record]: ...
     def by_load_run(self, run: str, limit: int) -> list[Record]: ...
     def delete_load_run(self, run: str) -> int: ...
     def beat(self, name: str) -> None: ...
@@ -35,7 +36,7 @@ class SQLiteStore:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, data TEXT NOT NULL)"
             )  # noqa: E501
-            for field in ("created", "outbox"):
+            for field in ("created", "outbox", "state"):
                 db.execute(
                     f"CREATE INDEX IF NOT EXISTS idx_{field} "
                     f"ON leads(json_extract(data,'$.{field}'))"
@@ -73,6 +74,15 @@ class SQLiteStore:
                 "SELECT data FROM leads WHERE json_extract(data,'$.outbox')='pending' "
                 "ORDER BY rowid LIMIT ?",
                 (limit,),
+            )
+            return [json.loads(s[0]) for s in rows]
+
+    def by_state(self, state: str, limit: int) -> list[Record]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT data FROM leads WHERE json_extract(data,'$.state')=? "
+                "ORDER BY rowid LIMIT ?",
+                (state, limit),
             )
             return [json.loads(s[0]) for s in rows]
 
@@ -155,6 +165,12 @@ class FirestoreStore:
         from google.cloud.firestore_v1.base_query import FieldFilter
 
         query = self.collection.where(filter=FieldFilter("outbox", "==", "pending")).limit(limit)
+        return [d for s in query.stream() if (d := s.to_dict()) is not None]
+
+    def by_state(self, state: str, limit: int) -> list[Record]:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.collection.where(filter=FieldFilter("state", "==", state)).limit(limit)
         return [d for s in query.stream() if (d := s.to_dict()) is not None]
 
     def by_load_run(self, run: str, limit: int) -> list[Record]:

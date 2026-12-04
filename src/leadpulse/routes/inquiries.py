@@ -74,11 +74,16 @@ def router(ctx: AppContext) -> APIRouter:
 
     @api.get("/api/inquiries")
     def recent(limit: int = Query(50, ge=1, le=200), hide_load: bool = False):
+        store = ctx.svc().store
         if not hide_load:
-            return ctx.svc().store.recent(limit)
-        # Firestore cannot query for a missing field without an index; filter a wider window.
-        rows = ctx.svc().store.recent(min(limit + loadtest.MAX_RUN, 400))
-        return [r for r in rows if not r["input"].get("load_run")][:limit]
+            return store.recent(limit)
+        # Try the small window first; widen only if load-test entries displaced real inquiries.
+        rows = store.recent(limit)
+        visible = [r for r in rows if not r["input"].get("load_run")]
+        if len(visible) >= limit or len(rows) < limit:
+            return visible[:limit]
+        wider = store.recent(min(limit + loadtest.MAX_RUN, 400))
+        return [r for r in wider if not r["input"].get("load_run")][:limit]
 
     @api.get("/api/inquiries/{key}")
     def detail(key: str):

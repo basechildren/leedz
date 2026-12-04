@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
 from leadpulse import loadtest, scaling
-from leadpulse.gmail import Gmail
+from leadpulse.gmail import cached_gmail
 from leadpulse.models import EXAMPLE, PROPERTIES
 from leadpulse.routes import AppContext
 
@@ -74,7 +74,7 @@ def router(ctx: AppContext) -> APIRouter:
         """Safety net for missed pushes: read history since cursor, then labeled mail."""
         reader = ctx.inbox()
         from_history = reader.sync("poll")
-        from_labels = Gmail(cfg).sync(ctx.intake_email)
+        from_labels = cached_gmail(cfg).sync(ctx.intake_email)
         return {"accepted": from_history + from_labels}
 
     @api.post("/ops/gmail-watch")

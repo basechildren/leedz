@@ -4,7 +4,19 @@
 
 export type TalkState = "idle" | "connecting" | "live" | "ended";
 export type Caption = { who: "agent" | "caller"; text: string; live?: boolean };
-export type Talk = { id: string; state: TalkState; error: string; captions: Caption[]; hearing: boolean };
+export type AudioInputDevice = { deviceId: string; label: string };
+export type Talk = {
+  id: string;
+  state: TalkState;
+  error: string;
+  captions: Caption[];
+  hearing: boolean;
+  agentSpeaking: boolean;
+  processing: boolean;
+  muted: boolean;
+  devices: AudioInputDevice[];
+  deviceId: string;
+};
 type Listener = () => void;
 
 // An AudioWorklet in a 16 kHz context hands Float32 frames (128 samples) to the page.
@@ -15,14 +27,24 @@ registerProcessor("capture", Capture);`;
 const CHUNK = 640; // 40 ms at 16 kHz per WebSocket frame, instead of one frame every 8 ms
 const KEEP = 6; // caption lines kept for the view
 
+type Segment = { start: number; end: number; level: number };
+
 type Session = {
   id: string;
   ws: WebSocket;
   out: AudioContext;
   ctx: AudioContext;
   mic?: MediaStream;
+  micSource?: MediaStreamAudioSourceNode;
+  workletNode?: AudioWorkletNode;
   playAt: number;
   sources: Set<AudioBufferSourceNode>;
+  segments: Segment[];
+  micLevel: number;
+  agentLevel: number;
+  muted: boolean;
+  deviceId: string;
+  onDeviceChange?: () => void;
   newLine: boolean;
   lines: Caption[];
   // The agent's words arrive as text a little apart from their audio. ``said`` is all the text
@@ -41,8 +63,30 @@ type Session = {
 };
 
 let session: Session | null = null;
-let snapshot: Talk = { id: "", state: "idle", error: "", captions: [], hearing: false };
+let snapshot: Talk = {
+  id: "",
+  state: "idle",
+  error: "",
+  captions: [],
+  hearing: false,
+  agentSpeaking: false,
+  processing: false,
+  muted: false,
+  devices: [],
+  deviceId: "",
+};
 const listeners = new Set<Listener>();
+
+export function audioLevels(): { mic: number; agent: number } {
+  const s = session;
+  if (!s) return { mic: 0, agent: 0 };
+  const now = s.out.currentTime;
+  while (s.segments.length && s.segments[0].end <= now) s.segments.shift();
+  const active = s.segments.find((seg) => seg.start <= now && seg.end > now);
+  const targetAgent = active ? active.level : 0;
+  s.agentLevel += (targetAgent - s.agentLevel) * (targetAgent > s.agentLevel ? 0.45 : 0.14);
+  return { mic: s.muted ? 0 : s.micLevel, agent: s.agentLevel };
+}
 
 function set(change: Partial<Talk>) {
   snapshot = { ...snapshot, ...change };
@@ -101,7 +145,7 @@ function listen(s: Session) {
     // Recognition stops by itself after a while; keep it going for the whole session.
     s.recFrom = 0;
     total = 0;
-    if (session === s) {
+    if (session === s && !s.muted) {
       try {
         rec.start();
       } catch {
@@ -174,36 +218,142 @@ function clearReveals(s: Session) {
 }
 
 function play(s: Session, buffer: ArrayBuffer) {
+  if (session === s && snapshot.processing) set({ processing: false });
   const pcm = new Int16Array(buffer);
   const samples = new Float32Array(pcm.length);
-  for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / 0x8000;
+  let sumSq = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    const v = pcm[i] / 0x8000;
+    samples[i] = v;
+    sumSq += v * v;
+  }
+  const rms = samples.length ? Math.sqrt(sumSq / samples.length) : 0;
   const audio = s.out.createBuffer(1, samples.length, 24000);
   audio.copyToChannel(samples, 0);
   const src = s.out.createBufferSource();
   src.buffer = audio;
   src.connect(s.out.destination);
   s.playAt = Math.max(s.playAt, s.out.currentTime);
-  src.start(s.playAt);
+  const startAt = s.playAt;
+  src.start(startAt);
   // The text received so far belongs to this audio or earlier: show it when this starts.
-  if (s.line >= 0) revealAt(s, s.playAt, s.said.length);
+  if (s.line >= 0) revealAt(s, startAt, s.said.length);
   s.playAt += audio.duration;
+  s.segments.push({ start: startAt, end: s.playAt, level: Math.min(1, rms * 4.2) });
   s.sources.add(src);
-  src.onended = () => s.sources.delete(src);
+  if (session === s && !snapshot.agentSpeaking) set({ agentSpeaking: true });
+  src.onended = () => {
+    s.sources.delete(src);
+    if (s.sources.size === 0 && session === s && snapshot.agentSpeaking) {
+      set({ agentSpeaking: false });
+    }
+  };
 }
 
 function finish(s: Session, message = snapshot.error) {
   if (session !== s) return;
   session = null;
   clearReveals(s);
+  if (s.onDeviceChange) navigator.mediaDevices?.removeEventListener("devicechange", s.onDeviceChange);
   s.rec?.stop();
   // Whatever was still held back, so every line is complete once the session is over.
   s.full.forEach((text, i) => {
     if (s.lines[i]) s.lines[i].text = text;
   });
+  s.sources.forEach((src) => src.stop());
+  s.sources.clear();
+  s.segments = [];
+  s.micSource?.disconnect();
+  s.workletNode?.disconnect();
   s.mic?.getTracks().forEach((t) => t.stop());
   void s.ctx.close();
   void s.out.close();
-  set({ state: "ended", error: message, hearing: false, captions: s.lines.slice(-KEEP) });
+  set({
+    state: "ended",
+    error: message,
+    hearing: false,
+    agentSpeaking: false,
+    processing: false,
+    muted: false,
+    devices: [],
+    deviceId: "",
+    captions: s.lines.slice(-KEEP),
+  });
+}
+
+async function refreshDevices(s: Session) {
+  if (!navigator.mediaDevices?.enumerateDevices || session !== s) return;
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    if (session !== s) return;
+    const inputs = all
+      .filter((d) => d.kind === "audioinput")
+      .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
+    const activeId = s.mic?.getAudioTracks()[0]?.getSettings().deviceId ?? s.deviceId;
+    const resolved = inputs.some((d) => d.deviceId === activeId) ? activeId : (inputs[0]?.deviceId ?? "");
+    s.deviceId = resolved;
+    set({ devices: inputs, deviceId: resolved });
+  } catch {
+    // Ignore enumerateDevices errors on restricted browsers.
+  }
+}
+
+export function toggleMute(): void {
+  const s = session;
+  if (!s) return;
+  s.muted = !s.muted;
+  s.mic?.getAudioTracks().forEach((t) => {
+    t.enabled = !s.muted;
+  });
+  if (s.muted) {
+    s.micLevel = 0;
+    s.provisional = "";
+    try {
+      s.rec?.stop();
+    } catch {
+      // already stopped
+    }
+    set({ muted: true, hearing: false });
+  } else {
+    try {
+      s.rec?.start();
+    } catch {
+      // already started
+    }
+    set({ muted: false });
+  }
+}
+
+export async function switchMic(deviceId: string): Promise<void> {
+  const s = session;
+  if (!s || !s.workletNode) return;
+  try {
+    const nextMic = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
+    if (session !== s) {
+      nextMic.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    nextMic.getAudioTracks().forEach((t) => {
+      t.enabled = !s.muted;
+    });
+    s.micSource?.disconnect();
+    s.mic?.getTracks().forEach((t) => t.stop());
+    s.mic = nextMic;
+    s.deviceId = nextMic.getAudioTracks()[0]?.getSettings().deviceId ?? deviceId;
+    s.micSource = s.ctx.createMediaStreamSource(nextMic);
+    s.micSource.connect(s.workletNode);
+    await refreshDevices(s);
+  } catch (e) {
+    if (session === s) set({ error: e instanceof Error ? `Microphone: ${e.message}` : "Could not switch microphone." });
+  }
 }
 
 /** Answer: open the session for one inquiry and start the microphone. Call it straight from the
@@ -226,6 +376,11 @@ export async function startTalk(id: string): Promise<void> {
     ctx,
     playAt: 0,
     sources: new Set(),
+    segments: [],
+    micLevel: 0,
+    agentLevel: 0,
+    muted: false,
+    deviceId: "",
     newLine: false,
     lines: [],
     said: "",
@@ -236,13 +391,27 @@ export async function startTalk(id: string): Promise<void> {
     provisional: "",
   };
   session = s;
-  set({ id, state: "connecting", error: "", captions: [], hearing: false });
+  set({
+    id,
+    state: "connecting",
+    error: "",
+    captions: [],
+    hearing: false,
+    agentSpeaking: false,
+    processing: false,
+    muted: false,
+    devices: [],
+    deviceId: "",
+  });
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return play(s, e.data as ArrayBuffer);
-    const ev = JSON.parse(e.data) as { type: string; text?: string; message?: string };
+    const ev = JSON.parse(e.data) as { type: string; text?: string; message?: string; activity?: string | null };
     if (ev.type === "connected") set({ state: "live" });
-    else if (ev.type === "agent" && ev.text) said(s, ev.text);
-    else if (ev.type === "caller" && ev.text) heard(s, ev.text);
+    else if (ev.type === "activity") set({ processing: ev.activity === "processing" });
+    else if (ev.type === "agent" && ev.text) {
+      if (snapshot.processing) set({ processing: false });
+      said(s, ev.text);
+    } else if (ev.type === "caller" && ev.text) heard(s, ev.text);
     else if (ev.type === "turn") s.newLine = true;
     else if (ev.type === "interrupt") {
       // Words the agent never got to say stay off the screen.
@@ -250,8 +419,11 @@ export async function startTalk(id: string): Promise<void> {
       const cut = s.lines[s.line];
       if (cut) s.full.set(s.line, cut.text);
       s.sources.forEach((src) => src.stop());
+      s.sources.clear();
+      s.segments = [];
       s.playAt = 0;
       s.newLine = true;
+      set({ agentSpeaking: false, processing: false });
     } else if (ev.type === "error") set({ error: ev.message ?? "The agent hit an error." });
   };
   ws.onclose = (e) => finish(s, e.code === 1008 ? "This conversation was already answered or has ended." : undefined);
@@ -264,31 +436,69 @@ export async function startTalk(id: string): Promise<void> {
       return;
     }
     s.mic = mic;
-    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([CAPTURE], { type: "text/javascript" })));
+    const workletUrl = URL.createObjectURL(new Blob([CAPTURE], { type: "text/javascript" }));
+    try {
+      await ctx.audioWorklet.addModule(workletUrl);
+    } finally {
+      URL.revokeObjectURL(workletUrl);
+    }
     const node = new AudioWorkletNode(ctx, "capture");
+    s.workletNode = node;
     const pending = new Int16Array(CHUNK);
     let filled = 0;
-    let loud = 0;
+    let attackFrames = 0;
+    let hangoverFrames = 0;
     node.port.onmessage = (e: MessageEvent<Float32Array>) => {
       const f = e.data;
-      let peak = 0;
+      if (s.muted) {
+        s.micLevel *= 0.7;
+        attackFrames = 0;
+        hangoverFrames = 0;
+        for (let i = 0; i < f.length; i++) {
+          pending[filled++] = 0;
+          if (filled === CHUNK) {
+            if (ws.readyState === WebSocket.OPEN) ws.send(pending.slice().buffer);
+            filled = 0;
+          }
+        }
+        if (snapshot.hearing && session === s) set({ hearing: false });
+        return;
+      }
+      let sumSq = 0;
       for (let i = 0; i < f.length; i++) {
         const v = Math.max(-1, Math.min(1, f[i]));
-        peak = Math.max(peak, Math.abs(v));
+        sumSq += v * v;
         pending[filled++] = v * 0x7fff;
         if (filled === CHUNK) {
           if (ws.readyState === WebSocket.OPEN) ws.send(pending.slice().buffer);
           filled = 0;
         }
       }
-      // A simple level meter, so the view can show the microphone is picking you up.
-      loud = peak > 0.04 ? 40 : Math.max(0, loud - 1);
-      if (loud > 0 !== snapshot.hearing && session === s) set({ hearing: loud > 0 });
+      const rms = f.length ? Math.sqrt(sumSq / f.length) : 0;
+      const norm = Math.min(1, rms * 5.5);
+      s.micLevel += (norm - s.micLevel) * (norm > s.micLevel ? 0.35 : 0.08);
+      // Hysteresis: require ~32ms speech onset (higher during agent playback), hold ~920ms across breaths.
+      const enterThreshold = s.sources.size > 0 ? 0.065 : 0.022;
+      if (rms > enterThreshold) {
+        attackFrames += 1;
+        if (attackFrames >= 4) hangoverFrames = 115;
+      } else if (rms > 0.014 && hangoverFrames > 0) {
+        hangoverFrames = 115;
+      } else {
+        attackFrames = 0;
+        if (hangoverFrames > 0) hangoverFrames -= 1;
+      }
+      const nextHearing = hangoverFrames > 0;
+      if (nextHearing !== snapshot.hearing && session === s) set({ hearing: nextHearing });
     };
     // Through a muted gain to the speakers: some browsers only run nodes that reach the output.
     const mute = ctx.createGain();
     mute.gain.value = 0;
-    ctx.createMediaStreamSource(mic).connect(node).connect(mute).connect(ctx.destination);
+    s.micSource = ctx.createMediaStreamSource(mic);
+    s.micSource.connect(node).connect(mute).connect(ctx.destination);
+    s.onDeviceChange = () => void refreshDevices(s);
+    navigator.mediaDevices?.addEventListener("devicechange", s.onDeviceChange);
+    void refreshDevices(s);
     listen(s);
     await ctx.resume();
     if (ctx.state !== "running") throw new Error("the browser kept audio paused; click Answer again");

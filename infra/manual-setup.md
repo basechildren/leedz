@@ -22,7 +22,7 @@ flowchart LR
   worker -->|read lease packets| gcs[(Cloud Storage<br/>packets/&lt;hash&gt;/)]
   worker -.->|optional| gemini[Vertex AI Gemini]
   tasks -.->|after 10 failed deliveries| dead{{leadpulse-dead}} --> inspect[[leadpulse-inspect]]
-  sched[Cloud Scheduler<br/>leadpulse-sweep, every minute] -->|POST /ops/sweep<br/>OIDC as leadpulse-trigger| api
+  sched[Cloud Scheduler<br/>leadpulse-sweep, every 5 minutes] -->|POST /ops/sweep<br/>OIDC as leadpulse-trigger| api
   gmail([Gmail test inbox]) -.->|optional: users.watch| gevents{{leadpulse-gmail-events}} -.->|push, OIDC| api
   console([Console in the browser]) -.->|optional: Talk to an agent,<br/>WebSocket through the proxy| api
   api -.-> live[Gemini Live]
@@ -35,7 +35,7 @@ flowchart LR
    the inquiry (a lease plus a generation number), retrieves the matching lease clauses from the
    packet in Cloud Storage, writes the answers, and records both emails. With the default
    `DELIVERY_MODE=capture` the emails are stored on the inquiry, not sent.
-3. Every minute Cloud Scheduler calls `/ops/sweep`, which republishes any inquiry whose outbox is
+3. Every 5 minutes Cloud Scheduler calls `/ops/sweep`, which republishes any inquiry whose outbox is
    still pending. Duplicates are harmless: a finished inquiry is a no-op and a live lease makes
    the second delivery back off.
 4. A message that keeps failing is moved to `leadpulse-dead` after 10 attempts, so it stops
@@ -384,12 +384,12 @@ against emulators).
 ```bash
 gcloud run deploy leadpulse-api --image="$IMAGE" --region=$REGION \
   --service-account=$API_SA --no-allow-unauthenticated \
-  --cpu=1 --memory=1Gi --timeout=100 --concurrency=20 --min-instances=0 --max-instances=2 \
+  --cpu=1 --memory=512Mi --cpu-throttling --timeout=100 --concurrency=20 --min-instances=0 --max-instances=2 \
   --env-vars-file=/tmp/leadpulse-api.env.yaml
 
 gcloud run deploy leadpulse-worker --image="$IMAGE" --region=$REGION \
   --service-account=$WORKER_SA --no-allow-unauthenticated \
-  --cpu=1 --memory=1Gi --timeout=100 --concurrency=1 --min-instances=0 --max-instances=$WORKER_LIMIT \
+  --cpu=1 --memory=512Mi --cpu-throttling --timeout=100 --concurrency=1 --min-instances=0 --max-instances=$WORKER_LIMIT \
   --env-vars-file=/tmp/leadpulse-worker.env.yaml
 ```
 
@@ -522,19 +522,19 @@ retryPolicy:
 ## 9. Scheduler sweep
 
 **What:** Cloud Scheduler is a managed cron that makes HTTP calls. **Used for:** calling
-`POST /ops/sweep` on the API once a minute. The sweep finds inquiries whose outbox is still
+`POST /ops/sweep` on the API every 5 minutes. The sweep finds inquiries whose outbox is still
 pending, meaning the API stored them but the publish to Pub/Sub failed or the instance died in
 between, and publishes them again. A sweep that finds nothing does nothing. **Exists in
 leadpulse-cu.**
 
 ```bash
 gcloud scheduler jobs create http leadpulse-sweep --location=$REGION \
-  --schedule='* * * * *' --uri="$API_URL/ops/sweep" --http-method=POST \
+  --schedule='*/5 * * * *' --uri="$API_URL/ops/sweep" --http-method=POST \
   --oidc-service-account-email=$TRIGGER_SA --oidc-token-audience="$API_URL"
 ```
 
-- `--schedule='* * * * *'`: cron syntax for every minute, which bounds how long a lost publish can
-  sit before it is retried.
+- `--schedule='*/5 * * * *'`: cron syntax for every 5 minutes, which bounds how long a lost publish can
+  sit before it is retried without keeping the API warm every minute.
 - `--oidc-service-account-email` / `--oidc-token-audience`: same idea as the push subscription.
   The API is private, so Scheduler presents a token as `trigger` for the API's URL.
 
@@ -1006,7 +1006,7 @@ The Load test page's **New run** form has a **Workers** choice: *As deployed*, 1
 - With a count chosen, the API pins `leadpulse-worker` to min = max = N through the Cloud Run
   Admin API. It waits for the new revision, the browser sends the run, and then the API puts
   the original min and max back. That also happens when a run fails.
-- If the tab is closed halfway, `/ops/sweep` (Cloud Scheduler, every minute) restores any pin
+- If the tab is closed halfway, `/ops/sweep` (Cloud Scheduler, every 5 minutes) restores any pin
   older than 15 minutes, so min instances never stay billed by accident.
 - *As deployed* changes nothing.
 - Every run records the worker setup it ran against: platform, min, max and concurrency. The
@@ -1140,7 +1140,7 @@ http://127.0.0.1:8011.
 
 Cloud Run scales the api and worker to zero, so an idle deployment costs little. What still costs:
 
-- The sweep calls the API every minute, which wakes an instance and reads Firestore.
+- The sweep calls the API every 5 minutes, which briefly wakes a request-billed instance and reads Firestore.
 - Images in Artifact Registry and objects in the bucket are billed for storage.
 - Gemini and Gemini Live are billed per request.
 

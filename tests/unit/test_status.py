@@ -280,3 +280,37 @@ def test_back_to_back_incidents_of_the_same_kind_merge():
     monitor.record("pubsub", True, 10, at=180.0)
     monitor.record("pubsub", False, 10, at=1000.0)  # long after: a new incident
     assert [i["state"] for i in monitor.incidents] == [status.DOWN, status.DEGRADED, status.DOWN]
+
+
+def test_check_all_deduplicates_store_reads_within_one_cycle(tmp_path):
+    from types import SimpleNamespace
+
+    from leadpulse.storage import SQLiteStore
+
+    store = SQLiteStore(tmp_path / "db.sqlite")
+    recent_calls = 0
+    meta_calls = 0
+    real_recent = store.recent
+    real_meta = store.meta
+
+    def count_recent(limit):
+        nonlocal recent_calls
+        recent_calls += 1
+        return real_recent(limit)
+
+    def count_meta(name):
+        nonlocal meta_calls
+        meta_calls += 1
+        return real_meta(name)
+
+    store.recent = count_recent  # type: ignore[method-assign]
+    store.meta = count_meta  # type: ignore[method-assign]
+    checks, off = status.deployment_checks(
+        cloud_settings(tmp_path), lambda: SimpleNamespace(store=store)
+    )
+    monitor = status.Monitor([c for c in checks if c[0] != "gcs"], unconfigured=off)
+    monitor.check_all()
+    assert recent_calls == 1  # shared between firestore and worker checks
+    assert meta_calls == 1  # shared between gemini and mail checks
+    monitor.check_all()
+    assert recent_calls == 2 and meta_calls == 2  # fresh on the next cycle

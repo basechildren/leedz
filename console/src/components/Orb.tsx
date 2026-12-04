@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { audioLevels } from "../agent";
 import {
   PARTICLE_COUNT,
   PARTICLE_FRAGMENT_SHADER,
@@ -26,6 +27,7 @@ type SimState = {
   darkBlend: number;
   wRing: number;
   wAgent: number;
+  wListen: number;
   wCaller: number;
   wProcess: number;
   wEnded: number;
@@ -46,10 +48,11 @@ function createSimState(initialTheme: OrbTheme, initialState: OrbState): SimStat
     darkBlend: initialTheme === "dark" ? 1 : 0,
     wRing: initialState === "ring" ? 1 : 0,
     wAgent: initialState === "agent" ? 1 : 0,
+    wListen: initialState === "listening" ? 1 : 0,
     wCaller: initialState === "caller" ? 1 : 0,
     wProcess: initialState === "processing" ? 1 : 0,
     wEnded: initialState === "ended" ? 1 : 0,
-    level: 0.3,
+    level: 0.2,
     ringBeat: 0,
     outPhase: 0,
     inPhase: 0,
@@ -74,33 +77,41 @@ function stepSimState(
   t: number,
   dt: number,
   still: boolean,
+  liveAudio: boolean,
 ) {
-  const sRate = still ? 1 : 1 - Math.exp(-dt * 4.5);
+  const sRate = still ? 1 : 1 - Math.exp(-dt * 8.0);
   sim.wRing = lerp(sim.wRing, state === "ring" ? 1 : 0, sRate);
   sim.wAgent = lerp(sim.wAgent, state === "agent" ? 1 : 0, sRate);
+  sim.wListen = lerp(sim.wListen, state === "listening" ? 1 : 0, sRate);
   sim.wCaller = lerp(sim.wCaller, state === "caller" ? 1 : 0, sRate);
   sim.wProcess = lerp(sim.wProcess, state === "processing" ? 1 : 0, sRate);
   sim.wEnded = lerp(sim.wEnded, state === "ended" ? 1 : 0, sRate);
 
-  const sum = sim.wRing + sim.wAgent + sim.wCaller + sim.wProcess + sim.wEnded || 1;
+  const sum = sim.wRing + sim.wAgent + sim.wListen + sim.wCaller + sim.wProcess + sim.wEnded || 1;
   const nRing = sim.wRing / sum;
   const nAgent = sim.wAgent / sum;
+  const nListen = sim.wListen / sum;
   const nCaller = sim.wCaller / sum;
   const nProcess = sim.wProcess / sum;
   const nEnded = sim.wEnded / sum;
 
+  let targetLevel = speechEnvelope(t, state);
+  if (liveAudio && (state === "agent" || state === "caller")) {
+    const levels = audioLevels();
+    const real = state === "agent" ? levels.agent : levels.mic;
+    if (real > 0.01) targetLevel = clamp(0.18 + real * 0.82);
+  }
+
   sim.darkBlend = lerp(sim.darkBlend, theme === "dark" ? 1 : 0, still ? 1 : 1 - Math.exp(-dt * 7));
-  sim.level = still
-    ? 0.25
-    : lerp(sim.level, speechEnvelope(t, state), 1 - Math.exp(-dt * 9));
+  sim.level = still ? 0.25 : lerp(sim.level, targetLevel, 1 - Math.exp(-dt * 12));
   sim.ringBeat = still ? 0 : ringDoublePulse(t);
   sim.pointer.x += (sim.pointer.tx - sim.pointer.x) * (still ? 1 : 0.08);
   sim.pointer.y += (sim.pointer.ty - sim.pointer.y) * (still ? 1 : 0.08);
 
   if (!still) {
-    sim.outPhase += dt * (2.6 + 3.8 * sim.level * nAgent);
-    sim.inPhase += dt * (2.4 + 3.4 * sim.level * nCaller);
-    sim.scanPhase += dt * (1.7 + 1.5 * nProcess);
+    sim.outPhase += dt * (2.8 + 4.4 * sim.level * nAgent);
+    sim.inPhase += dt * (2.6 + 4.0 * sim.level * nCaller);
+    sim.scanPhase += dt * (2.2 + 2.2 * nProcess);
 
     if (t >= sim.nextWanderAt) {
       const ax = randomUnitVec3();
@@ -115,9 +126,10 @@ function stepSimState(
 
     const spin =
       nRing * 0.38 +
-      nAgent * (0.65 + 0.75 * sim.level) +
-      nCaller * (0.55 + 0.55 * sim.level) +
-      nProcess * 1.32 +
+      nAgent * (0.75 + 0.95 * sim.level) +
+      nListen * 0.22 +
+      nCaller * (0.65 + 0.85 * sim.level) +
+      nProcess * 2.4 +
       nEnded * 0.12;
     sim.rotMat = advanceRotation(
       sim.rotMat,
@@ -128,7 +140,7 @@ function stepSimState(
     );
   }
 
-  return { nRing, nAgent, nCaller, nProcess, nEnded, pulse };
+  return { nRing, nAgent, nListen, nCaller, nProcess, nEnded, pulse };
 }
 
 type OrbMetrics = {
@@ -185,9 +197,10 @@ function drawFallback2D(
   const scaleMod =
     1 +
     weights.nRing * sim.ringBeat * 0.04 +
-    weights.nAgent * sim.level * 0.044 -
-    weights.nCaller * sim.level * 0.025 -
-    weights.nProcess * 0.052 -
+    weights.nAgent * (0.04 + sim.level * 0.08) -
+    weights.nListen * 0.025 -
+    weights.nCaller * sim.level * 0.03 -
+    weights.nProcess * 0.11 -
     weights.nEnded * 0.08 +
     weights.pulse * 0.032;
 
@@ -215,10 +228,10 @@ function drawFallback2D(
 
   for (const pt of projected) {
     const depth = clamp((pt.z + 1.1) / 2.2);
-    const alpha = (0.25 + 0.75 * Math.pow(depth, 1.15)) * (1 - 0.55 * weights.nEnded);
-    const r = Math.round(lerp(isDark ? 76 : 36, isDark ? 168 : 138, pt.grad));
-    const g = Math.round(lerp(isDark ? 148 : 106, isDark ? 124 : 88, pt.grad));
-    const b = Math.round(lerp(isDark ? 250 : 230, isDark ? 245 : 226, pt.grad));
+    const alpha = (0.25 + 0.75 * Math.pow(depth, 1.15)) * (1 - 0.55 * weights.nEnded) * (1 - 0.2 * weights.nListen);
+    const r = Math.round(lerp(isDark ? 48 : 28, isDark ? 192 : 168, pt.grad * (0.5 + 0.5 * weights.nCaller)));
+    const g = Math.round(lerp(isDark ? 148 : 96, isDark ? 118 : 82, pt.grad * (1 - 0.35 * weights.nAgent)));
+    const b = Math.round(lerp(isDark ? 250 : 230, isDark ? 248 : 232, pt.grad));
     ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(pt.sx, pt.sy, (0.9 + 1.1 * depth + 0.6 * pt.glow) * (0.85 + 0.3 * pt.bias), 0, Math.PI * 2);
@@ -234,20 +247,22 @@ function drawFallback2D(
 export function Orb({
   state,
   theme = "dark",
+  liveAudio = false,
 }: {
   state: OrbState;
   theme?: OrbTheme;
+  liveAudio?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
-  const propsRef = useRef({ state, theme });
+  const propsRef = useRef({ state, theme, liveAudio });
   const pulseRef = useRef(0);
   const redrawRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    propsRef.current = { state, theme };
+    propsRef.current = { state, theme, liveAudio };
     redrawRef.current();
-  }, [state, theme]);
+  }, [state, theme, liveAudio]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -296,6 +311,7 @@ export function Orb({
         uEnergy: gl.getUniformLocation(stageProg, "uEnergy"),
         uRing: gl.getUniformLocation(stageProg, "uRing"),
         uAgent: gl.getUniformLocation(stageProg, "uAgent"),
+        uListen: gl.getUniformLocation(stageProg, "uListen"),
         uCaller: gl.getUniformLocation(stageProg, "uCaller"),
         uProcess: gl.getUniformLocation(stageProg, "uProcess"),
         uEnded: gl.getUniformLocation(stageProg, "uEnded"),
@@ -311,6 +327,7 @@ export function Orb({
         uEnergy: gl.getUniformLocation(ptProg, "uEnergy"),
         uRing: gl.getUniformLocation(ptProg, "uRing"),
         uAgent: gl.getUniformLocation(ptProg, "uAgent"),
+        uListen: gl.getUniformLocation(ptProg, "uListen"),
         uCaller: gl.getUniformLocation(ptProg, "uCaller"),
         uProcess: gl.getUniformLocation(ptProg, "uProcess"),
         uEnded: gl.getUniformLocation(ptProg, "uEnded"),
@@ -330,6 +347,7 @@ export function Orb({
       const aPosLoc = gl.getAttribLocation(stageProg, "aPos");
       const aDirLoc = gl.getAttribLocation(ptProg, "aDir");
       const aBiasLoc = gl.getAttribLocation(ptProg, "aSizeBias");
+      const mat3Col = new Float32Array(9);
 
       const drawBand = (zMin: number, zMax: number) => {
         gl.uniform1f(uPt.uZMin, zMin);
@@ -339,13 +357,14 @@ export function Orb({
 
       const renderGL = (nowMs: number) => {
         if (lost) return;
+        if (document.hidden && !still) return;
         const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
         lastMs = nowMs;
         const t = still ? 0 : nowMs / 1000;
         pulseRef.current *= Math.pow(0.06, dt);
 
-        const { state: st, theme: th } = propsRef.current;
-        const w = stepSimState(sim, st, th, still ? 0 : pulseRef.current, t, dt, still);
+        const { state: st, theme: th, liveAudio: live } = propsRef.current;
+        const w = stepSimState(sim, st, th, still ? 0 : pulseRef.current, t, dt, still, live);
 
         const m = measureOrbMetrics(canvas, slot);
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -375,6 +394,7 @@ export function Orb({
         gl.uniform1f(uStage.uEnergy, sim.level);
         gl.uniform1f(uStage.uRing, w.nRing);
         gl.uniform1f(uStage.uAgent, w.nAgent);
+        gl.uniform1f(uStage.uListen, w.nListen);
         gl.uniform1f(uStage.uCaller, w.nCaller);
         gl.uniform1f(uStage.uProcess, w.nProcess);
         gl.uniform1f(uStage.uEnded, w.nEnded);
@@ -384,12 +404,16 @@ export function Orb({
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         gl.disableVertexAttribArray(aPosLoc);
 
-        // Pass 1: 7,000 uniform Fibonacci sphere dots in 4 depth bands
-        const mat3Col = new Float32Array([
-          sim.rotMat[0][0], sim.rotMat[1][0], sim.rotMat[2][0],
-          sim.rotMat[0][1], sim.rotMat[1][1], sim.rotMat[2][1],
-          sim.rotMat[0][2], sim.rotMat[1][2], sim.rotMat[2][2],
-        ]);
+        // Pass 1: 7,000 uniform Fibonacci sphere dots in 2 depth hemispheres
+        mat3Col[0] = sim.rotMat[0][0];
+        mat3Col[1] = sim.rotMat[1][0];
+        mat3Col[2] = sim.rotMat[2][0];
+        mat3Col[3] = sim.rotMat[0][1];
+        mat3Col[4] = sim.rotMat[1][1];
+        mat3Col[5] = sim.rotMat[2][1];
+        mat3Col[6] = sim.rotMat[0][2];
+        mat3Col[7] = sim.rotMat[1][2];
+        mat3Col[8] = sim.rotMat[2][2];
         gl.useProgram(ptProg);
         gl.bindBuffer(gl.ARRAY_BUFFER, dirBuf);
         gl.enableVertexAttribArray(aDirLoc);
@@ -404,6 +428,7 @@ export function Orb({
         gl.uniform1f(uPt.uEnergy, sim.level);
         gl.uniform1f(uPt.uRing, w.nRing);
         gl.uniform1f(uPt.uAgent, w.nAgent);
+        gl.uniform1f(uPt.uListen, w.nListen);
         gl.uniform1f(uPt.uCaller, w.nCaller);
         gl.uniform1f(uPt.uProcess, w.nProcess);
         gl.uniform1f(uPt.uEnded, w.nEnded);
@@ -417,10 +442,8 @@ export function Orb({
         gl.uniform1f(uPt.uScanPhase, sim.scanPhase);
         gl.uniform1f(uPt.uDpr, dpr);
 
-        drawBand(-5.0, -0.45);
-        drawBand(-0.45, 0.0);
-        drawBand(0.0, 0.5);
-        drawBand(0.5, 5.0);
+        drawBand(-5.0, 0.0);
+        drawBand(0.0, 5.0);
         gl.disableVertexAttribArray(aDirLoc);
         gl.disableVertexAttribArray(aBiasLoc);
 
@@ -437,6 +460,13 @@ export function Orb({
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(renderGL);
       };
+      const onVisibility = () => {
+        if (!document.hidden && !still && !lost) {
+          lastMs = performance.now();
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(renderGL);
+        }
+      };
       const ro = new ResizeObserver(() => {
         if (still) renderGL(performance.now());
       });
@@ -447,6 +477,7 @@ export function Orb({
       ro.observe(slot);
       canvas.addEventListener("webglcontextlost", onLost);
       motionQuery.addEventListener("change", onMotionChange);
+      document.addEventListener("visibilitychange", onVisibility);
       frame = requestAnimationFrame(renderGL);
 
       return () => {
@@ -455,6 +486,7 @@ export function Orb({
         window.removeEventListener("pointermove", onPointerMove);
         canvas.removeEventListener("webglcontextlost", onLost);
         motionQuery.removeEventListener("change", onMotionChange);
+        document.removeEventListener("visibilitychange", onVisibility);
         gl.deleteBuffer(quadBuf);
         gl.deleteBuffer(dirBuf);
         gl.deleteBuffer(biasBuf);
@@ -472,12 +504,13 @@ export function Orb({
     const fallbackCount = 950;
     const fallbackPts = buildFibonacciSphere(fallbackCount);
     const render2D = (nowMs: number) => {
+      if (document.hidden && !still) return;
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
       const t = still ? 0 : nowMs / 1000;
       pulseRef.current *= Math.pow(0.06, dt);
-      const { state: st, theme: th } = propsRef.current;
-      const w = stepSimState(sim, st, th, still ? 0 : pulseRef.current, t, dt, still);
+      const { state: st, theme: th, liveAudio: live } = propsRef.current;
+      const w = stepSimState(sim, st, th, still ? 0 : pulseRef.current, t, dt, still, live);
       const m = measureOrbMetrics(canvas, slot);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const pw = Math.max(1, Math.round(m.wCss * dpr));
@@ -494,15 +527,24 @@ export function Orb({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(render2D);
     };
+    const onVisibility = () => {
+      if (!document.hidden && !still) {
+        lastMs = performance.now();
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(render2D);
+      }
+    };
     redrawRef.current = () => {
       if (still) render2D(performance.now());
     };
     motionQuery.addEventListener("change", onMotionChange);
+    document.addEventListener("visibilitychange", onVisibility);
     frame = requestAnimationFrame(render2D);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", onPointerMove);
       motionQuery.removeEventListener("change", onMotionChange);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

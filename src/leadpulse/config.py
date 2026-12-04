@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     voice_location: str = "us-central1"
     voice_project: str = ""  # Vertex AI project for Gemini Live; defaults to GOOGLE_CLOUD_PROJECT
     voice_name: str = ""
+    voice_language: str = "en-US"
     voice_ring_seconds: float = Field(default=60, gt=0)
     # A Gemini Live connection lasts about 10 minutes, so a session wraps up before that.
     voice_max_call_seconds: float = Field(default=540, ge=60, le=570)

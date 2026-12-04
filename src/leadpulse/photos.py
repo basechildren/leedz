@@ -1,10 +1,11 @@
 """Property photo validation and binary storage (local disk or Cloud Storage)."""
 
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -64,10 +65,20 @@ def _local_dir(cfg: Settings) -> Path:
     return Path(cfg.sqlite_path).parent / "photos"
 
 
+_STORAGE_LOCK = threading.Lock()
+_STORAGE_CLIENTS: dict[tuple[Any, str], Any] = {}
+
+
 def _blob(cfg: Settings, path: str):
     from google.cloud import storage
 
-    return storage.Client(project=cfg.google_cloud_project).bucket(cfg.handbook_bucket).blob(path)
+    key = (storage.Client, cfg.google_cloud_project)
+    with _STORAGE_LOCK:
+        client = _STORAGE_CLIENTS.get(key)
+        if client is None:
+            client = storage.Client(project=cfg.google_cloud_project)
+            _STORAGE_CLIENTS[key] = client
+    return client.bucket(cfg.handbook_bucket).blob(path)
 
 
 def write_photo(cfg: Settings, prop: str, photo: Photo, data: bytes) -> None:

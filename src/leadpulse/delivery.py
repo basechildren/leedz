@@ -6,7 +6,7 @@ from email.message import EmailMessage
 
 from leadpulse.answering import REASONS, rule_kind
 from leadpulse.config import Settings
-from leadpulse.gmail import Gmail
+from leadpulse.gmail import cached_gmail
 from leadpulse.models import PROPERTIES
 from leadpulse.profiles import starting_details
 from leadpulse.questions import question_key
@@ -43,7 +43,7 @@ def send(
         raise ValueError("Recipient outside configured test mailboxes")
     del msg["From"]
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-    return Gmail(cfg).request("POST", "/messages/send", json={"raw": raw})["id"]
+    return cached_gmail(cfg).request("POST", "/messages/send", json={"raw": raw})["id"]
 
 
 NOTHING_ASKED = "No supported policy question identified."

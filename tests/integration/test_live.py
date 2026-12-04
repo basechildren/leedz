@@ -492,3 +492,51 @@ def test_follow_up_and_end_call_wait_for_caller_answer_and_flags_threats(tmp_pat
     assert final is not None and final["state"] == "ESCALATED"
     assert final["call"]["email"] is True
     assert "You should be scared." in final["deliveries"]["manager"]["body"]
+
+
+def test_live_config_sets_language_bias_and_switch_confirmation(tmp_path, fake_live):
+    default_wf = Workflow(settings(tmp_path))
+    default_key = parked(default_wf)
+    fake_live["turns"] = [[audio("Hi!"), content(turn_complete=True)], [tool("end_call")]]
+    asyncio.run(live.Call(default_wf.cfg, default_wf, default_key, FakeTransport()).run())
+
+    default_cfg = fake_live["config"]
+    assert default_cfg.input_audio_transcription.language_codes == ["en-US"]
+    assert default_cfg.input_audio_transcription.custom_vocabulary == ["Aspen Court"]
+    assert default_cfg.output_audio_transcription.language_codes == ["en-US"]
+    assert default_cfg.speech_config.language_code == "en-US"
+    assert default_cfg.speech_config.voice_config is None
+    normalized_prompt = " ".join(default_cfg.system_instruction.split())
+    assert "do NOT offer to switch languages" in normalized_prompt
+    assert "confirm before switching" in normalized_prompt
+
+    spanish_wf = Workflow(
+        settings(
+            tmp_path / "es",
+            sqlite_path=tmp_path / "es.sqlite",
+            voice_language="es-ES",
+            voice_name="Aoede",
+        )
+    )
+    spanish_key = parked(spanish_wf)
+    fake_live["turns"] = [[audio("Hola!"), content(turn_complete=True)], [tool("end_call")]]
+    asyncio.run(live.Call(spanish_wf.cfg, spanish_wf, spanish_key, FakeTransport()).run())
+
+    spanish_cfg = fake_live["config"]
+    assert spanish_cfg.input_audio_transcription.language_codes == ["es-ES"]
+    assert spanish_cfg.output_audio_transcription.language_codes == ["es-ES"]
+    assert spanish_cfg.speech_config.language_code == "es-ES"
+    assert spanish_cfg.speech_config.voice_config.prebuilt_voice_config.voice_name == "Aoede"
+    assert "Use es-ES as the default language" in spanish_cfg.system_instruction
+
+    auto_wf = Workflow(
+        settings(tmp_path / "auto", sqlite_path=tmp_path / "auto.sqlite", voice_language="")
+    )
+    auto_key = parked(auto_wf)
+    fake_live["turns"] = [[audio("Hi!"), content(turn_complete=True)], [tool("end_call")]]
+    asyncio.run(live.Call(auto_wf.cfg, auto_wf, auto_key, FakeTransport()).run())
+
+    auto_cfg = fake_live["config"]
+    assert auto_cfg.input_audio_transcription.language_codes is None
+    assert auto_cfg.output_audio_transcription.language_codes is None
+    assert auto_cfg.speech_config is None

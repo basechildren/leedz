@@ -1,5 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { hangUp, onTalk, ring, startTalk, talkSnapshot } from "../agent";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { audioLevels, hangUp, onTalk, ring, startTalk, switchMic, talkSnapshot, toggleMute, type AudioInputDevice } from "../agent";
 import { request } from "../api";
 import { sender } from "../format";
 import type { Inquiry } from "../types";
@@ -29,7 +29,160 @@ function useElapsed(started: number | undefined) {
 
 function useTalk(id: string) {
   const talk = useSyncExternalStore(onTalk, talkSnapshot);
-  return talk.id === id ? talk : { ...talk, id, state: "idle" as const, error: "", captions: [], hearing: false };
+  return talk.id === id
+    ? talk
+    : {
+        ...talk,
+        id,
+        state: "idle" as const,
+        error: "",
+        captions: [],
+        hearing: false,
+        agentSpeaking: false,
+        processing: false,
+        muted: false,
+        devices: [],
+        deviceId: "",
+      };
+}
+
+function MicIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M8 1.75a2.25 2.25 0 0 0-2.25 2.25v3.5a2.25 2.25 0 0 0 4.5 0V4A2.25 2.25 0 0 0 8 1.75Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      <path
+        d="M3.5 7.25a4.5 4.5 0 0 0 9 0M8 11.75v2.5M5.75 14.25h4.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      {muted && (
+        <path d="M2.5 2.5 13.5 13.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+
+const BAR_WEIGHTS = [0.45, 0.78, 1.0, 0.72, 0.42];
+
+function MicControl({
+  muted,
+  devices,
+  deviceId,
+}: {
+  muted: boolean;
+  devices: AudioInputDevice[];
+  deviceId: string;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const barsRef = useRef<(HTMLSpanElement | null)[]>([]);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (muted) {
+      barsRef.current.forEach((bar) => {
+        if (bar) bar.style.transform = "scaleY(0.22)";
+      });
+      return;
+    }
+    let raf = 0;
+    const tick = () => {
+      const level = audioLevels().mic;
+      barsRef.current.forEach((bar, i) => {
+        if (!bar) return;
+        const scale = 0.22 + 0.78 * Math.min(1, level * (0.65 + BAR_WEIGHTS[i] * 0.75));
+        bar.style.transform = `scaleY(${scale.toFixed(3)})`;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [muted]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
+  return (
+    <div className={muted ? "mic-pill muted" : "mic-pill"} ref={wrapRef}>
+      <button
+        type="button"
+        className="mic-toggle"
+        onClick={toggleMute}
+        aria-pressed={muted}
+        aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+        title={muted ? "Unmute microphone" : "Mute microphone"}
+      >
+        <MicIcon muted={muted} />
+        <span className="mic-bars" aria-hidden="true">
+          {BAR_WEIGHTS.map((_, i) => (
+            <span
+              key={i}
+              className="mic-bar"
+              ref={(el) => {
+                barsRef.current[i] = el;
+              }}
+            />
+          ))}
+        </span>
+      </button>
+      {devices.length > 0 && (
+        <button
+          type="button"
+          className="mic-caret"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-label="Choose microphone"
+          title="Choose microphone"
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M3 4.75 6 7.75l3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      )}
+      {menuOpen && devices.length > 0 && (
+        <ul className="mic-menu" role="menu" aria-label="Microphones">
+          {devices.map((d) => {
+            const active = d.deviceId === deviceId;
+            return (
+              <li key={d.deviceId} role="none">
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active}
+                  className={active ? "mic-option active" : "mic-option"}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void switchMic(d.deviceId);
+                  }}
+                >
+                  <span className="mic-check" aria-hidden="true">{active ? "✓" : ""}</span>
+                  <span className="mic-label">{d.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /** Full-screen view of Talk to an agent. It opens by itself when an inquiry waits for a session. */
@@ -55,25 +208,28 @@ export function CallStage({
   // Captions stream over the session's socket as each side speaks; the saved transcript (one
   // line per finished turn) is the fallback, e.g. in another tab.
   const captions = mine && talk.captions.length ? talk.captions.slice(-2) : last ? [last] : [];
-  const speaking = mine ? talk.captions.at(-1)?.who : undefined;
 
-  // Live activity drives real-time state (speaking, caller listening, or tool lookup);
-  // without it, fall back to the latest completed transcript turn.
+  // Live audio playback & smoothed mic VAD drive state immediately; fall back to server activity
+  // when viewing a call answered in another tab.
   const orbState: OrbState = ended
     ? "ended"
     : !live
       ? "ring"
-      : activity === "processing"
-        ? "processing"
-        : talk.hearing
-          ? "caller"
-          : speaking
-            ? speaking
-            : activity === "caller" || activity === "agent"
-              ? activity
-              : last?.who === "caller"
-                ? "caller"
-                : "agent";
+      : mine
+        ? talk.processing
+          ? "processing"
+          : talk.agentSpeaking
+            ? "agent"
+            : !talk.muted && talk.hearing
+              ? "caller"
+              : "listening"
+        : activity === "processing"
+          ? "processing"
+          : activity === "agent"
+            ? "agent"
+            : activity === "caller"
+              ? "caller"
+              : "listening";
 
   const status = ended
     ? "Conversation ended"
@@ -84,12 +240,14 @@ export function CallStage({
         : !mine
           ? "Answered in another tab"
           : orbState === "processing"
-            ? "Checking details"
-            : orbState === "caller"
-              ? "Prospect speaking"
-              : last || activity === "agent"
-                ? "Agent speaking"
-                : "Live";
+            ? "Thinking · Checking details"
+            : orbState === "agent"
+              ? "Agent speaking"
+              : orbState === "caller"
+                ? "Prospect speaking"
+                : talk.muted
+                  ? "Listening · Mic muted"
+                  : "Listening";
 
   // Ring while the conversation waits for someone to answer; stop on Answer, Decline or close.
   const waiting = !ended && !live && talk.state === "idle" && !declining;
@@ -129,7 +287,7 @@ export function CallStage({
 
   return (
     <div className={stageClass} role="dialog" aria-modal="true" aria-label="Talk to an agent">
-      <Orb state={orbState} theme={theme} />
+      <Orb state={orbState} theme={theme} liveAudio={mine && talk.state === "live"} />
       <div className="call-actions">
         <button
           type="button"
@@ -144,8 +302,8 @@ export function CallStage({
         </button>
       </div>
       <div className="call-text">
-        <p className="call-status" aria-live="polite">
-          <span className={live ? "call-dot live" : "call-dot"} aria-hidden="true" />
+        <p className={`call-status state-${orbState}${talk.muted ? " muted" : ""}`} aria-live="polite">
+          <span className={live ? `call-dot live state-${orbState}` : "call-dot"} aria-hidden="true" />
           {status}
           {elapsed && !ended ? ` · ${elapsed}` : ""}
         </p>
@@ -162,11 +320,6 @@ export function CallStage({
             </p>
           ))}
         </div>
-        {mine && talk.state === "live" && (
-          <p className={talk.hearing ? "call-mic on" : "call-mic"}>
-            {talk.hearing ? "Hearing you" : "Microphone on, listening"}
-          </p>
-        )}
         {talk.error && (
           <p role="alert" className="call-error">
             {talk.error}
@@ -184,9 +337,12 @@ export function CallStage({
                 </button>
               </>
             ) : mine ? (
-              <button type="button" className="call-button hangup" onClick={hangUp}>
-                Hang up
-              </button>
+              <>
+                <MicControl muted={talk.muted} devices={talk.devices} deviceId={talk.deviceId} />
+                <button type="button" className="call-button hangup" onClick={hangUp}>
+                  Hang up
+                </button>
+              </>
             ) : null}
           </div>
         )}

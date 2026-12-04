@@ -1,6 +1,8 @@
 """Load test run registry, metrics, cost tracking, and worker-tier pinning routes."""
 
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, HTTPException
 
@@ -118,9 +120,22 @@ def router(ctx: AppContext) -> APIRouter:
             raise HTTPException(400, f"count must be 1 to {loadtest.MAX_RUN}")
         gmail = Gmail(cfg)
         labels: dict[str, str] = {}
-        for n, (prop, question) in enumerate(loadtest.plan(count, body.get("properties"))):
-            label = labels.get(prop) or labels.setdefault(prop, gmail.label_id(prop))
-            gmail.import_raw(loadtest.email(run_id(run), n, prop, question), label)
+        items = loadtest.plan(count, body.get("properties"))
+        for prop, _ in items:
+            if prop not in labels:
+                labels[prop] = gmail.label_id(prop)
+        local = threading.local()
+
+        def import_one(item: tuple[int, tuple[str, str]]) -> None:
+            n, (prop, question) = item
+            client = getattr(local, "gmail", None)
+            if client is None:
+                client = Gmail(cfg)
+                local.gmail = client
+            client.import_raw(loadtest.email(run_id(run), n, prop, question), labels[prop])
+
+        with ThreadPoolExecutor(max_workers=min(8, count)) as pool:
+            list(pool.map(import_one, enumerate(items)))
         accepted = 0
         if not (ctx.svc().store.meta(INBOX_KEY) or {}).get("watch_expires"):
             accepted = ctx.inbox().sync("poll")

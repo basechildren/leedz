@@ -38,11 +38,12 @@ class AppContext:
                 self._workflow = Workflow(self.cfg)
             return self._workflow
 
-    def accept_inquiry(self, req: Inquiry, background: BackgroundTasks) -> dict:
+    def accept_inquiry(self, req: Inquiry, background: BackgroundTasks | None = None) -> dict:
         row, created = self.svc().accept_new(req)
-        # Only the creating request publishes; lost publishes are retried by /ops/sweep.
+        # Only the creating request publishes; run inline so CPU throttling after 202 cannot
+        # stall Pub/Sub publishing (lost publishes are still retried by /ops/sweep).
         if self.cfg.profile == "gcp" and created:
-            background.add_task(self.svc().try_dispatch, row)
+            self.svc().try_dispatch(row)
         return row
 
     def intake_email(self, req: Inquiry, extra: dict | None = None) -> dict:

@@ -197,3 +197,21 @@ def test_a_stalled_run_can_be_deleted():
     assert loadtest.still_running(fresh, None, now)
     assert loadtest.still_running([], info, now)  # registered, still being sent
     assert not loadtest.still_running([], {**info, "started": now - 3600}, now)
+
+
+def test_hide_load_uses_small_window_when_possible_and_widens_when_needed(cfg):
+    workflow = Workflow(cfg)
+    client = TestClient(create_app(cfg, workflow))
+    workflow.accept(Inquiry(property_id="aspen-court", source_id="real-old", message="Pets?"))
+    for n in range(5):
+        workflow.accept(
+            Inquiry(
+                property_id="pine-court",
+                source_id=f"load-wide-{n}",
+                message="Parking?",
+                load_run="wide1",
+            )
+        )
+    # limit=3: top 3 are all load runs, so hide_load widens and still finds real-old.
+    rows = client.get("/api/inquiries?limit=3&hide_load=true").json()
+    assert [r["input"]["source_id"] for r in rows] == ["real-old"]

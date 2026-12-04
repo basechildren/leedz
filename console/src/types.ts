@@ -98,7 +98,7 @@ export type Inquiry = {
     answered?: boolean;
     queued?: number | null; // first pass, before the session (the email pass overwrites the top-level times)
     claimed?: number | null;
-    activity?: "agent" | "caller" | "processing" | null;
+    activity?: "agent" | "caller" | "processing" | "listening" | null;
     transcript?: { who: string; text: string; at?: number }[];
     turns?: { question: string; review: string[] }[];
   };

@@ -3,11 +3,24 @@ LeadPulse/<property>. Needs the gmail.modify scope (read, relabel, import) and g
 """
 
 import base64
+import threading
 from urllib.parse import quote, urlencode
 
 from leadpulse.config import Settings
 from leadpulse.email_intake import inquiry_from_email
 from leadpulse.models import PROPERTIES
+
+_THREAD_LOCAL = threading.local()
+
+
+def cached_gmail(cfg: Settings) -> Gmail:
+    """Thread-local Gmail client so OAuth sessions are reused without cross-thread races."""
+    key = (cfg.gmail_api_base, cfg.gmail_credentials_file)
+    cache: dict[tuple[str, str], Gmail] = getattr(_THREAD_LOCAL, "clients", {})
+    if key not in cache:
+        cache[key] = Gmail(cfg)
+        _THREAD_LOCAL.clients = cache
+    return cache[key]
 
 
 class Gmail:

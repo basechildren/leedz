@@ -6,7 +6,8 @@ import contextlib
 import logging
 import re
 import time
-from typing import Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from leadpulse import profiles, voice_agent
 from leadpulse.answering import RENT_EXCEPTION, THREAT, rule_kind, sentences
@@ -83,6 +84,35 @@ class Call:
         self.agent_done = False
         self.quiet_sent = True
         self.spoke_since_tool = False
+        self._persist_queue: asyncio.Queue[Callable[[], Any] | None] | None = None
+        self._persist_task: asyncio.Task | None = None
+
+    def _enqueue_write(self, fn: Callable[[], Any]) -> None:
+        if self._persist_queue is not None:
+            self._persist_queue.put_nowait(fn)
+        else:
+            fn()
+
+    async def _persist_loop(self) -> None:
+        assert self._persist_queue is not None
+        while True:
+            fn = await self._persist_queue.get()
+            try:
+                if fn is None:
+                    return
+                await asyncio.to_thread(fn)
+            except Exception:
+                log.exception("live call persistence failed inquiry=%s", self.key)
+            finally:
+                self._persist_queue.task_done()
+
+    async def _drain_writes(self) -> None:
+        if self._persist_queue is None or self._persist_task is None:
+            return
+        self._persist_queue.put_nowait(None)
+        await self._persist_task
+        self._persist_queue = None
+        self._persist_task = None
 
     def facts(self, record: dict) -> str:
         """The property's current details, for the instructions (empty if they cannot load)."""
@@ -100,12 +130,15 @@ class Call:
     # --- persistence ----------------------------------------------------------------------
 
     def update_call(self, change):
-        def apply(old):
-            if not old or not old.get("call"):
-                return None
-            return {**old, "call": change(old["call"])}
+        def write():
+            def apply(old):
+                if not old or not old.get("call"):
+                    return None
+                return {**old, "call": change(old["call"])}
 
-        return self.workflow.store.mutate(self.key, apply)
+            return self.workflow.store.mutate(self.key, apply)
+
+        self._enqueue_write(write)
 
     def set_activity(self, activity: str | None):
         if activity == self.activity:
@@ -306,26 +339,41 @@ class Call:
         from google import genai
         from google.genai import types
 
-        record = self.workflow.store.get(self.key)
+        record = await asyncio.to_thread(self.workflow.store.get, self.key)
         if not record or not record.get("call") or not record.get("result"):
             await self.transport.event({"type": "error", "message": "Call not found"})
             await self.transport.close()
             return
+        self._persist_queue = asyncio.Queue()
+        self._persist_task = asyncio.create_task(self._persist_loop())
         self.update_call(lambda call: {**call, "answered": True, "engine": "gemini-live"})
 
-        speech = None
-        if self.cfg.voice_name:
-            speech = types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.cfg.voice_name)
-                )
+        lang = self.cfg.voice_language.strip()
+        langs = [lang] if lang else None
+        prop = voice_agent.PROPERTIES.get(record["input"]["property_id"], "")
+        vocab = [prop] if prop else None
+        voice_cfg = (
+            types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.cfg.voice_name)
             )
+            if self.cfg.voice_name
+            else None
+        )
+        speech = (
+            types.SpeechConfig(voice_config=voice_cfg, language_code=lang or None)
+            if voice_cfg or lang
+            else None
+        )
+        facts = await asyncio.to_thread(self.facts, record)
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
-            system_instruction=voice_agent.instructions(record, self.facts(record)),
+            system_instruction=voice_agent.instructions(record, facts, language=lang or "en-US"),
             tools=[types.Tool(function_declarations=voice_agent.TOOLS)],  # pyright: ignore[reportArgumentType]
-            input_audio_transcription=types.AudioTranscriptionConfig(),
-            output_audio_transcription=types.AudioTranscriptionConfig(),
+            input_audio_transcription=types.AudioTranscriptionConfig(
+                language_codes=langs,
+                custom_vocabulary=vocab,
+            ),
+            output_audio_transcription=types.AudioTranscriptionConfig(language_codes=langs),
             speech_config=speech,
             realtime_input_config=types.RealtimeInputConfig(
                 automatic_activity_detection=types.AutomaticActivityDetection(
@@ -387,8 +435,9 @@ class Call:
             )
             self.set_activity(None)
             self.save_transcript()
-            self.settle_talk_request()
-            self.flag_missed_requests()
+            await self._drain_writes()
+            await asyncio.to_thread(self.settle_talk_request)
+            await asyncio.to_thread(self.flag_missed_requests)
             duration = str(int(time.time() - started))
             await asyncio.to_thread(self.workflow.call_ended, self.key, "completed", duration)
             await self.transport.event({"type": "ended"})
@@ -483,6 +532,9 @@ class Call:
                 reply.scheduling = types.FunctionResponseScheduling.WHEN_IDLE
             replies.append(reply)
         await session.send_tool_response(function_responses=replies)
+        if calls and all(c.name in QUIET_TOOLS for c in calls):
+            self.set_activity(None)
+            await self.transport.event({"type": "activity", "activity": None})
 
     async def pump_model(self, session, record, types):
         while True:
@@ -497,6 +549,7 @@ class Call:
                     await self.transport.event({"type": "turn"})
                     if any(c.name != "end_call" for c in message.tool_call.function_calls):
                         self.set_activity("processing")
+                        await self.transport.event({"type": "activity", "activity": "processing"})
                     if not self.pending_calls:
                         batch = asyncio.create_task(self.answer_tools(session, record, types))
                         self.batches.add(batch)
@@ -507,6 +560,7 @@ class Call:
                     continue
                 if content.interrupted:
                     self.set_activity("caller")
+                    await self.transport.event({"type": "activity", "activity": "caller"})
                     await self.transport.interrupt()
                 if content.input_transcription and content.input_transcription.text:
                     self.caller_at = time.time()
@@ -519,6 +573,7 @@ class Call:
                     )
                 if content.output_transcription and content.output_transcription.text:
                     self.set_activity("agent")
+                    await self.transport.event({"type": "activity", "activity": "agent"})
                     self.heard("agent", content.output_transcription.text)
                     await self.transport.event(
                         {"type": "agent", "text": content.output_transcription.text}
@@ -539,6 +594,7 @@ class Call:
                     self.agent_done = True
                     self.new_line = True
                     self.save_transcript()
+                    await self.transport.event({"type": "activity", "activity": None})
                     if self.wrap_up_due:
                         await self.wrap_up(types)
                     if self.ending and (self.spoke_after_end or self.hung_up):

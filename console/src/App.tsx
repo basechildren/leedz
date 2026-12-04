@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { onTalk, talkSnapshot } from "./agent";
 import { request } from "./api";
 import { InquiryDetail } from "./components/InquiryDetail";
 import { InquiryList } from "./components/InquiryList";
@@ -80,15 +81,21 @@ function App() {
     }
   }, []);
 
+  const configLoadedRef = useRef(false);
   const refresh = useCallback(async () => {
     try {
-      const [c, items] = await Promise.all([
-        request<Config>("/api/config"),
-        request<Inquiry[]>(hideLoad ? "/api/inquiries?hide_load=true" : "/api/inquiries"),
-      ]);
-      setConfig(c);
-      setRows(items);
-      track(items);
+      const itemsPromise = request<Inquiry[]>(hideLoad ? "/api/inquiries?hide_load=true" : "/api/inquiries");
+      if (!configLoadedRef.current) {
+        const [c, items] = await Promise.all([request<Config>("/api/config"), itemsPromise]);
+        configLoadedRef.current = true;
+        setConfig(c);
+        setRows(items);
+        track(items);
+      } else {
+        const items = await itemsPromise;
+        setRows(items);
+        track(items);
+      }
       setError("");
     } catch (e) {
       setError(String(e));
@@ -96,8 +103,29 @@ function App() {
       setLoading(false);
     }
   }, [hideLoad, track]);
+  const talk = useSyncExternalStore(onTalk, talkSnapshot);
   const tracing = rows.find((r) => r.id === traced);
-  usePoll(refresh, call && !call.ended ? 400 : tracing && !tracing.completed ? 500 : 2000);
+  const activeWork = rows.some((r) => !["ANSWERED", "ESCALATED", "FAILED"].includes(r.state));
+  const liveInThisTab = !!call && !call.ended && talk.id === call.id && (talk.state === "live" || talk.state === "connecting");
+  const fullScreenCall = !!call && !call.ended && minimized !== call.id;
+  usePoll(
+    refresh,
+    call && !call.ended
+      ? liveInThisTab
+        ? 3000
+        : 500
+      : (tracing && !tracing.completed) || activeWork
+        ? 500
+        : 5000,
+  );
+  useEffect(() => {
+    let prev = talkSnapshot().state;
+    return onTalk(() => {
+      const next = talkSnapshot().state;
+      if (next !== prev && next === "ended") void refresh();
+      prev = next;
+    });
+  }, [refresh]);
 
   async function syncInbox() {
     setSyncing(true);
@@ -111,13 +139,16 @@ function App() {
       setSyncing(false);
     }
   }
-  usePoll(async () => {
-    try {
-      setReport(await request<StatusReport>("/api/status"));
-    } catch {
-      setReport(null);
-    }
-  }, 5000);
+  usePoll(
+    async () => {
+      try {
+        setReport(await request<StatusReport>("/api/status"));
+      } catch {
+        setReport(null);
+      }
+    },
+    (view === "status" || view === "load") && !fullScreenCall ? 5000 : null,
+  );
 
   async function submit(input: Input, replay = false) {
     setBusy(true);

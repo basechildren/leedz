@@ -139,10 +139,10 @@ def wanted(sentence: str) -> bool:
     )
 
 
-def asked(message: str, cfg: Settings) -> tuple[dict, list[dict]]:
+def asked(message: str, cfg: Settings, single_question: bool = False) -> tuple[dict, list[dict]]:
     """The fields and the questions of an email, as [{question, source, kind}]. ``kind`` names a
     rule that decides the item whatever the documents say (or None)."""
-    facts, modeled = understand(message, cfg)
+    facts, modeled = ({}, None) if single_question else understand(message, cfg)
     plain = []
     for sentence in sentences(message):
         # "Are they all women and what are the quiet hours?": decline one part, answer the other.
@@ -151,6 +151,9 @@ def asked(message: str, cfg: Settings) -> tuple[dict, list[dict]]:
             kind = rule_kind(part)
             if kind or wanted(part):
                 plain.append({"question": part, "source": sentence, "kind": kind})
+    if single_question and not plain and message.strip():
+        clean = " ".join(message.split())
+        return facts, [{"question": clean, "source": clean, "kind": rule_kind(clean)}]
     if not modeled:
         return facts, plain
     # The privacy rule runs on the model's own question only: its source sentence may hold a
@@ -191,11 +194,18 @@ PLACE_WORDS = frozenset(
 
 
 def covers(question: str, hit: dict, vocabulary: frozenset[str]) -> bool:
-    """True when every handbook word in the question appears in this one chunk."""
+    """True when every handbook word in the question appears in this one chunk (when most of the
+    question is outside the vocabulary, require a higher retrieval score to avoid stray hits)."""
     chunk_words = set(tokenize(hit["section"] + " " + hit["text"]))
     words = tokenize(normalize_question(question))
     ignored = PLACE_WORDS if hit.get("source") == "profile" else frozenset()
-    return all(t in chunk_words for t in words if t in vocabulary and t not in ignored)
+    relevant = [t for t in words if t not in ignored]
+    known = [t for t in relevant if t in vocabulary]
+    if not known:
+        return False
+    if len(known) * 2 < len(relevant) and hit.get("score", 0.0) < 1.5:
+        return False
+    return all(t in chunk_words for t in known)
 
 
 def citation(question: str, hit: dict) -> dict:
@@ -238,12 +248,31 @@ def select_with_gemini(
     cfg: Settings, candidates: list[tuple[str, list[dict]]]
 ) -> list[dict | None]:
     """Ask Gemini which retrieved chunk (if any) fully answers each question."""
+    seen_chunks: dict[str, dict] = {}
+    repeated = False
+    for _, hits in candidates:
+        for h in hits:
+            cid = h["chunk_id"]
+            if cid in seen_chunks:
+                repeated = True
+            else:
+                seen_chunks[cid] = h
+
     lines = []
+    if repeated:
+        lines.append("Passages:")
+        for cid, h in seen_chunks.items():
+            lines.append(f"  [{cid}] ({h['section']}) {h['text']}")
     for i, (question, hits) in enumerate(candidates):
+        norm = normalize_question(question)
         lines.append(f"Question {i}:")
         lines.append(f"  Original: {question}")
-        lines.append(f"  Normalized for search: {normalize_question(question)}")
-        lines.extend(f"  [{h['chunk_id']}] ({h['section']}) {h['text']}" for h in hits)
+        if norm != question:
+            lines.append(f"  Normalized for search: {norm}")
+        if repeated:
+            lines.append("  Candidates: " + ", ".join(f"[{h['chunk_id']}]" for h in hits))
+        else:
+            lines.extend(f"  [{h['chunk_id']}] ({h['section']}) {h['text']}" for h in hits)
     parsed = llm.generate(
         cfg,
         system=(
@@ -315,14 +344,20 @@ def disagree(lease: dict, details: dict) -> bool:
     return bool(ours and theirs and not ours & theirs)
 
 
-def analyze(inquiry: Inquiry, cfg: Settings, book: Handbook, profile: Profile | None = None):
+def analyze(
+    inquiry: Inquiry,
+    cfg: Settings,
+    book: Handbook,
+    profile: Profile | None = None,
+    single_question: bool = False,
+):
     """Answer an inquiry from the lease packet and the property details.
 
     This is the one entry point for email and Talk to an agent (through ``Workflow.analyze``).
     Rules run first, in code; then each question is searched in the lease packet and in the
     saved property details (``profiles.index``, kept per revision).
     """
-    facts, items = asked(inquiry.message, cfg)
+    facts, items = asked(inquiry.message, cfg, single_question=single_question)
     for key in ("name", "budget", "move_in"):
         explicit = getattr(inquiry, key, None)
         if explicit:

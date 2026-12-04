@@ -129,3 +129,48 @@ def test_answers_from_property_details_reach_the_recap(tmp_path):
     assert voice_agent.from_details("Can you lower the rent?", details) == []
     assert voice_agent.talk_only("Would you be available to discuss the rental property?")
     assert not voice_agent.talk_only("Can I talk to the manager about lowering the rent?")
+
+
+def test_handbook_answer_skips_llm_extraction_even_under_gemini(tmp_path, monkeypatch):
+    from leadpulse import answering, voice_agent
+
+    workflow = Workflow(settings(tmp_path))
+    key = run(workflow, accept(workflow, "g", talk=True))["id"]
+    record = workflow.store.get(key)
+    assert record is not None
+
+    monkeypatch.setattr(
+        answering,
+        "understand",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("understand must not run")),
+    )
+    monkeypatch.setattr(
+        answering,
+        "select_with_gemini",
+        lambda _cfg, cands: [hits[0] if hits else None for _, hits in cands],
+    )
+    gemini_cfg = settings(tmp_path, llm_backend="gemini", gemini_model="gemini-test")
+    reply, _ = voice_agent.handbook_answer(gemini_cfg, workflow, record, "pet policy")
+    assert reply["found"] and reply["answers"][0]["section"] == "Pets"
+
+
+def test_out_of_domain_voice_queries_do_not_cite_unrelated_clauses(tmp_path):
+    from leadpulse import voice_agent
+
+    cfg = settings(tmp_path)
+    workflow = Workflow(cfg)
+    key = run(workflow, accept(workflow, "ood", talk=True))["id"]
+    record = workflow.store.get(key)
+    assert record is not None
+
+    bus_reply, bus_turn = voice_agent.handbook_answer(
+        cfg, workflow, record, "How consistent is the bus schedule and are there delays?"
+    )
+    assert not bus_reply["found"] and not bus_turn["answers"]
+
+    student_reply, student_turn = voice_agent.handbook_answer(
+        cfg, workflow, record, "Are there many college students living here?"
+    )
+    assert student_reply["found"]
+    assert student_reply["answers"][0]["source"] == "privacy"
+    assert not student_turn["review"]

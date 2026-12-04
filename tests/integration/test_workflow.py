@@ -170,3 +170,27 @@ def test_property_isolation_and_email(workflow):
         workflow.book,
     )
     assert result["review"] and not result["answers"]
+
+
+def test_capture_mode_consolidates_writes_and_expire_calls_uses_state_query(workflow, monkeypatch):
+    row = workflow.accept(sample("cap-writes"))
+    mutates = 0
+    real_mutate = workflow.store.mutate
+
+    def count_mutate(key, change):
+        nonlocal mutates
+        mutates += 1
+        return real_mutate(key, change)
+
+    monkeypatch.setattr(workflow.store, "mutate", count_mutate)
+    done = workflow.process(row["id"])
+    assert done is not None and done["state"] == "ESCALATED"
+    assert mutates == 2  # claim + single consolidated capture/final save
+    assert all(d["started"] for d in done["deliveries"].values())
+
+    monkeypatch.setattr(
+        workflow.store,
+        "recent",
+        lambda *a: (_ for _ in ()).throw(AssertionError("expire_calls must not scan recent()")),
+    )
+    workflow.expire_calls()

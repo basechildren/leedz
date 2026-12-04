@@ -33,8 +33,8 @@ COLOR = re.compile(
 # Who a question is about: current residents or neighbours (not the prospect).
 RESIDENTS = re.compile(
     r"\b(?:roommates?|housemates?|flatmates?|tenants?|residents?|neighbou?rs?|occupants?|"
-    r"people (?:who )?(?:live|living)|other people|who (?:else )?lives?|living there|"
-    r"live there|in the house|household)\b"
+    r"people (?:who )?(?:live|living)|other people|who (?:else )?lives?|living (?:there|here)|"
+    r"live (?:there|here)|in the (?:house|building|complex)|household)\b"
     r"|\bare there (?:any )?(?=" + _TRAITS + r")",
     re.I,
 )
@@ -60,7 +60,10 @@ CONTACT = re.compile(
     rf"(?:names?|phone numbers?|emails?|contact (?:info|details)|jobs?|majors?|workplaces?)\b"
     rf"|\bhow long\b.{{0,35}}\b{_RESIDENT}\b.{{0,25}}\b(?:live|lived|living|stay|stayed|been)\b"
     rf"|\bwhen did\b.{{0,30}}\b{_RESIDENT}\b.{{0,20}}\bmove in\b"
-    rf"|\b(?:where|what)\b.{{0,25}}\b{_RESIDENT}\b.{{0,25}}\b(?:work|do for a living|study)\b",
+    rf"|\b(?:where|what)\b.{{0,25}}\b{_RESIDENT}\b.{{0,25}}\b(?:work|do for a living|study)\b"
+    rf"|\b(?:are there|many|most|all)\b.{{0,25}}\b(?:college )?students?\b"
+    rf".{{0,20}}\b(?:living|live)\s+(?:here|there|in the \w+)\b"
+    rf"|\b{_RESIDENT}\b.{{0,20}}\b(?:college )?students?\b",
     re.I,
 )
 _STORED = _TRAITS.removesuffix("|" + _AGE)
