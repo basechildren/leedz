@@ -27,6 +27,13 @@ export function traceStages(inquiry: Inquiry): Stage[] {
   const finished = !!inquiry.completed;
   const intake = inquiry.intake;
 
+  // With Talk to an agent the worker runs twice: analysis before the session, the email after
+  // it. The second pass overwrites dispatched/claimed, so the first pass reads call.queued and
+  // call.claimed (older records lack them, and then show no time rather than a wrong one).
+  const second = !!call?.started && !!inquiry.dispatched && inquiry.dispatched > call.started;
+  const firstQueued = call?.queued ?? (second ? null : (inquiry.dispatched ?? null));
+  const firstClaimed = call?.claimed ?? (second ? null : (inquiry.claimed ?? null));
+
   const stages: Stage[] = [];
   if (intake) {
     stages.push({
@@ -47,14 +54,14 @@ export function traceStages(inquiry: Inquiry): Stage[] {
     },
     {
       label: "Queued on Pub/Sub",
-      at: inquiry.dispatched ?? null,
+      at: firstQueued,
       reached: !!inquiry.dispatched,
       nodes: ["tasks"],
       edges: [["api", "tasks"]],
     },
     {
       label: "Worker claimed it",
-      at: inquiry.claimed ?? null,
+      at: firstClaimed,
       reached: !!inquiry.claimed || failed,
       nodes: ["worker"],
       edges: [["tasks", "worker"]],
@@ -107,6 +114,15 @@ export function traceStages(inquiry: Inquiry): Stage[] {
           ? `${call.status === "DECLINED" ? "Declined" : "No answer"}, emailing instead`
           : "Answer in the console",
     });
+    if (second) {
+      stages.push({
+        label: "Queued again for the email",
+        at: inquiry.dispatched ?? null,
+        reached: true,
+        nodes: ["tasks", "worker"],
+        edges: [["api", "tasks"], ["tasks", "worker"]],
+      });
+    }
   }
   const held = sends.filter(([, d]) => d.status === "REVIEW").length;
   stages.push({

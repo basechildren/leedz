@@ -628,6 +628,10 @@ class Workflow:
             "phone": data.get("phone"),
             "turns": [],
             "started": time.time(),
+            # The email pass after the session queues and claims the inquiry again, which
+            # overwrites these; the console's trace reads the first pass from here.
+            "queued": record.get("dispatched"),
+            "claimed": record.get("claimed"),
         }
         return save({"call": call, "state": "CALLING", "lease_until": 0, "outbox": "done"})
 

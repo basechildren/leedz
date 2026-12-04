@@ -24,6 +24,14 @@ type Session = {
   playAt: number;
   sources: Set<AudioBufferSourceNode>;
   newLine: boolean;
+  lines: Caption[];
+  // The agent's words arrive as text a little apart from their audio. ``said`` is all the text
+  // of the agent's current line, ``line`` its index in ``lines``; it is revealed as the audio
+  // that came with it plays, so captions keep pace with the voice.
+  said: string;
+  line: number;
+  full: Map<number, string>; // every agent line's whole text, by index in ``lines``
+  timers: Set<number>;
 };
 
 let session: Session | null = null;
@@ -43,14 +51,56 @@ export function onTalk(listener: Listener): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Streamed transcription arrives in fragments: extend the speaker's line, or start a new one. */
-function caption(s: Session, who: Caption["who"], text: string) {
-  const lines = [...snapshot.captions];
-  const last = lines.at(-1);
-  if (last && last.who === who && !s.newLine) lines[lines.length - 1] = { who, text: last.text + text };
-  else lines.push({ who, text: text.trimStart() });
-  s.newLine = false;
-  set({ captions: lines.slice(-KEEP) });
+function show(s: Session) {
+  if (session === s) set({ captions: s.lines.slice(-KEEP) });
+}
+
+/** The prospect's words: shown as soon as they are transcribed. */
+function heard(s: Session, text: string) {
+  const last = s.lines.at(-1);
+  if (last && last.who === "caller" && !s.newLine) last.text += text;
+  else s.lines.push({ who: "caller", text: text.trimStart() });
+  s.newLine = true; // the agent's next words start a new line below this one
+  show(s);
+}
+
+/** The agent's words: kept back until the audio they belong to is playing. */
+function said(s: Session, text: string) {
+  if (s.line < 0 || s.newLine) {
+    s.lines.push({ who: "agent", text: "" });
+    s.line = s.lines.length - 1;
+    s.said = "";
+    s.newLine = false;
+  }
+  s.said += s.said ? text : text.trimStart();
+  s.full.set(s.line, s.said);
+  // Text that arrives after its audio is revealed when the audio queued so far has played.
+  revealAt(s, s.playAt, s.said.length);
+}
+
+function revealAt(s: Session, at: number, upTo: number) {
+  const line = s.line;
+  const reveal = () => {
+    const entry = s.lines[line];
+    if (!entry) return;
+    const text = (s.full.get(line) ?? "").slice(0, upTo);
+    if (text.length > entry.text.length) {
+      entry.text = text;
+      show(s);
+    }
+  };
+  const wait = (at - s.out.currentTime) * 1000;
+  if (wait <= 15) return reveal();
+  const timer = window.setTimeout(() => {
+    s.timers.delete(timer);
+    reveal();
+  }, wait);
+  s.timers.add(timer);
+}
+
+function clearReveals(s: Session) {
+  s.timers.forEach((t) => window.clearTimeout(t));
+  s.timers.clear();
 }
 
 function play(s: Session, buffer: ArrayBuffer) {
@@ -64,6 +114,8 @@ function play(s: Session, buffer: ArrayBuffer) {
   src.connect(s.out.destination);
   s.playAt = Math.max(s.playAt, s.out.currentTime);
   src.start(s.playAt);
+  // The text received so far belongs to this audio or earlier: show it when this starts.
+  if (s.line >= 0) revealAt(s, s.playAt, s.said.length);
   s.playAt += audio.duration;
   s.sources.add(src);
   src.onended = () => s.sources.delete(src);
@@ -72,10 +124,15 @@ function play(s: Session, buffer: ArrayBuffer) {
 function finish(s: Session, message = snapshot.error) {
   if (session !== s) return;
   session = null;
+  clearReveals(s);
+  // Whatever was still held back, so every line is complete once the session is over.
+  s.full.forEach((text, i) => {
+    if (s.lines[i]) s.lines[i].text = text;
+  });
   s.mic?.getTracks().forEach((t) => t.stop());
   void s.ctx.close();
   void s.out.close();
-  set({ state: "ended", error: message, hearing: false });
+  set({ state: "ended", error: message, hearing: false, captions: s.lines.slice(-KEEP) });
 }
 
 /** Answer: open the session for one inquiry and start the microphone. Call it straight from the
@@ -91,17 +148,34 @@ export async function startTalk(id: string): Promise<void> {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${proto}//${location.host}/api/inquiries/${encodeURIComponent(id)}/talk`);
   ws.binaryType = "arraybuffer";
-  const s: Session = { id, ws, out, ctx, playAt: 0, sources: new Set(), newLine: false };
+  const s: Session = {
+    id,
+    ws,
+    out,
+    ctx,
+    playAt: 0,
+    sources: new Set(),
+    newLine: false,
+    lines: [],
+    said: "",
+    line: -1,
+    full: new Map(),
+    timers: new Set(),
+  };
   session = s;
   set({ id, state: "connecting", error: "", captions: [], hearing: false });
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return play(s, e.data as ArrayBuffer);
     const ev = JSON.parse(e.data) as { type: string; text?: string; message?: string };
     if (ev.type === "connected") set({ state: "live" });
-    else if (ev.type === "agent" && ev.text) caption(s, "agent", ev.text);
-    else if (ev.type === "caller" && ev.text) caption(s, "caller", ev.text);
+    else if (ev.type === "agent" && ev.text) said(s, ev.text);
+    else if (ev.type === "caller" && ev.text) heard(s, ev.text);
     else if (ev.type === "turn") s.newLine = true;
     else if (ev.type === "interrupt") {
+      // Words the agent never got to say stay off the screen.
+      clearReveals(s);
+      const cut = s.lines[s.line];
+      if (cut) s.full.set(s.line, cut.text);
       s.sources.forEach((src) => src.stop());
       s.playAt = 0;
       s.newLine = true;
@@ -154,4 +228,55 @@ export async function startTalk(id: string): Promise<void> {
 export function hangUp(): void {
   if (session?.ws.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: "hangup" }));
   else if (session) finish(session);
+}
+
+// --- Ringtone ----------------------------------------------------------------------------------
+// A soft two-note chime, twice, then a pause, while the view waits for Answer. Synthesized, so
+// there is no audio file to ship. A browser that has not seen a click on this page yet keeps it
+// silent until the first click or key press.
+
+let ringing: { ctx: AudioContext; timer: number; wake: () => void } | null = null;
+
+function chime(ctx: AudioContext, at: number, freq: number) {
+  for (const [mult, level] of [
+    [1, 0.16],
+    [2, 0.05],
+    [3, 0.02],
+  ] as const) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq * mult;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(level, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + 1);
+  }
+}
+
+function ringOnce(ctx: AudioContext) {
+  const t = ctx.currentTime + 0.05;
+  // E5 then B4, twice: a calm, familiar office-phone pattern.
+  [0, 0.18, 0.7, 0.88].forEach((offset, i) => chime(ctx, t + offset, i % 2 ? 493.88 : 659.25));
+}
+
+/** Start or stop the ringtone. Safe to call repeatedly. */
+export function ring(on: boolean): void {
+  if (on && !ringing) {
+    const ctx = new AudioContext();
+    const wake = () => void ctx.resume();
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    void ctx.resume();
+    ringOnce(ctx);
+    ringing = { ctx, timer: window.setInterval(() => ringOnce(ctx), 3500), wake };
+  } else if (!on && ringing) {
+    window.clearInterval(ringing.timer);
+    window.removeEventListener("pointerdown", ringing.wake);
+    window.removeEventListener("keydown", ringing.wake);
+    void ringing.ctx.close();
+    ringing = null;
+  }
 }

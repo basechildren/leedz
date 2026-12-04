@@ -272,7 +272,7 @@ function TraceStrip({
                   : stage.at
                     ? stage.at === start
                       ? clockSeconds(stage.at)
-                      : `+${Math.max(0, Math.round((stage.at - start) * 1000))} ms`
+                      : since(stage.at - start)
                     : ""}
               </span>
               {stage.detail && state !== "next" && <span className="trace-detail small">{stage.detail}</span>}
@@ -283,6 +283,10 @@ function TraceStrip({
     </section>
   );
 }
+
+/** Time since the first stage: milliseconds while short, seconds once a person was involved. */
+const since = (seconds: number) =>
+  seconds < 10 ? `+${Math.max(0, Math.round(seconds * 1000))} ms` : `+${seconds.toFixed(1)} s`;
 
 const px = ([x, y]: [number, number]) => `${(x / 100) * W},${(y / 100) * H}`;
 

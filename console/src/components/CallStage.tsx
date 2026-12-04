@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { hangUp, onTalk, startTalk, talkSnapshot } from "../agent";
+import { hangUp, onTalk, ring, startTalk, talkSnapshot } from "../agent";
 import { request } from "../api";
 import { sender } from "../format";
 import type { Inquiry } from "../types";
@@ -91,7 +91,17 @@ export function CallStage({
                 ? "Agent speaking"
                 : "Live";
 
-  const answer = () => void startTalk(inquiry.id);
+  // Ring while the conversation waits for someone to answer; stop on Answer, Decline or close.
+  const waiting = !ended && !live && talk.state === "idle" && !declining;
+  useEffect(() => {
+    ring(waiting);
+    return () => ring(false);
+  }, [waiting]);
+
+  const answer = () => {
+    ring(false);
+    void startTalk(inquiry.id);
+  };
   const decline = () => {
     setDeclining(true);
     request(`/api/inquiries/${encodeURIComponent(inquiry.id)}/decline`, { method: "POST" })
