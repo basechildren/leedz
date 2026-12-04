@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { request } from "../api";
 import { clock } from "../format";
 import type { DocumentInfo } from "../types";
+import { iconFor } from "./iconFor";
+import { Icon } from "./icons";
 
 type Field = { key: string; label: string; group: string; hint: string };
 type Unit = {
@@ -285,23 +287,33 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
   ];
   const flagged = Array.from(new Set(dirty ? typed : view.warnings));
 
-  const textField = (field: Field) => (
-    <label
-      key={field.key}
-      className={
-        looksProtected(profile.details[field.key] ?? "") ? "flagged" : ""
-      }
-    >
-      {field.label}
-      <textarea
-        rows={1}
-        maxLength={2000}
-        placeholder={field.hint}
-        value={profile.details[field.key] ?? ""}
-        onChange={(event) => detail(field.key, event.target.value)}
-      />
-    </label>
-  );
+  // The label sits beside the textarea (not around it), so the field's name is just its label.
+  const textField = (field: Field) => {
+    const value = profile.details[field.key] ?? "";
+    const id = `detail-${property}-${field.key}`;
+    const classes = ["field-tile", value.trim() ? "filled" : "empty", looksProtected(value) ? "flagged" : ""];
+    return (
+      <div key={field.key} className={classes.filter(Boolean).join(" ")}>
+        <label className="field-head" htmlFor={id}>
+          <Icon name={iconFor(field.key, field.label, field.group)} className="field-icon" />
+          {field.label}
+          {!value.trim() && (
+            <span className="field-mark" aria-hidden="true">
+              Add
+            </span>
+          )}
+        </label>
+        <textarea
+          id={id}
+          rows={1}
+          maxLength={2000}
+          placeholder={field.hint}
+          value={value}
+          onChange={(event) => detail(field.key, event.target.value)}
+        />
+      </div>
+    );
+  };
 
   const rooms = (
     <>
@@ -553,11 +565,16 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
   const sections: Section[] = groups.map((group) => {
     const keys = view.fields.filter((f) => f.group === group).map((f) => f.key);
     const extra = group === MOVE_IN ? [profile.units.length > 0] : group === HOUSEHOLD ? [profile.rooms.length > 0] : [];
+    const done = filled(keys) + extra.filter(Boolean).length;
+    const total = keys.length + extra.length;
     return {
       id: slug(group),
       title: group,
+      icon: iconFor(group),
       intro: INTRO[group] ?? "",
-      progress: `${filled(keys) + extra.filter(Boolean).length} of ${keys.length + extra.length}`,
+      progress: `${done} of ${total}`,
+      done,
+      total,
       body: (
         <>
           {group === HOUSEHOLD && <p className="fair-housing">{FAIR_HOUSING}</p>}
@@ -571,6 +588,9 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
   const photoSection: Section = {
     id: "photos",
     title: "Photos",
+    icon: "image",
+    done: profile.photos.length,
+    total: view.limits.photos,
     intro: `When a prospect asks for photos, the first three are attached to the reply. JPEG, PNG or WebP, up to 5 MB each, at most ${view.limits.photos}.`,
     progress: `${profile.photos.length} of ${view.limits.photos}`,
     body: photos,
@@ -581,6 +601,7 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
     {
       id: "saved-answers",
       title: "Saved answers",
+      icon: "bookmark",
       intro: "Answers you saved from inquiries, and any you add. Each one answers later questions like it.",
       progress: String(profile.questions.length),
       body: questions,
@@ -588,6 +609,7 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
     {
       id: "lease-documents",
       title: "Lease documents",
+      icon: "file",
       intro: "Replies quote these and link to the cited page.",
       progress: "",
       body: <LeaseDocuments property={property} />,
@@ -600,7 +622,8 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
       <div className="profile-layout">
         <nav className="profile-index" aria-label="Sections">
           {sections.map((s) => (
-            <a key={s.id} href={`#${s.id}`}>
+            <a key={s.id} href={`#${s.id}`} className={s.total && s.done === s.total ? "complete" : ""}>
+              <Icon name={s.icon} className="index-icon" />
               <span>{s.title}</span>
               <span className="muted tabular">{s.progress}</span>
             </a>
@@ -631,9 +654,22 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
           )}
           {sections.map((s) => (
             <section key={s.id} id={s.id} className="profile-section" aria-labelledby={`${s.id}-title`}>
-              <header>
-                <h2 id={`${s.id}-title`}>{s.title}</h2>
-                {s.intro && <p className="muted">{s.intro}</p>}
+              <header className="section-head">
+                <span className="section-icon">
+                  <Icon name={s.icon} />
+                </span>
+                <div>
+                  <h2 id={`${s.id}-title`}>{s.title}</h2>
+                  {s.intro && <p className="muted">{s.intro}</p>}
+                </div>
+                {s.total ? (
+                  <span className="section-progress tabular" title={`${s.done} of ${s.total} filled in`}>
+                    <span className="meter" aria-hidden="true">
+                      <span style={{ width: `${Math.round(((s.done ?? 0) / s.total) * 100)}%` }} />
+                    </span>
+                    {s.progress}
+                  </span>
+                ) : null}
               </header>
               {s.readOnly ? s.body : <fieldset disabled={busy}>{s.body}</fieldset>}
             </section>
@@ -656,8 +692,11 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
 type Section = {
   id: string;
   title: string;
+  icon: string;
   intro: string;
   progress: string;
+  done?: number;
+  total?: number;
   body: ReactNode;
   readOnly?: boolean;
 };

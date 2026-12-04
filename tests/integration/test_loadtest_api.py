@@ -114,7 +114,8 @@ def test_runs_record_the_worker_setup_they_ran_against(cfg):
         # The finished run's estimated cost is counted into the total once, however often it
         # is read, and stays counted after the run is deleted.
         assert {s["id"] for s in m["cost"]["services"]} >= {"api", "worker", "firestore", "pubsub"}
-        assert m["cost"]["total_usd"] > 0 and m["cost"]["services"][-1]["usd"] == 0  # no Gemini
+        gemini = next(s for s in m["cost"]["services"] if s["id"] == "gemini")
+        assert m["cost"]["total_usd"] > 0 and gemini["usd"] == 0  # load runs never call Gemini
         client.get("/api/load/wk2run")
         spend = client.get("/api/load/spend").json()
         assert (spend["runs"], spend["inquiries"]) == (1, 4)

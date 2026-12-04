@@ -118,7 +118,13 @@ def estimate(rows: list[dict], elapsed_s: float, workers: int | None) -> dict:
         {
             "id": "gemini",
             "name": "Gemini API",
-            "usage": "Not used: load runs answer without the model",
+            "usage": "Not used by load runs (real inquiries and Talk to an agent use it)",
+            "usd": 0.0,
+        },
+        {
+            "id": "gmail",
+            "name": "Gmail API",
+            "usage": "Emails are captured in load runs; Gmail itself has no per-call charge",
             "usd": 0.0,
         },
     ]

@@ -18,7 +18,8 @@ src/
   components/
     InquiryList.tsx           search, state filters, rows: sender, property, state, preview
     InquiryDetail.tsx         Needs your answer first, then message, answers, conversation, emails, behind the scenes
-    PropertyProfiles.tsx      property details in the order prospects ask, photos, saved answers, lease documents
+    PropertyProfiles.tsx      property details as icon section cards in the order prospects ask, photos, saved answers, lease documents
+    icons.tsx, iconFor.ts     line icons drawn here, and which one fits a field or section
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills
     StatusPage.tsx            banner, grouped services with history bars, incidents
