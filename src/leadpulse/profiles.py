@@ -14,7 +14,9 @@ share them. Questions about current residents' protected traits are declined pol
 the household's general details instead (``about_residents``).
 """
 
+import functools
 import hashlib
+import json
 import re
 import time
 import uuid
@@ -27,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from leadpulse.config import Settings
 from leadpulse.normalization import normalize_question
-from leadpulse.retrieval import Chunk, Handbook, tokenize
+from leadpulse.retrieval import PACKETS, Chunk, Handbook, tokenize
 
 PROFILE_KEY = "profile-"
 LEGACY_NOTES = "notes-"  # answers saved before the profile existed; read into its Q&A
@@ -449,17 +451,30 @@ def warnings(profile: Profile) -> list[str]:
     return out
 
 
+@functools.cache
+def starting_details(prop: str) -> dict:
+    """The demo profile shipped with a property's packet (``details.json``), if any."""
+    path = PACKETS / prop / "details.json"
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text())
+
+
 def seed(book: Handbook, prop: str) -> Profile:
-    """A first draft from the lease packet, for a property nobody has edited yet."""
+    """A first draft for a property nobody has edited yet: the packet's demo details, with the
+    lease packet's clauses for any field they leave empty."""
+    start = starting_details(prop)
     chunks = book.chunks(prop)  # pyright: ignore[reportArgumentType]
-    details = {}
+    details = dict(start.get("details", {}))
     for key, titles in SEED_FROM.items():
+        if key in details:
+            continue
         for title in titles:
             hit = next((c for c in chunks if c.section.lower() == title.lower()), None)
             if hit:
                 details[key] = hit.text.strip()[:2000]
                 break
-    return Profile(details=details)
+    return Profile(details=details, units=start.get("units", []))
 
 
 def needs_current_details(question: str) -> bool:
@@ -503,6 +518,29 @@ def household_text(profile: Profile) -> str:
     if shared:
         lines.append("Shared by the current tenants: " + "; ".join(shared) + ".")
     return " ".join(lines)
+
+
+def facts_text(profile: Profile) -> str:
+    """Every detail a prospect may hear, one line each, for the voice agent's instructions.
+    Protected characteristics are left out exactly as in search results."""
+    lines = []
+    household = {"occupancy", "shared_spaces", "quiet_hours", "smoking", "guests", "house_rules"}
+    for topic in TOPICS:
+        text = safe_text(profile.details.get(topic.key, ""))
+        if text and topic.key not in household:
+            lines.append(f"- {topic.label}: {text}")
+    for key in ("quiet_hours", "smoking", "guests", "shared_spaces", "house_rules"):
+        text = safe_text(profile.details.get(key, ""))
+        if text:
+            lines.append(f"- {LABELS[key]}: {text}")
+    for c in chunks("", profile):
+        if c.chunk_id.endswith(":units") or c.chunk_id.endswith(":household"):
+            lines.append(f"- {c.section}: {c.text}")
+    for item in profile.questions:
+        answer = safe_text(item.answer)
+        if answer and not looks_protected(item.question):
+            lines.append(f"- Q: {item.question} A: {answer}")
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)

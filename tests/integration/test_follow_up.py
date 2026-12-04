@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from leadpulse import delivery
+from leadpulse import delivery, profiles
 from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.models import Inquiry
@@ -73,7 +73,9 @@ def test_follow_up_is_sent_once_and_closes_the_inquiry(app, monkeypatch):
     assert client.post(f"/api/inquiries/{row['id']}/follow-up", json=blank).status_code == 400
 
 
-def test_saved_notes_answer_later_inquiries_but_not_load_runs(app):
+def test_saved_notes_answer_later_inquiries_but_not_load_runs(app, monkeypatch):
+    # Without the packet's starting details, so the saved answer is the only laundry fact.
+    monkeypatch.setattr(profiles, "starting_details", lambda prop: {})
     workflow, client = app
     row = processed(workflow, "noted")
     client.post(

@@ -1,0 +1,28 @@
+{
+  "_note": "Demo property details for Aspen Court: the starting profile until a manager saves their own in Properties. Consistent with lease.pdf.",
+  "details": {
+    "rent": "Unit 2B is a 1-bedroom, 1-bath apartment of about 720 square feet at $1,850 a month, due on the 1st and paid online through the Aspen Court resident portal. Rent includes water, sewer and trash. A late fee of $50 applies if rent is more than 5 days late.",
+    "deposits": "Security deposit of $900, due at signing and returned within 30 days after move-out, less itemized deductions. Refundable pet deposit of $300 for an approved cat.",
+    "fees": "$45 application fee per adult applicant (covers the credit and background check). No admin or amenity fee. Parking is $75 a month if you want the assigned space. Late fee $50; returned check fee $25.",
+    "utilities": "Landlord pays water, sewer and trash. The resident sets up and pays electricity and gas (Xcel Energy, usually about $60 to $90 a month for a 1-bedroom) and internet. Comcast Xfinity and CenturyLink fiber are available; fiber up to 940 Mbps.",
+    "availability": "Unit 2B is available for move-in on February 1, 2027. Earlier move-in is not possible because the current lease runs through January.",
+    "lease_term": "12-month lease, February 1, 2027 to January 31, 2028. After that it continues month to month on the same terms unless either side gives notice. Subletting needs the landlord's written consent.",
+    "location": "1200 Example Avenue, Boulder, CO 80302, in central Boulder. About a 10-minute walk to Pearl Street and 15 minutes by bike to the CU Boulder campus. The HOP and SKIP bus lines stop one block away, and a King Soopers grocery store is half a mile away. Boulder Creek Path is a 5-minute walk.",
+    "parking": "One assigned surface parking space for $75 a month, not included in the rent. Free covered bike storage. Guest parking is street parking with a free visitor permit from the office.",
+    "laundry": "Shared laundry room on the ground floor with card-operated washers and dryers, $2 per load, open 7 am to 10 pm.",
+    "pets": "One indoor cat is allowed with a $300 refundable pet deposit and no monthly pet rent. Dogs are not allowed. Assistance animals are not pets and are always welcome with the usual request.",
+    "furnishings": "Unfurnished. The kitchen has a refrigerator, electric range, dishwasher and microwave.",
+    "amenities": "Central air conditioning and heat, in-unit dishwasher, private balcony, walk-in closet, keyless entry, secure package lockers, a rooftop deck with grills, a small fitness room open 24 hours, and bike storage. Elevator in the building.",
+    "quiet_hours": "Quiet hours are 10 pm to 8 am every day, per the lease noise rule.",
+    "smoking": "No smoking or vaping anywhere on the property, including balconies.",
+    "guests": "Guests may stay up to 48 hours at a time; longer stays need the landlord's written approval.",
+    "house_rules": "Grills only on the rooftop deck. Trash and recycling go to the enclosure by the parking lot. Maintenance requests go through the resident portal; emergencies are answered 24/7.",
+    "tour_times": "In-person tours Monday to Friday 10 am to 6 pm and Saturday 10 am to 2 pm; self-guided and video tours are also available. Tell us a day and time and the property manager confirms by email.",
+    "application": "Apply online or with the one-page Rental Application. Each adult applies and pays the $45 fee. We ask for a photo ID, proof of income of about 3 times the rent (pay stubs or an offer letter), rental history and references. A credit and background check is run; decisions usually take 1 to 2 business days. The lease is signed and the $900 deposit paid to hold the unit.",
+    "contact": "The property manager answers email within one business day and is in the office Monday to Friday 9 am to 5 pm.",
+    "other": "Renter's insurance with at least $100,000 liability is required. The building was built after 1978. Storage lockers are $25 a month when available."
+  },
+  "units": [
+    {"unit": "2B", "beds": "1", "baths": "1", "price": "$1,850/mo", "available": "Feb 1, 2027"}
+  ]
+}

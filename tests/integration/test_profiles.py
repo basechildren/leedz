@@ -6,7 +6,7 @@ import zlib
 import pytest
 from fastapi.testclient import TestClient
 
-from leadpulse import delivery, live
+from leadpulse import delivery, live, profiles
 from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.models import Inquiry, Property
@@ -54,6 +54,29 @@ def save(client: TestClient, **changes) -> dict:
     return response.json()
 
 
+def test_first_draft_starts_from_the_packet_details(app):
+    _, _, client = app
+    details = client.get(PROFILE_PATH).json()["profile"]["details"]
+    keys = {
+        "rent",
+        "deposits",
+        "fees",
+        "utilities",
+        "availability",
+        "lease_term",
+        "location",
+        "parking",
+        "laundry",
+        "pets",
+        "amenities",
+        "tour_times",
+        "application",
+        "contact",
+    }
+    assert keys <= details.keys() and "$75 a month" in details["parking"]
+    assert "Dogs are not allowed" in details["pets"]  # consistent with the lease
+
+
 def test_first_draft_is_seeded_from_the_lease_packet(app):
     _, _, client = app
     view = client.get(PROFILE_PATH).json()
@@ -66,7 +89,8 @@ def test_first_draft_is_seeded_from_the_lease_packet(app):
     assert view["limits"] == {"photos": 6, "photo_bytes": 5 * 1024 * 1024}
 
 
-def test_an_edit_answers_the_next_inquiry_and_is_property_specific(app):
+def test_an_edit_answers_the_next_inquiry_and_is_property_specific(app, monkeypatch):
+    monkeypatch.setattr(profiles, "starting_details", lambda prop: {})  # lease clauses only
     _, workflow, client = app
     question = "Is there laundry in the building?"
     before = process(workflow, "before", question)

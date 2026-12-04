@@ -1,0 +1,26 @@
+{
+  "_note": "Demo property details for Maple Flats: the starting profile until a manager saves their own in Properties. Consistent with rental-agreement.pdf.",
+  "details": {
+    "rent": "A 1-bedroom flat at $2,250 a month, due on the 1st. Rent includes garbage, water and internet, plus the dishwasher, range and refrigerator. A late fee of $40 applies after 5 days.",
+    "deposits": "Refundable security deposit of $2,250, returned under California Civil Code 1950.5.",
+    "fees": "$35 application fee per adult applicant. No admin or pet fees (no pets are allowed). Late fee $40.",
+    "utilities": "Owner pays water, garbage and internet (300 Mbps). The renter pays gas and electricity with PG&E, usually about $70 to $110 a month.",
+    "availability": "The flat is available now; move-in can be any date with two weeks' notice.",
+    "lease_term": "12-month agreement; rent changes need at least 30 days' written notice.",
+    "location": "Maple Flats is in Oakland, CA, a 7-minute walk to the 19th Street BART station, near Lake Merritt and the Uptown restaurants and grocery stores.",
+    "parking": "No on-site parking; renters use street parking. Secure bike storage in the basement.",
+    "laundry": "No washer or dryer in the unit; a laundromat is one block away.",
+    "pets": "No pets of any kind. Assistance animals are not pets and are welcome with the usual request.",
+    "furnishings": "Unfurnished; refrigerator, range and dishwasher included.",
+    "amenities": "Hardwood floors, large windows, dishwasher, internet included and a shared rooftop garden. Built in 1925; lead paint disclosure provided.",
+    "quiet_hours": "Quiet hours are 10 pm to 7 am.",
+    "smoking": "No smoking or vaping anywhere in the building.",
+    "guests": "Guests may stay up to 7 days a month without the owner's written consent. Occupancy is limited to 2 people who sign the agreement.",
+    "tour_times": "Tours on weekdays 5 pm to 7 pm and Sundays noon to 4 pm. Tell us a time and the property manager confirms by email.",
+    "application": "Fill in and sign the one-page Rental Application. Each adult applies and pays the $35 fee, with a photo ID, proof of income of about 3 times the rent, rental history and references.",
+    "contact": "The owner answers email within one business day."
+  },
+  "units": [
+    {"unit": "Flat 3", "beds": "1", "baths": "1", "price": "$2,250/mo", "available": "Now"}
+  ]
+}

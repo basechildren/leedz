@@ -1,0 +1,27 @@
+{
+  "_note": "Demo property details for Pine Court: the starting profile until a manager saves their own in Properties. Consistent with lease.pdf.",
+  "details": {
+    "rent": "Apartment 12 is a 2-bedroom, 1-bath apartment of about 900 square feet at $2,100 a month, due on the 1st by bank transfer. Rent includes water and trash. A late fee of $75 applies after 3 days.",
+    "deposits": "Security deposit of $700, due at signing and returned within 21 days after move-out, less itemized deductions. Refundable pet deposit of $300 for an approved cat.",
+    "fees": "$40 application fee per adult applicant. No admin fee. Parking permit $45 a month. Late fee $75.",
+    "utilities": "Landlord pays water and trash. The resident sets up electricity and gas with SMUD and PG&E in their own name, usually about $90 to $130 a month, plus internet (AT&T fiber and Xfinity are available).",
+    "availability": "Apartment 12 is available for move-in on February 1, 2027.",
+    "lease_term": "Fixed lease February 1, 2027 to October 31, 2027, then month to month on the same terms.",
+    "location": "455 Sample Street, Sacramento, CA 95814, in Midtown. A 5-minute walk to the 16th Street light rail station and several bus lines, about 10 minutes by bike to the Capitol, and two blocks from a Safeway.",
+    "parking": "One parking permit for the gated lot at $45 a month, not included in the rent. Free bike room.",
+    "laundry": "Coin-free laundry room on site with app-paid washers and dryers, $1.75 per load.",
+    "pets": "One cat with the landlord's prior written approval and a $300 refundable pet deposit. Dogs are not allowed. Assistance animals are not pets and are welcome with the usual request.",
+    "furnishings": "Unfurnished. Refrigerator, gas range and dishwasher included.",
+    "amenities": "Wall air conditioning in both bedrooms, ceiling fans, dishwasher, shared courtyard with seating, secure entry and package room. Built in 1972; lead paint disclosure provided before signing.",
+    "quiet_hours": "Quiet hours are 10 pm to 7 am.",
+    "smoking": "No smoking anywhere on the property.",
+    "guests": "Guests may stay up to 48 hours at a time; longer stays need written approval.",
+    "tour_times": "Tours Tuesday to Saturday 11 am to 5 pm. Tell us a day and time and the property manager confirms by email.",
+    "application": "Fill in and sign the one-page Rental Application. Each adult applies and pays the $40 fee. Bring a photo ID, proof of income of about 2.5 times the rent, rental history and references; a credit check is run and decisions take 1 to 2 business days.",
+    "contact": "The property manager answers email within one business day, Monday to Friday 9 am to 5 pm.",
+    "other": "Renter's insurance is recommended."
+  },
+  "units": [
+    {"unit": "12", "beds": "2", "baths": "1", "price": "$2,100/mo", "available": "Feb 1, 2027"}
+  ]
+}
