@@ -6,10 +6,8 @@ project pays less than this, often nothing. Every price lives in PRICES; every u
 lives next to it, so both are easy to check and update.
 """
 
-PRICES_CHECKED = "2026-12-04"
-
-# USD list prices. Sources: cloud.google.com/run/pricing, /firestore/pricing, /pubsub/pricing,
-# /storage/pricing, /scheduler/pricing, /vertex-ai/generative-ai/pricing.
+# USD list prices, checked 2026-12-04. Sources: cloud.google.com/run/pricing, /firestore/pricing,
+# /pubsub/pricing, /storage/pricing, /scheduler/pricing, /vertex-ai/generative-ai/pricing.
 PRICES = {
     "run_vcpu_second": 0.000024,  # Cloud Run, request-based billing, tier 1 region
     "run_gib_second": 0.0000025,

@@ -225,18 +225,6 @@ label select {
   gap: 2px;
   padding: 0 8px;
 }
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  background: none;
-  padding: 4px 0;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
 /* Dots and chips: color only ever means status */
 .dot {
   display: inline-block;
@@ -342,9 +330,6 @@ label select {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.rows {
-  flex: 1;
-}
 .toggle.list-foot {
   position: sticky;
   bottom: 0;
@@ -379,6 +364,7 @@ label select {
   border-bottom: 0;
 }
 .rows {
+  flex: 1;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -470,8 +456,7 @@ label select {
   display: grid;
   gap: 8px;
 }
-.answers,
-.flags {
+.answers {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -488,21 +473,6 @@ label select {
 }
 .answers a {
   font-size: 13px;
-}
-.flags li {
-  position: relative;
-  padding: 12px 0 12px 20px;
-  border-bottom: 1px solid var(--line);
-}
-.flags li::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 20px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--warn);
 }
 .small {
   font-size: 13px;
@@ -873,7 +843,6 @@ button.link:hover {
   max-width: 1080px;
 }
 .profile-grid,
-.profile-photo,
 .profile-question {
   display: grid;
   gap: 12px;
@@ -882,13 +851,9 @@ button.link:hover {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 14px;
 }
-.profile-photo {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
-}
 .profile-question {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
 }
-.profile-photo,
 .profile-question {
   align-items: end;
   margin-bottom: 12px;
@@ -1006,15 +971,11 @@ button.link:hover {
   }
 }
 @media (max-width: 620px) {
-  .profile-photo,
   .profile-question,
   .profile-row.rooms,
   .profile-row.tenants {
     grid-template-columns: 1fr;
   }
-}
-.lead {
-  margin-top: -16px;
 }
 .overall {
   display: flex;
@@ -1528,6 +1489,8 @@ table.stages.compare {
 .picker-group-head {
   position: sticky;
   top: 0;
+  display: flex;
+  align-items: center;
   background: var(--subtle);
   font-size: 13px;
 }
@@ -1579,10 +1542,6 @@ table.stages.compare {
 }
 .button.danger:hover:not(:disabled) {
   background: #a40e26;
-}
-.picker-group-head {
-  display: flex;
-  align-items: center;
 }
 .picker-group-head label {
   flex: 1;

@@ -90,7 +90,7 @@ def email(item: dict, run: str, n: int, to: str):
 
 
 def token(api: str) -> str | None:
-    if api.startswith("http://127.0.0.1") or api.startswith("http://localhost"):
+    if api.startswith(("http://127.0.0.1", "http://localhost")):
         return None
     out = subprocess.run(["gcloud", "auth", "print-identity-token"], capture_output=True, text=True)
     return out.stdout.strip() or None

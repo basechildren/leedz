@@ -381,7 +381,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    def profile_view(property_id: Property, profile: Profile, seeded: bool = False) -> dict:
+    def profile_view(profile: Profile, seeded: bool = False) -> dict:
         return {
             "fields": template(),
             "profile": profile.model_dump(mode="json"),
@@ -394,13 +394,13 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     def property_profile(property_id: Property):
         """The property details the console edits; a first draft from the lease when unsaved."""
         profile, seeded = svc().profile_draft(property_id)
-        return profile_view(property_id, profile, seeded)
+        return profile_view(profile, seeded)
 
     @app.put("/api/properties/{property_id}/profile")
     def save_property_profile(property_id: Property, profile: Profile):
         """Save an edit made from ``revision``; answers use it from the next inquiry on."""
         try:
-            return profile_view(property_id, svc().save_profile(property_id, profile))
+            return profile_view(svc().save_profile(property_id, profile))
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -418,7 +418,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        return profile_view(property_id, profile)
+        return profile_view(profile)
 
     @app.get("/api/properties/{property_id}/photos/{photo_id}")
     def photo(property_id: Property, photo_id: str):
@@ -433,7 +433,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
     @app.delete("/api/properties/{property_id}/photos/{photo_id}")
     def delete_photo(property_id: Property, photo_id: str):
         try:
-            return profile_view(property_id, svc().remove_photo(property_id, photo_id))
+            return profile_view(svc().remove_photo(property_id, photo_id))
         except NotFound as exc:
             raise HTTPException(404, "Photo not found") from exc
 
