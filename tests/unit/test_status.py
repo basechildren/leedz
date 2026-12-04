@@ -152,7 +152,7 @@ def test_gemini_gmail_and_voice_show_when_configured(tmp_path):
     ).model_copy(update={"voice_mode": "browser"})
     from types import SimpleNamespace
 
-    from leadpulse.inbox import KEY
+    from leadpulse.gmail import KEY
     from leadpulse.storage import SQLiteStore
 
     store = SQLiteStore(tmp_path / "db.sqlite")

@@ -2,7 +2,7 @@ from email import policy
 from email.parser import BytesParser
 
 from leadpulse import loadtest
-from leadpulse.email_intake import inquiry_from_email
+from leadpulse.gmail import inquiry_from_email
 from leadpulse.models import PROPERTIES
 
 

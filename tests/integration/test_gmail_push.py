@@ -1,20 +1,19 @@
 """Gmail push intake against the fake mailbox, in-process: no network, no Pub/Sub."""
 
 import base64
-import importlib.util
 import json
 import shutil
 import threading
 from pathlib import Path
 
+import httpx
 import pytest
-import requests
 from fastapi.testclient import TestClient
 
+from leadpulse import fake_gmail
 from leadpulse.api import create_app
 from leadpulse.config import Settings
-from leadpulse.gmail import Gmail
-from leadpulse.inbox import KEY, Inbox
+from leadpulse.gmail import KEY, Gmail, Inbox
 from leadpulse.models import Inquiry
 from leadpulse.workflow import Workflow
 
@@ -23,37 +22,19 @@ PERSONA = ROOT / "samples/personas/06-terse-phone.eml"  # Maple Flats, "how much
 TOPIC = "projects/leadpulse-local/topics/leadpulse-gmail-events"
 
 
-class Session:
-    """requests.Session stand-in that serves the Gmail client from the fake app."""
-
-    def __init__(self, client):
-        self.client = client
-
-    def request(self, method, url, timeout=None, **kwargs):
-        response = self.client.request(method, url, **kwargs)
-        if response.status_code >= 400:
-            error = requests.HTTPError(str(response.status_code))
-            error.response = response  # pyright: ignore[reportAttributeAccessIssue]
-            raise error
-        return response
-
-
 @pytest.fixture
 def mailbox(tmp_path, monkeypatch):
     folder = tmp_path / "mailbox"
     (folder / "maple-flats").mkdir(parents=True)
     monkeypatch.setenv("MAILBOX_DIR", str(folder))
     monkeypatch.setenv("SCAN_SECONDS", "3600")  # scan only when the API asks
-    spec = importlib.util.spec_from_file_location("fake_gmail_push", ROOT / "scripts/fake_gmail.py")
-    assert spec and spec.loader
-    fake = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fake)
+    fake_gmail.reset_state()
     published: list[int] = []
-    monkeypatch.setattr(fake, "publish", published.append)
-    setattr(fake, "published", published)  # noqa: B010 (keeps the type checker quiet)
-    setattr(fake, "folder", folder)  # noqa: B010
-    setattr(fake, "client", TestClient(fake.app))  # noqa: B010
-    return fake
+    monkeypatch.setattr(fake_gmail, "publish", published.append)
+    setattr(fake_gmail, "published", published)  # noqa: B010 (keeps the type checker quiet)
+    setattr(fake_gmail, "folder", folder)  # noqa: B010
+    setattr(fake_gmail, "client", TestClient(fake_gmail.app))  # noqa: B010
+    return fake_gmail
 
 
 @pytest.fixture
@@ -68,7 +49,7 @@ def workflow(tmp_path, mailbox):
 
 def make_inbox(workflow, mailbox, accept=None) -> Inbox:
     gmail = Gmail(workflow.cfg)
-    gmail.http = Session(mailbox.client)  # pyright: ignore[reportAttributeAccessIssue]
+    gmail.http = mailbox.client
     return Inbox(gmail, workflow.store, accept or workflow.accept)
 
 
@@ -153,7 +134,7 @@ def test_poll_after_push_creates_no_duplicate(workflow, mailbox):
     drop(mailbox, "m1")
     assert inbox.sync("push") == 1
     label_poll = Gmail(workflow.cfg)
-    label_poll.http = Session(mailbox.client)  # pyright: ignore[reportAttributeAccessIssue]
+    label_poll.http = mailbox.client
     assert label_poll.sync(workflow.accept) == 1  # accepted again: same id, nothing new
     assert inbox.sync("poll") == 0
     [row] = gmail_rows(workflow)
@@ -179,7 +160,7 @@ def test_our_own_mail_is_ignored(workflow, mailbox):
 
 
 def test_push_endpoint(workflow, mailbox, monkeypatch):
-    monkeypatch.setattr(requests, "Session", lambda: Session(mailbox.client))
+    monkeypatch.setattr(httpx, "Client", lambda **kw: mailbox.client)
     drop(mailbox, "m1")
     fast_status = workflow.cfg.model_copy(
         update={"status_interval_seconds": 0.01, "status_grace_seconds": 0}

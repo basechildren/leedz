@@ -1,8 +1,9 @@
 """Supported properties, the inquiry request model and the extracted fields."""
 
-import re
 from typing import Literal
 
+import phonenumbers
+from email_validator import EmailNotValidError, validate_email
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 Property = Literal[
@@ -23,10 +24,30 @@ PROPERTIES = {
 }
 TERMINAL = frozenset({"ANSWERED", "ESCALATED", "FAILED"})
 EXAMPLE = "Can I bring my indoor cat? Would the owner consider a lower rent?"
-PHONE = re.compile(
-    r"(?<![\d+])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)"
-)
-EMAIL = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+
+
+def find_phone(text: str) -> str | None:
+    """Return the first US phone number in ``text`` in E.164 form, e.g. ``+13035550123``."""
+    matcher = phonenumbers.PhoneNumberMatcher(text, "US", leniency=phonenumbers.Leniency.POSSIBLE)
+    match = next(iter(matcher), None)
+    if match is None:
+        return None
+    return phonenumbers.format_number(match.number, phonenumbers.PhoneNumberFormat.E164)
+
+
+def strip_phones(text: str) -> str:
+    """Remove any US phone numbers from ``text``."""
+    matches = list(
+        phonenumbers.PhoneNumberMatcher(text, "US", leniency=phonenumbers.Leniency.POSSIBLE)
+    )
+    if not matches:
+        return text
+    parts, pos = [], 0
+    for m in matches:
+        parts.append(text[pos : m.start])
+        pos = m.end
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 class Inquiry(BaseModel):
@@ -59,8 +80,10 @@ class Inquiry(BaseModel):
     @field_validator("reply_to")
     @classmethod
     def address(cls, value: str):
-        if not re.fullmatch(EMAIL, value) or ".." in value:
-            raise ValueError("Enter one valid reply address")
+        try:
+            validate_email(value, check_deliverability=False, test_environment=True)
+        except EmailNotValidError as exc:
+            raise ValueError("Enter one valid reply address") from exc
         return value
 
     @field_validator("phone")
@@ -85,12 +108,6 @@ class InquiryRequest(Inquiry):
     """POST /api/inquiries body: the source id may come from the Idempotency-Key header instead."""
 
     source_id: str = Field(default="", max_length=200)
-
-
-def find_phone(text: str) -> str | None:
-    """Return the first US phone number in ``text`` in E.164 form, e.g. ``+13035550123``."""
-    match = PHONE.search(text)
-    return "+1" + "".join(match.groups()) if match else None
 
 
 class Extracted(BaseModel):

@@ -1,3 +1,4 @@
+import { FileText } from "lucide-react";
 import { useState } from "react";
 import { clock, sender, waiting } from "../format";
 import type { Inquiry, Input } from "../types";
@@ -6,15 +7,6 @@ import { StatusBadge } from "./StatusBadge";
 import { Timeline } from "./Timeline";
 
 const FIELD_LABEL: Record<string, string> = { name: "Name", budget: "Budget", move_in: "Move-in" };
-
-function DocIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M4 1.5h5l3 3v10H4z" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M9 1.5v3h3M6 8h4M6 10.5h4" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
 
 export function InquiryDetail({
   inquiry,
@@ -110,12 +102,12 @@ export function InquiryDetail({
                       {a.url ? (
                         <a className="citation" href={a.url} target="_blank" rel="noreferrer"
                           title="Open the source document on this page">
-                          <DocIcon />
+                          <FileText size={14} strokeWidth={1.6} aria-hidden="true" />
                           {a.citation ?? `${a.document}, p. ${a.page}`}
                         </a>
                       ) : (
                         <p className="citation plain">
-                          <DocIcon />
+                          <FileText size={14} strokeWidth={1.6} aria-hidden="true" />
                           {a.citation}
                         </p>
                       )}

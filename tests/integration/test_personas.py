@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from leadpulse.config import Settings
-from leadpulse.email_intake import inquiry_from_email
+from leadpulse.gmail import inquiry_from_email
 from leadpulse.workflow import Workflow
 
 PERSONAS = Path(__file__).resolve().parents[2] / "samples" / "personas"

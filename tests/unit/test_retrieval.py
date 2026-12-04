@@ -178,7 +178,7 @@ def test_cache_modes_return_same_results(book, mode):
     ],
 )
 def test_normalize_question(question, normalized):
-    from leadpulse.normalization import normalize_question
+    from leadpulse.parsing import normalize_question
 
     assert normalize_question(question) == normalized
 
@@ -201,7 +201,7 @@ def test_normalization_does_not_bypass_rent_rule(book):
     ],
 )
 def test_name_rule_explicit_then_sign_off(message, name):
-    from leadpulse.extraction import extract
+    from leadpulse.parsing import extract
 
     assert extract(message, settings())["name"] == name
 

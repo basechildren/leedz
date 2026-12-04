@@ -22,7 +22,10 @@ from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import dataclass, field
-from urllib.request import urlopen
+
+import httpx
+
+from leadpulse.config import gcs_client
 
 _CYCLE_MEMO: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "_cycle_memo", default=None
@@ -95,8 +98,7 @@ def fetch(url: str) -> str:
 
         Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1).ping()
     else:
-        with urlopen(url, timeout=CHECK_TIMEOUT) as response:
-            response.read(256)
+        httpx.get(url, timeout=CHECK_TIMEOUT, follow_redirects=True).raise_for_status()
     return "ok"
 
 
@@ -392,16 +394,10 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
         done = [r["completed"] for r in rows if r.get("completed")]
         return f"last inquiry finished {ago(max(done))}" if done else "idle, no inquiries yet"
 
-    blobs: list = []  # the client is built once; each check times only the metadata read
-
     def packets() -> str:
-        if not blobs:
-            from google.cloud import storage
-
-            name = f"{cfg.handbook_prefix}/aspen-court/manifest.json"
-            client = storage.Client(project=cfg.google_cloud_project)
-            blobs.append(client.bucket(cfg.handbook_bucket).blob(name))
-        blobs[0].reload(timeout=int(CHECK_TIMEOUT))
+        name = f"{cfg.handbook_prefix}/aspen-court/manifest.json"
+        blob = gcs_client(cfg.google_cloud_project).bucket(cfg.handbook_bucket).blob(name)
+        blob.reload(timeout=int(CHECK_TIMEOUT))
         return f"{cfg.handbook_prefix}/ readable"
 
     def sweep() -> str:
@@ -424,7 +420,7 @@ def deployment_checks(cfg, svc) -> tuple[list[tuple[str, Check]], list[tuple[str
     def gmail_push() -> str:
         from datetime import datetime
 
-        from leadpulse.inbox import KEY
+        from leadpulse.gmail import KEY
 
         if cfg.gmail_credentials_file:
             gmail_credentials()

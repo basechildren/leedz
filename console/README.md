@@ -23,7 +23,8 @@ src/
     CallbackNotice.tsx        callback request notice and "Mark as called back" control
     PropertyProfiles.tsx      property details editor shell, Fair Housing warnings, photo actions
     profile/Sections.tsx      rooms, tenant notes, open units, photo gallery, Q&A, lease documents
-    icons.tsx, iconFor.ts     line icons drawn here, and which one fits a field or section
+    profile/types.ts          profile view types and field-to-icon mapping (`iconFor`)
+    icons.tsx                 `lucide-react` icon wrapper for Properties
     Timeline.tsx              received → dispatched → claimed → completed
     NewInquiryDialog.tsx      modal form with persona quick-fills
     StatusPage.tsx            banner, grouped services with history bars, incidents

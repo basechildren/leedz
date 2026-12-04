@@ -9,9 +9,8 @@ from leadpulse import answering
 from leadpulse.answering import analyze, asked
 from leadpulse.config import Settings
 from leadpulse.delivery import messages, open_items
-from leadpulse.extraction import extract
 from leadpulse.models import Inquiry
-from leadpulse.questions import AskedQuestion, sentences, valid_questions
+from leadpulse.parsing import AskedQuestion, extract, sentences, valid_questions
 from leadpulse.retrieval import Handbook
 
 WRAPPED = (

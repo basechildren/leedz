@@ -2,9 +2,9 @@
 
 import pytest
 
-from leadpulse import llm, suggest
+from leadpulse import llm
 from leadpulse.config import Settings
-from leadpulse.profiles import Profile
+from leadpulse.profiles import Profile, suggest
 
 TENANTS = "Are there any other tenants on the property?"
 
@@ -43,14 +43,14 @@ def fake(monkeypatch):
 
 def test_rules_map_an_answer_to_its_field_and_keep_what_it_said():
     profile = Profile(revision=2, details={"occupancy": "One room is open."})
-    out = suggest.suggest(plain(), profile, TENANTS, "Two tenants share the house.")
+    out = suggest(plain(), profile, TENANTS, "Two tenants share the house.")
     assert out["target"] == "field" and out["field"] == "occupancy"
     assert out["value"] == "One room is open. Two tenants share the house."
     assert out["label"] == "Current tenants or roommates" and out["source"] == "rules"
 
 
 def test_no_field_means_a_qa_entry():
-    out = suggest.suggest(plain(), Profile(), "Is there a bike rack?", "By the door.")
+    out = suggest(plain(), Profile(), "Is there a bike rack?", "By the door.")
     assert out == {
         "target": "qa",
         "question": "Is there a bike rack?",
@@ -62,7 +62,7 @@ def test_no_field_means_a_qa_entry():
 def test_gemini_proposal_is_used_when_it_passes_the_checks(fake):
     fake({"field": "occupancy", "value": "Two tenants live here; one room is open."})
     profile = Profile(revision=1, details={"occupancy": "One room is open."})
-    out = suggest.suggest(gemini(), profile, TENANTS, "Two tenants live here.")
+    out = suggest(gemini(), profile, TENANTS, "Two tenants live here.")
     assert out["field"] == "occupancy" and out["source"] == "gemini"
     assert out["value"] == "Two tenants live here; one room is open."
 
@@ -78,7 +78,7 @@ def test_gemini_proposal_is_used_when_it_passes_the_checks(fake):
 )
 def test_a_bad_gemini_proposal_falls_back_to_the_rules(fake, proposal):
     fake(proposal)
-    out = suggest.suggest(gemini(), Profile(), TENANTS, "Two tenants live here.")
+    out = suggest(gemini(), Profile(), TENANTS, "Two tenants live here.")
     assert out["source"] == "rules" and out["value"] == "Two tenants live here."
 
 
@@ -91,5 +91,5 @@ def test_a_bad_gemini_proposal_falls_back_to_the_rules(fake, proposal):
 )
 def test_protected_content_is_never_proposed(fake, question, answer):
     model = fake({"field": "occupancy", "value": "Two tenants."})
-    out = suggest.suggest(gemini(), Profile(), question, answer)
+    out = suggest(gemini(), Profile(), question, answer)
     assert out["target"] == "none" and model.calls == []

@@ -1,11 +1,21 @@
-"""Runtime configuration read from environment variables and an optional ``.env`` file."""
+"""Runtime configuration, failpoints, and shared Google HTTP/Storage helpers."""
 
+import logging
+import os
+import threading
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+import httpx
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+log = logging.getLogger("uvicorn.error")
+
+FAILPOINTS = {"publish", "crash_mid_processing", "crash_after_send"}
+_GCS_LOCK = threading.Lock()
+_GCS_CLIENTS: dict[tuple[Any, str], Any] = {}
 
 
 class Settings(BaseSettings):
@@ -52,9 +62,9 @@ class Settings(BaseSettings):
     worker_host: str = ""
     # Seconds a worker's claim lasts (Cloud Run timeout is 100 s; e2e tests shorten it).
     lease_seconds: float = Field(default=120, gt=0)
-    # Comma-separated fault-injection points for local failure tests (see failpoints.py).
+    # Comma-separated fault-injection points for local failure tests.
     failpoints: str = ""
-    # Local stack only: Gmail API base URL of a fake mailbox (scripts/fake_gmail.py).
+    # Local stack only: Gmail API base URL of a fake mailbox (leadpulse.fake_gmail).
     gmail_api_base: str = ""
     # Local stack only: folder of persona .eml files offered by the console.
     samples_dir: str = ""
@@ -69,3 +79,60 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def armed(cfg: Settings, name: str, source_id: str) -> bool:
+    """True when failpoint ``name`` is enabled and the inquiry's source_id carries ``fp:<name>``."""
+    enabled = {p.strip() for p in cfg.failpoints.split(",") if p.strip()}
+    return name in FAILPOINTS and name in enabled and f"fp:{name}" in source_id
+
+
+def crash(cfg: Settings, name: str, source_id: str) -> None:
+    """Exit the process immediately (no cleanup) when an armed failpoint triggers."""
+    if armed(cfg, name, source_id):
+        log.warning("failpoint %s: exiting process", name)
+        os._exit(1)
+
+
+class GoogleBearerAuth(httpx.Auth):
+    """Attach and refresh Google OAuth2 bearer credentials for ``httpx.Client``."""
+
+    def __init__(self, credentials: Any) -> None:
+        self._credentials = credentials
+        self._request: Any = None
+
+    def auth_flow(self, request: httpx.Request):
+        if not self._credentials.valid or not self._credentials.token:
+            if self._request is None:
+                from google.auth.transport.requests import Request
+
+                self._request = Request()
+            self._credentials.refresh(self._request)
+        request.headers["Authorization"] = f"Bearer {self._credentials.token}"
+        response = yield request
+        if response.status_code == 401:
+            if self._request is None:
+                from google.auth.transport.requests import Request
+
+                self._request = Request()
+            self._credentials.refresh(self._request)
+            request.headers["Authorization"] = f"Bearer {self._credentials.token}"
+            yield request
+
+
+def google_http_client(credentials: Any, **kwargs: Any) -> httpx.Client:
+    """Return an ``httpx.Client`` authenticated with Google OAuth credentials."""
+    return httpx.Client(auth=GoogleBearerAuth(credentials), **kwargs)
+
+
+def gcs_client(project: str):
+    """Cached thread-safe Cloud Storage client per ``(Client class, project)``."""
+    from google.cloud import storage
+
+    key = (storage.Client, project)
+    with _GCS_LOCK:
+        client = _GCS_CLIENTS.get(key)
+        if client is None:
+            client = storage.Client(project=project)
+            _GCS_CLIENTS[key] = client
+        return client

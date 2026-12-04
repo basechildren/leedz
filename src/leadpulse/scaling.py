@@ -8,7 +8,7 @@ Two backends:
   ``roles/run.developer`` on that one service and ``roles/iam.serviceAccountUser`` on the
   worker's service account; reading needs only ``run.services.get`` (in either role, or
   ``roles/run.viewer``).
-- Docker Compose (local stack): asks the dev-only ``scaler`` sidecar (scripts/local_scaler.py),
+- Docker Compose (local stack): asks the dev-only ``scaler`` sidecar (``leadpulse local scaler``),
   which adds or removes ``worker`` containers the way ``docker compose --scale`` does.
 
 The size before a pin is kept in the meta document ``worker-override``. Restoring puts it back,
@@ -16,16 +16,15 @@ and /ops/sweep restores an override that has outlived ``OVERRIDE_TTL`` (a closed
 so min instances cannot stay billed by accident.
 """
 
-import json
 import logging
 import os
 import socket
 import threading
 import time
-import urllib.error
-import urllib.request
 
-from leadpulse.config import Settings
+import httpx
+
+from leadpulse.config import Settings, google_http_client
 
 log = logging.getLogger("uvicorn.error")
 
@@ -62,12 +61,11 @@ def _session():
     session = getattr(_SESSION_LOCAL, "session", None)
     if session is None:
         import google.auth
-        from google.auth.transport.requests import AuthorizedSession
 
         credentials, _ = google.auth.default(
             scopes=["https://www.googleapis.com/auth/cloud-platform"]
         )
-        session = AuthorizedSession(credentials)
+        session = google_http_client(credentials)
         _SESSION_LOCAL.session = session
     return session
 
@@ -97,7 +95,7 @@ def _fix_for(cfg: Settings, message: str) -> str:
         return "Grant the API's account roles/iam.serviceAccountUser on the worker's account."
     if "run.services" in message:
         return f"Grant the API's service account roles/run.developer on {cfg.worker_service}."
-    return "See infra/manual-setup.md, Comparing worker counts, for the grants."
+    return "See infra/README.md for the required Cloud Run IAM roles."
 
 
 def _refused(cfg: Settings, action: str, response) -> ScaleError:
@@ -194,8 +192,7 @@ def _cloud_scale(
     response = session.patch(
         _service_url(cfg),
         params={"updateMask": "template.scaling,template.revision"},
-        data=json.dumps(body),
-        headers={"Content-Type": "application/json"},
+        json=body,
         timeout=30,
     )
     if response.status_code >= 400:
@@ -216,24 +213,22 @@ def _cloud_scale(
 
 
 def _scaler(cfg: Settings, body: dict | None = None, timeout: float = 5) -> dict:
-    data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(
-        cfg.scaler_url.rstrip("/") + "/workers",
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="GET" if body is None else "POST",
-    )
+    url = cfg.scaler_url.rstrip("/") + "/workers"
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as exc:
-        text = exc.read().decode()
+        response = (
+            httpx.get(url, timeout=timeout)
+            if body is None
+            else httpx.post(url, json=body, timeout=timeout)
+        )
+        response.raise_for_status()
+        return response.json()
+    except httpx.HTTPStatusError as exc:
         try:
-            text = json.loads(text).get("error", text)
+            text = exc.response.json().get("error", exc.response.text)
         except ValueError:
-            pass
-        raise ScaleError(text[:300] or f"scaler answered {exc.code}", 400) from exc
-    except OSError as exc:
+            text = exc.response.text
+        raise ScaleError(text[:300] or f"scaler answered {exc.response.status_code}", 400) from exc
+    except httpx.RequestError as exc:
         raise ScaleError(f"The local scaler is not reachable ({type(exc).__name__})", 503) from exc
 
 

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from leadpulse.answering import analyze
 from leadpulse.api import create_app
 from leadpulse.config import Settings
-from leadpulse.email_intake import inquiry_from_email
+from leadpulse.gmail import inquiry_from_email
 from leadpulse.models import EXAMPLE, Inquiry, Property
 from leadpulse.storage import Record
 from leadpulse.workflow import Busy, Workflow

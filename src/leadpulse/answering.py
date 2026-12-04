@@ -6,10 +6,10 @@ from pydantic import BaseModel
 
 from leadpulse import llm
 from leadpulse.config import Settings
-from leadpulse.extraction import understand
 from leadpulse.fair_housing import about_residents, clauses
 from leadpulse.models import PROPERTIES, Inquiry
-from leadpulse.normalization import normalize_question
+from leadpulse.parsing import WORD, compact, normalize_question, question_key, understand
+from leadpulse.parsing import sentences as email_sentences
 from leadpulse.photos import PHOTOS_PER_REPLY
 from leadpulse.profiles import (
     BOOK_TOUR,
@@ -21,8 +21,6 @@ from leadpulse.profiles import (
     photo_only,
 )
 from leadpulse.profiles import index as details_index
-from leadpulse.questions import WORD, compact, question_key
-from leadpulse.questions import sentences as email_sentences
 from leadpulse.retrieval import Handbook, tokenize
 
 MIN_SCORE = 1.0

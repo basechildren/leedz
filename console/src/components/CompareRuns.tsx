@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { request } from "../api";
 import { runDetails, runTime, runTitle, workersShort, workersText } from "../runLabel";
@@ -86,15 +87,6 @@ function LatencyChart({ rows }: { rows: Row[] }) {
           </g>
         );
       })}
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M6 2h4M2.5 4h11M4 4l.7 9.2a1 1 0 0 0 1 .8h4.6a1 1 0 0 0 1-.8L12 4M6.5 6.5v5M9.5 6.5v5"
-        fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -276,7 +268,7 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
                   {sec.key !== "single" && (
                     <button className="icon-button" onClick={() => ask(sec.runs)}
                       aria-label={`Delete sweep ${sec.detail}`} title="Delete this sweep">
-                      <TrashIcon />
+                      <Trash2 size={14} strokeWidth={1.6} aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -293,7 +285,7 @@ export function CompareRuns({ onNewRun }: { onNewRun?: () => void }) {
                         </label>
                         <button className="icon-button" onClick={() => ask([r])}
                           aria-label={`Delete run ${runTitle(r)}`} title="Delete this run">
-                          <TrashIcon />
+                          <Trash2 size={14} strokeWidth={1.6} aria-hidden="true" />
                         </button>
                       </li>
                     );

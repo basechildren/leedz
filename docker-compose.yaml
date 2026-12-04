@@ -9,7 +9,7 @@
 #   gmail push: fake-gmail -> Pub/Sub emulator topic leadpulse-gmail-events -> api /gmail/push
 #
 # `make up` starts it; console http://127.0.0.1:8010, Mailpit http://127.0.0.1:8025.
-# `docker compose up -d --scale worker=4` runs four workers behind the `workers` proxy.
+# Optional Voice/Gemini local overrides are written to gitignored docker-compose.override.yaml by `make setup`.
 
 x-app-env: &app-env
   PROFILE: gcp # the cloud code paths (Firestore + Pub/Sub), pointed at emulators below
@@ -75,7 +75,7 @@ services:
 
   init:
     image: leadpulse-app:local
-    command: ["python", "/scripts/local_init.py"]
+    command: ["leadpulse", "local", "init"]
     environment:
       GOOGLE_CLOUD_PROJECT: leadpulse-local
       PUBSUB_EMULATOR_HOST: pubsub:8085
@@ -84,7 +84,6 @@ services:
       MAX_DELIVERY_ATTEMPTS: ${MAX_DELIVERY_ATTEMPTS:-10}
       MIN_BACKOFF_SECONDS: ${MIN_BACKOFF_SECONDS:-10}
       MAX_BACKOFF_SECONDS: ${MAX_BACKOFF_SECONDS:-120}
-    volumes: ["./scripts:/scripts:ro"]
     depends_on:
       pubsub: { condition: service_healthy }
       firestore: { condition: service_healthy }
@@ -116,34 +115,33 @@ services:
 
   fake-gmail:
     image: leadpulse-app:local
-    command: ["uvicorn", "fake_gmail:app", "--app-dir", "/scripts", "--host", "0.0.0.0", "--port", "8090"]
+    command: ["uvicorn", "leadpulse.fake_gmail:app", "--host", "0.0.0.0", "--port", "8090"]
     environment:
       MAILBOX_DIR: /mailbox
       PUBSUB_EMULATOR_HOST: pubsub:8085
       GOOGLE_CLOUD_PROJECT: leadpulse-local
-    volumes: ["./scripts:/scripts:ro", "./.leadpulse/mailbox:/mailbox"]
+    volumes: ["./.leadpulse/mailbox:/mailbox"]
     ports: ["127.0.0.1:8090:8090"]
     depends_on: [init]
     restart: unless-stopped
 
   scheduler:
     image: leadpulse-app:local
-    command: ["python", "/scripts/local_scheduler.py"]
+    command: ["leadpulse", "local", "scheduler"]
     environment:
       API_URL: http://api:8080
       SWEEP_SECONDS: ${SWEEP_SECONDS:-60}
       GMAIL_SYNC_SECONDS: ${GMAIL_SYNC_SECONDS:-20}
-    volumes: ["./scripts:/scripts:ro"]
     depends_on: [api]
     restart: unless-stopped
 
-  # Dev-only: lets the Load test page set the number of worker containers (scripts/local_scaler.py).
+  # Dev-only: lets the Load test page set the number of worker containers.
   # It mounts the Docker socket, so it stays on the internal network with no published port.
   scaler:
     image: leadpulse-app:local
-    command: ["python", "/scripts/local_scaler.py"]
+    command: ["leadpulse", "local", "scaler"]
     user: root # the Docker socket is root-owned
-    volumes: ["./scripts:/scripts:ro", "/var/run/docker.sock:/var/run/docker.sock"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
     depends_on: [worker]
     restart: unless-stopped
 

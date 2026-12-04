@@ -10,9 +10,9 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from leadpulse import profiles, voice_agent
-from leadpulse.answering import RENT_EXCEPTION, THREAT, rule_kind, sentences
+from leadpulse.answering import RENT_EXCEPTION, THREAT, rule_kind
 from leadpulse.config import Settings
-from leadpulse.questions import question_key
+from leadpulse.parsing import question_key, sentences
 
 log = logging.getLogger("uvicorn.error")
 IN_RATE = 16000

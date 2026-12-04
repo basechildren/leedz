@@ -189,8 +189,6 @@ def register(registry: dict | None, info: dict) -> dict:
 
 def record_cost(registry: dict | None, run_id: str, estimate: dict, inquiries: int) -> dict | None:
     """Add a finished run's cost estimate to the running total, once per run."""
-    from leadpulse import cost
-
     registry = registry or {}
     runs = registry.get("runs", [])
     entry = next((r for r in runs if r["run"] == run_id), None)
@@ -200,5 +198,143 @@ def record_cost(registry: dict | None, run_id: str, estimate: dict, inquiries: i
     return {
         **registry,
         "runs": [{**r, "cost_usd": estimate["total_usd"]} if r is entry else r for r in runs],
-        "spent": cost.add(registry.get("spent"), run),
+        "spent": add_spend(registry.get("spent"), run),
+    }
+
+
+# --- Cloud cost estimation --------------------------------------------------------------------
+
+# USD list prices, checked 2026-12-04.
+PRICES = {
+    "run_vcpu_second": 0.000024,
+    "run_gib_second": 0.0000025,
+    "run_request": 0.40 / 1_000_000,
+    "firestore_read": 0.03 / 100_000,
+    "firestore_write": 0.09 / 100_000,
+    "pubsub_tib": 40.0,
+    "storage_class_b_op": 0.0004 / 1_000,
+    "scheduler_job_month": 0.10,
+    "gemini_input_token": 0.30 / 1_000_000,
+    "gemini_output_token": 2.50 / 1_000_000,
+}
+
+CPU = 1
+MEMORY_GIB = 0.5
+TRANSACTIONS = 4
+PUBSUB_BYTES = 2 * 1000
+POLL_SECONDS = 1.5
+INDEX_OBJECTS = 6
+SCHEDULER_JOBS = 3
+API_REQUEST_SECONDS = 0.05
+MONTH_SECONDS = 30 * 24 * 3600
+TIB = 2**40
+
+
+def _busy_seconds(intervals: list[tuple[float, float]]) -> float:
+    total, end = 0.0, float("-inf")
+    for a, b in sorted(intervals):
+        if b <= end:
+            continue
+        total += b - max(a, end)
+        end = b
+    return total
+
+
+def _run_cost(vcpu_seconds: float, requests: int) -> float:
+    gib_seconds = vcpu_seconds / CPU * MEMORY_GIB
+    return (
+        vcpu_seconds * PRICES["run_vcpu_second"]
+        + gib_seconds * PRICES["run_gib_second"]
+        + requests * PRICES["run_request"]
+    )
+
+
+def estimate_cost(rows: list[dict], elapsed_s: float, workers: int | None) -> dict:
+    """{services: [{id, name, usage, usd}], total_usd, per_inquiry_usd} for one run."""
+    n = len(rows)
+    polls = int(elapsed_s / POLL_SECONDS) + 1 if n else 0
+    short = API_REQUEST_SECONDS
+    accepted = [(r["created"] - short, r["dispatched"]) for r in rows if r.get("dispatched")]
+    api_seconds = (_busy_seconds(accepted) if accepted else n * short) + polls * short
+    worker_seconds = sum(
+        max(0.0, r["completed"] - r["claimed"])
+        for r in rows
+        if r.get("claimed") and r.get("completed")
+    )
+    reads = n * TRANSACTIONS + polls * n
+    writes = n * TRANSACTIONS
+    pubsub_bytes = n * PUBSUB_BYTES
+    index_reads = (workers or 1) * INDEX_OBJECTS if n else 0
+    scheduler_share = SCHEDULER_JOBS * elapsed_s / MONTH_SECONDS
+
+    services = [
+        {
+            "id": "api",
+            "name": "Cloud Run API",
+            "usage": f"{n + polls} requests · {api_seconds:.1f} vCPU-s",
+            "usd": _run_cost(api_seconds * CPU, n + polls),
+        },
+        {
+            "id": "worker",
+            "name": "Cloud Run worker",
+            "usage": f"{n} requests · {worker_seconds:.1f} vCPU-s",
+            "usd": _run_cost(worker_seconds * CPU, n),
+        },
+        {
+            "id": "firestore",
+            "name": "Firestore",
+            "usage": f"{reads:,} reads · {writes:,} writes",
+            "usd": reads * PRICES["firestore_read"] + writes * PRICES["firestore_write"],
+        },
+        {
+            "id": "pubsub",
+            "name": "Pub/Sub",
+            "usage": f"{n} messages · {pubsub_bytes / 1000:,.0f} KB billed",
+            "usd": pubsub_bytes / TIB * PRICES["pubsub_tib"],
+        },
+        {
+            "id": "gcs",
+            "name": "Cloud Storage",
+            "usage": f"{index_reads} object reads",
+            "usd": index_reads * PRICES["storage_class_b_op"],
+        },
+        {
+            "id": "scheduler",
+            "name": "Cloud Scheduler",
+            "usage": f"{SCHEDULER_JOBS} jobs for {elapsed_s:.0f} s",
+            "usd": scheduler_share * PRICES["scheduler_job_month"],
+        },
+        {
+            "id": "gemini",
+            "name": "Gemini API",
+            "usage": "Not used by load runs (real inquiries and Talk to an agent use it)",
+            "usd": 0.0,
+        },
+        {
+            "id": "gmail",
+            "name": "Gmail API",
+            "usage": "Emails are captured in load runs; Gmail itself has no per-call charge",
+            "usd": 0.0,
+        },
+    ]
+    total = sum(s["usd"] for s in services)
+    return {
+        "services": services,
+        "total_usd": total,
+        "per_inquiry_usd": total / n if n else 0.0,
+    }
+
+
+def add_spend(spent: dict | None, run: dict) -> dict:
+    """Running totals by service, with one more finished run's estimate added."""
+    spent = spent or {"runs": 0, "inquiries": 0, "services": {}, "total_usd": 0.0}
+    services = dict(spent.get("services") or {})
+    for s in run["cost"]["services"]:
+        before = services.get(s["id"], {}).get("usd", 0.0)
+        services[s["id"]] = {"name": s["name"], "usd": before + s["usd"]}
+    return {
+        "runs": spent.get("runs", 0) + 1,
+        "inquiries": spent.get("inquiries", 0) + run["inquiries"],
+        "services": services,
+        "total_usd": spent.get("total_usd", 0.0) + run["cost"]["total_usd"],
     }

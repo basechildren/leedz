@@ -5,7 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from leadpulse import delivery, extraction
+from leadpulse import delivery, parsing
 from leadpulse.api import create_app
 from leadpulse.config import Settings
 from leadpulse.models import Inquiry
@@ -27,7 +27,7 @@ def test_a_load_run_never_uses_gemini_or_real_email(cfg, monkeypatch):
     def no_network(*args, **kwargs):
         raise AssertionError("a load run must stay on the free path")
 
-    monkeypatch.setattr(extraction, "gemini_extract", no_network, raising=False)
+    monkeypatch.setattr(parsing, "understand", no_network)
     monkeypatch.setattr(delivery.smtplib, "SMTP", no_network)
     row = workflow.accept(
         Inquiry(
@@ -125,18 +125,18 @@ def test_runs_record_the_worker_setup_they_ran_against(cfg):
 
 
 def test_cost_estimate_counts_overlapping_api_time_once():
-    from leadpulse import cost
+    from leadpulse import loadtest
 
     rows = [
         {"created": 0.0, "dispatched": 1.0, "claimed": 1.0, "completed": 2.0},
         {"created": 0.5, "dispatched": 1.5, "claimed": 1.5, "completed": 2.5},
     ]
-    est = cost.estimate(rows, elapsed_s=2.5, workers=1)
+    est = loadtest.estimate_cost(rows, elapsed_s=2.5, workers=1)
     api = next(s for s in est["services"] if s["id"] == "api")
     worker = next(s for s in est["services"] if s["id"] == "worker")
     assert "2.0 worker" not in api["usage"] and "2.0 vCPU-s" in worker["usage"]
     assert est["per_inquiry_usd"] == pytest.approx(est["total_usd"] / 2)
-    assert cost.estimate([], 0, None)["total_usd"] == 0
+    assert loadtest.estimate_cost([], 0, None)["total_usd"] == 0
 
 
 def test_the_registry_keeps_recent_runs_once():

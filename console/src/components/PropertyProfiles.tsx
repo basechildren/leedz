@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { request } from "../api";
 import { clock } from "../format";
-import { iconFor } from "./iconFor";
 import { Icon } from "./icons";
 import {
   LeaseDocuments,
@@ -10,7 +9,14 @@ import {
   RoomsAndTenants,
   SavedQuestions,
 } from "./profile/Sections";
-import { PHOTO_TYPES, type Field, type Photo, type Profile, type ProfileView } from "./profile/types";
+import {
+  PHOTO_TYPES,
+  iconFor,
+  type Field,
+  type Photo,
+  type Profile,
+  type ProfileView,
+} from "./profile/types";
 
 type Section = {
   id: string;

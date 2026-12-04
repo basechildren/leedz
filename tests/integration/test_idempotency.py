@@ -101,10 +101,10 @@ def test_repeated_call_status_callback_publishes_once(workflow, monkeypatch):
 
 
 def test_gmail_resync_never_duplicates(workflow, tmp_path, monkeypatch):
-    import importlib.util
     import shutil
     from pathlib import Path
 
+    from leadpulse import fake_gmail
     from leadpulse.gmail import Gmail
 
     root = Path(__file__).resolve().parents[2]
@@ -112,20 +112,11 @@ def test_gmail_resync_never_duplicates(workflow, tmp_path, monkeypatch):
     (mailbox / "pine-court").mkdir(parents=True)
     shutil.copy(root / "samples/personas/06-terse-phone.eml", mailbox / "pine-court/m1.eml")
     monkeypatch.setenv("MAILBOX_DIR", str(mailbox))
-    spec = importlib.util.spec_from_file_location("fake_gmail", root / "scripts/fake_gmail.py")
-    assert spec and spec.loader
-    fake = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fake)
+    fake_gmail.reset_state()
 
     cfg = workflow.cfg.model_copy(update={"gmail_api_base": "http://testserver"})
     gmail = Gmail(cfg)
-    client = TestClient(fake.app)
-
-    class Session:  # the Gmail client's calls, served in-process by the fake mailbox
-        def request(self, method, url, timeout=None, **kwargs):
-            return client.request(method, url, **kwargs)
-
-    monkeypatch.setattr(gmail, "http", Session())
+    monkeypatch.setattr(gmail, "http", TestClient(fake_gmail.app))
     accepted: list[str] = []
     assert gmail.sync(lambda req: accepted.append(workflow.accept(req)["id"])) == 1
     assert gmail.sync(lambda req: accepted.append(workflow.accept(req)["id"])) == 0  # label gone

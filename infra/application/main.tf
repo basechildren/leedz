@@ -17,8 +17,9 @@ variable "project_id" {
   default = "leadpulse-cu"
 }
 variable "expected_project_number" {
-  type    = string
-  default = "825143605547"
+  type        = string
+  default     = ""
+  description = "Optional safeguard: expected GCP project number (auto-set by leadpulse setup)."
 }
 variable "region" {
   type    = string
@@ -81,7 +82,7 @@ data "google_project" "course" {
   project_id = var.project_id
   lifecycle {
     postcondition {
-      condition     = tostring(self.number) == var.expected_project_number
+      condition     = var.expected_project_number == "" || tostring(self.number) == var.expected_project_number
       error_message = "Unexpected GCP project number."
     }
   }

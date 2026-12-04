@@ -6,9 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, HTTPException
 
-from leadpulse import cost, loadtest, scaling
+from leadpulse import loadtest, scaling
+from leadpulse.gmail import KEY as INBOX_KEY
 from leadpulse.gmail import Gmail
-from leadpulse.inbox import KEY as INBOX_KEY
 from leadpulse.routes import AppContext
 
 log = logging.getLogger("uvicorn.error")
@@ -88,7 +88,7 @@ def router(ctx: AppContext) -> APIRouter:
         rows = ctx.svc().store.by_load_run(run_id(run), loadtest.MAX_RUN + 10)
         info = next((r for r in registered() if r["run"] == run), None)
         numbers = loadtest.metrics(run, rows)
-        estimate = cost.estimate(rows, numbers["elapsed_s"], (info or {}).get("workers"))
+        estimate = loadtest.estimate_cost(rows, numbers["elapsed_s"], (info or {}).get("workers"))
         finished = bool(rows) and not numbers["in_flight"]
         if info and finished and len(rows) >= info["size"] and "cost_usd" not in info:
             ctx.svc().store.mutate_meta(

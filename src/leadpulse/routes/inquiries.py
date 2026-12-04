@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Request, WebSocket
 
 from leadpulse import live, loadtest
-from leadpulse.email_intake import read_eml
+from leadpulse.gmail import read_eml
 from leadpulse.models import (
     CalledBack,
     Conflict,

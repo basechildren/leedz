@@ -3,7 +3,7 @@
 import pytest
 
 from leadpulse.config import Settings
-from leadpulse.extraction import extract
+from leadpulse.parsing import extract
 
 CFG = Settings(_env_file=None, llm_backend="fake")  # pyright: ignore[reportCallIssue]
 

@@ -5,7 +5,6 @@ citations such as "Aspen Court Residential Lease, p. 3, §14 Pets".
 import hashlib
 import json
 import re
-import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -13,9 +12,9 @@ from typing import Any
 
 import bm25s
 
-from leadpulse.config import Settings
+from leadpulse.config import Settings, gcs_client
 from leadpulse.models import Property
-from leadpulse.normalization import normalize_question
+from leadpulse.parsing import normalize_question
 
 STOPWORDS = frozenset(
     "a about after an and are at be before by can could do does for from get give gives have how "
@@ -170,9 +169,6 @@ class Handbook:
         self._pdfs: dict[tuple[str, str], bytes] = {}
         self._indexes: dict[tuple[str, str], PropertyIndex] = {}
         self._results: dict[str, list[dict]] = {}
-        self._storage_lock = threading.Lock()
-        self._storage_key: tuple[Any, str] | None = None
-        self._storage_client: Any = None
         if cfg.cache_mode == "redis":
             from redis import Redis
 
@@ -180,20 +176,10 @@ class Handbook:
                 cfg.redis_url, socket_connect_timeout=0.3, socket_timeout=0.3
             )
 
-    def _storage(self):
-        from google.cloud import storage
-
-        key = (storage.Client, self.cfg.google_cloud_project)
-        with self._storage_lock:
-            if self._storage_client is None or self._storage_key != key:
-                self._storage_client = storage.Client(project=self.cfg.google_cloud_project)
-                self._storage_key = key
-            return self._storage_client
-
     def _read(self, prop: str, name: str) -> bytes:
         if self.cfg.handbook_bucket:
             blob = (
-                self._storage()
+                gcs_client(self.cfg.google_cloud_project)
                 .bucket(self.cfg.handbook_bucket)
                 .blob(f"{self.cfg.handbook_prefix}/{prop}/{name}")
             )

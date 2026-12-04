@@ -53,11 +53,13 @@ class FakeCloudRun:
     def get(self, url, timeout=None):
         return Response(200, json.loads(json.dumps(self.service)))
 
-    def patch(self, url, params=None, data=None, headers=None, timeout=None):
+    def patch(self, url, params=None, data=None, json=None, headers=None, timeout=None):  # noqa: A002
         if not self.allowed:
             code, message = self.refusal
             return Response(code, {"error": {"code": code, "message": message}})
-        body = json.loads(data or "{}")
+        import json as _json
+
+        body = json if json is not None else _json.loads(data or "{}")
         self.patches.append(body)
         self.service = {**body, "etag": "e" + str(len(self.patches) + 1)}
         return Response(200, {"name": "operations/x"})

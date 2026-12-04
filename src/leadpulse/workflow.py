@@ -11,7 +11,7 @@ from functools import cached_property
 from leadpulse import photos as photo_store
 from leadpulse import profiles
 from leadpulse.answering import analyze, rule_kind
-from leadpulse.config import Settings
+from leadpulse.config import Settings, armed, crash
 from leadpulse.delivery import (
     CALLBACK_REVIEW,
     follow_up,
@@ -20,7 +20,6 @@ from leadpulse.delivery import (
     open_items,
     send,
 )
-from leadpulse.failpoints import armed, crash
 from leadpulse.models import TERMINAL, Busy, Conflict, Inquiry, NotFound
 from leadpulse.photos import Photo
 from leadpulse.profiles import ProfileStore

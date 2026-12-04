@@ -7,8 +7,7 @@ from fastapi import BackgroundTasks, HTTPException
 
 from leadpulse import status as service_status
 from leadpulse.config import Settings
-from leadpulse.gmail import Gmail
-from leadpulse.inbox import Inbox
+from leadpulse.gmail import Gmail, Inbox
 from leadpulse.models import Inquiry
 from leadpulse.workflow import Workflow
 
