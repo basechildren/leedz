@@ -70,7 +70,9 @@ def cite(answer: dict) -> str:
 def spoken_review(review: list[str]) -> list[str]:
     """Flagged items worth saying aloud: no bare phone numbers or placeholder notes."""
     cleaned = (PHONE.sub("", r).strip() for r in review)
-    return [q for q in cleaned if any(c.isalpha() for c in q) and not q.startswith("No supported")]
+    # "Callback requested." is not said aloud: this conversation is the call they asked for.
+    skip = ("No supported", "Callback requested")
+    return [q for q in cleaned if any(c.isalpha() for c in q) and not q.startswith(skip)]
 
 
 def turn_entry(question: str, analysis: dict | None) -> dict:
@@ -182,6 +184,12 @@ def instructions(record: dict) -> str:
     known = {"move-in date": fields.get("move_in"), "budget": fields.get("budget")}
     have = ", ".join(f"{k}: {v}" for k, v in known.items() if v) or "nothing yet"
     missing = [k for k, v in known.items() if not v] + ["number of occupants", "pets"]
+    asked = ""
+    if result.get("callback"):
+        asked = (
+            "\nThey asked to talk with someone: this voice chat is that conversation, so help "
+            "them now and do not say someone will call them.\n"
+        )
     return f"""You are the leasing assistant for {prop}, talking with {name} in a live voice chat
 right after they emailed an inquiry. You are an AI assistant. Your first sentence must say so,
 e.g. "Hi, this is the AI leasing assistant for {prop}, following up on your email."
@@ -190,7 +198,7 @@ Use American English.
 
 Their email:
 \"\"\"{record["input"]["message"]}\"\"\"
-
+{asked}
 Answers already found for their email (you may state these):
 {found or "- none"}
 
@@ -298,6 +306,7 @@ class Call:
         self.pending_calls: list = []
         self.batches: set[asyncio.Task] = set()
         self.activity: str | None = None
+        self.audio_in = 0  # microphone chunks forwarded to Gemini, logged when the session ends
 
     # --- persistence ----------------------------------------------------------------------
 
@@ -503,9 +512,20 @@ class Call:
                     with contextlib.suppress(asyncio.CancelledError, Exception):
                         await upstream
         except Exception as exc:
-            log.exception("live call failed inquiry=%s", self.key)
-            await self.transport.event({"type": "error", "message": type(exc).__name__})
+            if self.hung_up:
+                log.info("live call closed after hang-up inquiry=%s (%s)", self.key, exc)
+            else:
+                log.exception("live call failed inquiry=%s", self.key)
+                await self.transport.event({"type": "error", "message": type(exc).__name__})
         finally:
+            heard = sum(1 for t in self.transcript if t["who"] == "caller")
+            log.info(
+                "live call ended inquiry=%s seconds=%d audio_chunks=%d caller_lines=%d",
+                self.key,
+                time.time() - started,
+                self.audio_in,
+                heard,
+            )
             self.set_activity(None)
             self.save_transcript()
             self.flag_missed_requests()
@@ -553,10 +573,11 @@ class Call:
         while True:
             chunk = await self.transport.receive()
             if chunk is None:
+                # The watchdog cancels the model task within half a second; closing the session
+                # here instead made the pending receive() fail with "1000 None".
                 self.ending = self.hung_up = True
-                with contextlib.suppress(Exception):
-                    await session.close()
                 return
+            self.audio_in += 1
             await session.send_realtime_input(
                 audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={IN_RATE}")
             )
@@ -580,6 +601,7 @@ class Call:
                     await self.wrap_up(types, now=True)
                 if message.tool_call and message.tool_call.function_calls:
                     self.new_line = True
+                    await self.transport.event({"type": "turn"})
                     if any(c.name != "end_call" for c in message.tool_call.function_calls):
                         self.set_activity("processing")
                     if not self.pending_calls:
@@ -611,6 +633,8 @@ class Call:
                             self.set_activity("agent")
                             self.spoke_after_end = self.ending
                             await self.transport.play(part.inline_data.data)
+                if content.turn_complete or content.interrupted:
+                    await self.transport.event({"type": "turn"})
                 if content.turn_complete:
                     self.new_line = True
                     self.save_transcript()

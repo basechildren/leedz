@@ -29,7 +29,7 @@ function useElapsed(started: number | undefined) {
 
 function useTalk(id: string) {
   const talk = useSyncExternalStore(onTalk, talkSnapshot);
-  return talk.id === id ? talk : { id, state: "idle" as const, error: "" };
+  return talk.id === id ? talk : { ...talk, id, state: "idle" as const, error: "", captions: [], hearing: false };
 }
 
 /** Full-screen view of Talk to an agent. It opens by itself when an inquiry waits for a session. */
@@ -52,6 +52,10 @@ export function CallStage({
   const elapsed = useElapsed(inquiry.call?.started);
   const activity = inquiry.call?.activity;
   const last = inquiry.call?.transcript?.at(-1);
+  // Captions stream over the session's socket as each side speaks; the saved transcript (one
+  // line per finished turn) is the fallback, e.g. in another tab.
+  const captions = mine && talk.captions.length ? talk.captions.slice(-2) : last ? [last] : [];
+  const speaking = mine ? talk.captions.at(-1)?.who : undefined;
 
   // Live activity drives real-time state (speaking, caller listening, or tool lookup);
   // without it, fall back to the latest completed transcript turn.
@@ -61,11 +65,15 @@ export function CallStage({
       ? "ring"
       : activity === "processing"
         ? "processing"
-        : activity === "caller" || activity === "agent"
-          ? activity
-          : last?.who === "caller"
-            ? "caller"
-            : "agent";
+        : talk.hearing
+          ? "caller"
+          : speaking
+            ? speaking
+            : activity === "caller" || activity === "agent"
+              ? activity
+              : last?.who === "caller"
+                ? "caller"
+                : "agent";
 
   const status = ended
     ? "Conversation ended"
@@ -133,9 +141,16 @@ export function CallStage({
         </p>
         <h2>{sender(inquiry.result?.fields.name, inquiry.input.reply_to)}</h2>
         <p className="call-sub">{properties[inquiry.input.property_id]}</p>
-        {last && (
-          <p className="call-line">
-            <span>{last.who === "caller" ? "Prospect" : "Agent"}</span> {last.text}
+        <div className="call-captions" aria-live="polite">
+          {captions.map((line, i) => (
+            <p key={`${captions.length}-${i}`} className={`call-line ${line.who}`}>
+              <span>{line.who === "caller" ? "You" : "Agent"}</span> {line.text}
+            </p>
+          ))}
+        </div>
+        {mine && talk.state === "live" && (
+          <p className={talk.hearing ? "call-mic on" : "call-mic"}>
+            {talk.hearing ? "Hearing you" : "Microphone on, listening"}
           </p>
         )}
         {talk.error && (
