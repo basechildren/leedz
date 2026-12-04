@@ -197,19 +197,29 @@ echo "$HANDBOOK_PREFIX"
 gcloud storage cp --recursive src/leadpulse/packets/* gs://$BUCKET/$HANDBOOK_PREFIX/
 ```
 
-For the packets on `main` today, `echo` prints `packets/19d552edb31f`.
+For the packets on `main` today, `echo` prints `packets/566cd6a6c61e`.
 
-**Check:** nine objects, three per property.
+**Whenever the packets change** (`make packets`, a new property, an edited `details.json`), run
+the block above again, then point both services at the new folder. Until then the API returns
+500 for any property whose files are not in the bucket:
+
+```bash
+gcloud run services update leadpulse-api --region=$REGION --update-env-vars=HANDBOOK_PREFIX=$HANDBOOK_PREFIX
+gcloud run services update leadpulse-worker --region=$REGION --update-env-vars=HANDBOOK_PREFIX=$HANDBOOK_PREFIX
+```
+
+**Check:** a `manifest.json`, a `details.json` and the lease PDFs for each of the six properties.
 
 ```bash
 gcloud storage ls --recursive gs://$BUCKET/$HANDBOOK_PREFIX/
 ```
 
 ```text
-gs://…/packets/19d552edb31f/aspen-court/lease.pdf
-gs://…/packets/19d552edb31f/aspen-court/manifest.json
-gs://…/packets/19d552edb31f/aspen-court/rental-application.pdf
-gs://…/packets/19d552edb31f/maple-flats/manifest.json
+gs://…/packets/566cd6a6c61e/aspen-court/details.json
+gs://…/packets/566cd6a6c61e/aspen-court/lease.pdf
+gs://…/packets/566cd6a6c61e/aspen-court/manifest.json
+gs://…/packets/566cd6a6c61e/aspen-court/rental-application.pdf
+gs://…/packets/566cd6a6c61e/bay-laurel-house/application-guide.pdf
 …
 ```
 
@@ -922,7 +932,7 @@ What you will see:
   (accept → queued, queue wait, processing, delivery, and email → push for Gmail runs) and each
   service's latest check time. A run of 200 creates 200 Firestore documents and 200 worker
   requests; at Cloud Run and Firestore list prices that is well under a cent.
-- **Documents:** the three lease packets, read from the bucket under `HANDBOOK_PREFIX`.
+- **Documents:** the six lease packets, read from the bucket under `HANDBOOK_PREFIX`.
 
 ## Updating to a new image
 
@@ -1063,7 +1073,7 @@ infra/verify-cloud.sh
 It covers: your login and the project number; the 11 APIs; both services Ready, serving their
 latest revision, private (403 without a token), with the right env and the same image digest (and
 whether that digest was built from your checkout's HEAD); every service account and IAM grant
-from step 5; the nine packet files under `HANDBOOK_PREFIX`; Firestore Native mode; the push
+from step 5; the packet files under `HANDBOOK_PREFIX`; Firestore Native mode; the push
 subscription's endpoint, OIDC account, audience, ack deadline and dead-letter policy; the sweep
 job's target and last result; `/health` and `/api/status` through your identity token; the
 dead-letter backlog; an end-to-end smoke inquiry; and a five-inquiry load run (tagged, so it

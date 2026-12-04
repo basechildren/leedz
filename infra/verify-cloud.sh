@@ -20,7 +20,7 @@ set -euo pipefail
 PROJECT=${PROJECT:-leadpulse-cu}
 REGION=${REGION:-us-central1}
 PROJECT_NUMBER=${PROJECT_NUMBER:-825143605547}
-PROPERTIES="aspen-court maple-flats pine-court"
+PROPERTIES="aspen-court maple-flats pine-court bay-laurel-house creekside-condo mission-oak-house"
 TRIGGER_SA="leadpulse-trigger@$PROJECT.iam.gserviceaccount.com"
 REPO="$REGION-docker.pkg.dev/$PROJECT/leadpulse/app"
 PUBSUB_AGENT="service-$PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com"
