@@ -2058,3 +2058,21 @@ label.checkbox .field-hint {
 .call-stage.light .call-mic.on {
   color: var(--ok);
 }
+
+/* Estimated cost on Load test: this run and every run so far */
+.cost-table td:nth-child(2) {
+  font-size: 12px;
+}
+.cost-table tfoot th {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.cost-table tfoot th:nth-child(2) {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.cost p {
+  margin-top: -12px;
+}

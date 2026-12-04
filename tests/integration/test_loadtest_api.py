@@ -111,6 +111,32 @@ def test_runs_record_the_worker_setup_they_ran_against(cfg):
         assert m["info"]["workers"] == 2 and m["info"]["group"] == "sweep1"
         assert client.get("/api/load/nope1").json()["info"] is None
 
+        # The finished run's estimated cost is counted into the total once, however often it
+        # is read, and stays counted after the run is deleted.
+        assert {s["id"] for s in m["cost"]["services"]} >= {"api", "worker", "firestore", "pubsub"}
+        assert m["cost"]["total_usd"] > 0 and m["cost"]["services"][-1]["usd"] == 0  # no Gemini
+        client.get("/api/load/wk2run")
+        spend = client.get("/api/load/spend").json()
+        assert (spend["runs"], spend["inquiries"]) == (1, 4)
+        assert spend["total_usd"] == pytest.approx(m["cost"]["total_usd"], rel=0.5)
+        assert client.delete("/api/load/wk2run").status_code in (200, 204)
+        assert client.get("/api/load/spend").json() == spend
+
+
+def test_cost_estimate_counts_overlapping_api_time_once():
+    from leadpulse import cost
+
+    rows = [
+        {"created": 0.0, "dispatched": 1.0, "claimed": 1.0, "completed": 2.0},
+        {"created": 0.5, "dispatched": 1.5, "claimed": 1.5, "completed": 2.5},
+    ]
+    est = cost.estimate(rows, elapsed_s=2.5, workers=1)
+    api = next(s for s in est["services"] if s["id"] == "api")
+    worker = next(s for s in est["services"] if s["id"] == "worker")
+    assert "2.0 worker" not in api["usage"] and "2.0 vCPU-s" in worker["usage"]
+    assert est["per_inquiry_usd"] == pytest.approx(est["total_usd"] / 2)
+    assert cost.estimate([], 0, None)["total_usd"] == 0
+
 
 def test_the_registry_keeps_recent_runs_once():
     from leadpulse import loadtest

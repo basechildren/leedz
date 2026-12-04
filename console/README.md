@@ -26,6 +26,7 @@ src/
     Orb.tsx                   WebGL 3D Fibonacci particle orb and Gemini gradient stage backdrop
     orbShaders.ts             GLSL shaders, Fibonacci sphere geometry, and 3D drift math
     LoadTestPage.tsx          load-test runs; CompareRuns.tsx compares them
+    CostPanel.tsx             estimated cost by service: this run, live, and all runs (prices in src/leadpulse/cost.py)
     SystemMap.tsx             live architecture map at the top of Load test (icons in public/icons/);
                               traces one inquiry stage by stage after New inquiry or "Trace on system map"
     StatusBadge.tsx           inquiry state label

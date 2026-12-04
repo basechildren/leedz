@@ -4,6 +4,7 @@ import { runTitle } from "../runLabel";
 import type { Config, Inquiry, LoadMetrics, LoadRunInfo, StatusReport, WorkerTier } from "../types";
 import { usePoll } from "../usePoll";
 import { CompareRuns } from "./CompareRuns";
+import { CostPanel } from "./CostPanel";
 import { SystemMap } from "./SystemMap";
 
 const SIZES = [10, 50, 100, 200];
@@ -330,6 +331,8 @@ export function LoadTestPage({
           </table>
         </>
       )}
+
+      <CostPanel cost={metrics?.cost ?? null} running={running} />
 
       </>}
 

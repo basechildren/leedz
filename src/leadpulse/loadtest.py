@@ -175,11 +175,30 @@ def still_running(rows: list[dict], info: dict | None, now: float | None = None)
 
 
 def unregister(registry: dict | None, run_id: str) -> dict:
-    """The registry without this run."""
-    return {"runs": [r for r in (registry or {}).get("runs", []) if r["run"] != run_id]}
+    """The registry without this run (the money it spent stays in the running total)."""
+    registry = registry or {}
+    return {**registry, "runs": [r for r in registry.get("runs", []) if r["run"] != run_id]}
 
 
 def register(registry: dict | None, info: dict) -> dict:
     """The registry with this run first (replacing an earlier entry for the same id)."""
-    runs = [r for r in (registry or {}).get("runs", []) if r["run"] != info["run"]]
-    return {"runs": [info, *runs][:KEEP_RUNS]}
+    registry = registry or {}
+    runs = [r for r in registry.get("runs", []) if r["run"] != info["run"]]
+    return {**registry, "runs": [info, *runs][:KEEP_RUNS]}
+
+
+def record_cost(registry: dict | None, run_id: str, estimate: dict, inquiries: int) -> dict | None:
+    """Add a finished run's cost estimate to the running total, once per run."""
+    from leadpulse import cost
+
+    registry = registry or {}
+    runs = registry.get("runs", [])
+    entry = next((r for r in runs if r["run"] == run_id), None)
+    if not entry or "cost_usd" in entry:
+        return None  # unknown run, or already counted: nothing to write
+    run = {"inquiries": inquiries, "cost": estimate}
+    return {
+        **registry,
+        "runs": [{**r, "cost_usd": estimate["total_usd"]} if r is entry else r for r in runs],
+        "spent": cost.add(registry.get("spent"), run),
+    }

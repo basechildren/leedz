@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Requ
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from leadpulse import __version__, live, loadtest, scaling
+from leadpulse import __version__, cost, live, loadtest, scaling
 from leadpulse import status as service_status
 from leadpulse.config import Settings, get_settings
 from leadpulse.email_intake import read_eml
@@ -235,6 +235,12 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         """Recent load runs with the worker setup each ran against (newest first)."""
         return registered()
 
+    @app.get("/api/load/spend")
+    def load_spend():
+        """Estimated cost of all finished load runs so far, by service (deleted runs included)."""
+        spent = (svc().store.meta(loadtest.REGISTRY) or {}).get("spent")
+        return spent or {"runs": 0, "inquiries": 0, "services": {}, "total_usd": 0.0}
+
     # Registered before /api/load/{run}, which would otherwise match "workers" as a run id.
     @app.get("/api/load/workers")
     def worker_tier():
@@ -286,7 +292,16 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
         """Live numbers for one load test run, from the stored timestamps of its inquiries."""
         rows = svc().store.by_load_run(run_id(run), loadtest.MAX_RUN + 10)
         info = next((r for r in registered() if r["run"] == run), None)
-        return {**loadtest.metrics(run, rows), "info": info}
+        numbers = loadtest.metrics(run, rows)
+        estimate = cost.estimate(rows, numbers["elapsed_s"], (info or {}).get("workers"))
+        finished = bool(rows) and not numbers["in_flight"]
+        if info and finished and len(rows) >= info["size"] and "cost_usd" not in info:
+            # Counted once, the first time anyone sees the run finished.
+            svc().store.mutate_meta(
+                loadtest.REGISTRY,
+                lambda old: loadtest.record_cost(old, run, estimate, len(rows)),
+            )
+        return {**numbers, "info": info, "cost": estimate}
 
     @app.delete("/api/load/{run}")
     def delete_load_run(run: str):
