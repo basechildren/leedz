@@ -197,7 +197,7 @@ echo "$HANDBOOK_PREFIX"
 gcloud storage cp --recursive src/leadpulse/packets/* gs://$BUCKET/$HANDBOOK_PREFIX/
 ```
 
-For the packets on `main` today, `echo` prints `packets/566cd6a6c61e`.
+For the packets on `main` today, `echo` prints `packets/3005aea88b29`.
 
 **Whenever the packets change** (`make packets`, a new property, an edited `details.json`), run
 the block above again, then point both services at the new folder. Until then the API returns
@@ -215,11 +215,11 @@ gcloud storage ls --recursive gs://$BUCKET/$HANDBOOK_PREFIX/
 ```
 
 ```text
-gs://…/packets/566cd6a6c61e/aspen-court/details.json
-gs://…/packets/566cd6a6c61e/aspen-court/lease.pdf
-gs://…/packets/566cd6a6c61e/aspen-court/manifest.json
-gs://…/packets/566cd6a6c61e/aspen-court/rental-application.pdf
-gs://…/packets/566cd6a6c61e/bay-laurel-house/application-guide.pdf
+gs://…/packets/3005aea88b29/aspen-court/details.json
+gs://…/packets/3005aea88b29/aspen-court/lease.pdf
+gs://…/packets/3005aea88b29/aspen-court/manifest.json
+gs://…/packets/3005aea88b29/aspen-court/rental-application.pdf
+gs://…/packets/3005aea88b29/bay-laurel-house/application-guide.pdf
 …
 ```
 
