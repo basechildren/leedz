@@ -307,6 +307,7 @@ table.stages.compare {
 /* Load test: worker choice, sweep and status line */
 .load-actions {
   display: flex;
+  flex-basis: 100%;
   gap: 8px;
 }
 .load-phase {

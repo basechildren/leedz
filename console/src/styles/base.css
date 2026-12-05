@@ -1,4 +1,4 @@
-/* Design rules: see console/README.md. 8 px grid, one accent, hairlines instead of cards. */
+/* Design rules: 8 px grid, one accent, hairlines instead of cards. */
 
 :root {
   --accent: #1578b1;

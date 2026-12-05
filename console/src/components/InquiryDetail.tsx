@@ -195,8 +195,18 @@ export function InquiryDetail({
                 <dd>{inquiry.input.source_id}</dd>
               </div>
               <div>
-                <dt>Attempts</dt>
-                <dd>{inquiry.generation}</dd>
+                <dt>Worker runs</dt>
+                <dd>
+                  {inquiry.generation}
+                  {inquiry.call?.started && inquiry.generation >= 2 ? (
+                    <span className="muted">
+                      {" "}(before and after the call
+                      {inquiry.generation > 2 ? `, ${inquiry.generation - 2} retried` : ""})
+                    </span>
+                  ) : inquiry.generation > 1 ? (
+                    <span className="muted"> ({inquiry.generation - 1} retried)</span>
+                  ) : null}
+                </dd>
               </div>
               <div>
                 <dt>Outbox</dt>

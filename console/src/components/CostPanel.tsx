@@ -3,13 +3,12 @@ import { request } from "../api";
 import type { CostEstimate, Spend } from "../types";
 import { usePoll } from "../usePoll";
 
-/** Costs are fractions of a cent, so they show enough digits to tell runs apart. */
+/** Costs are fractions of a cent: every figure gets the same six decimals so a column lines up
+ * and rows compare at a glance. */
 function usd(value: number) {
   if (value <= 0) return "$0";
-  if (value < 0.00000001) return "< $0.00000001";
-  // Two significant digits for small amounts: $0.000012, $0.0031; cents above that.
-  const digits = value >= 0.01 ? 2 : Math.min(8, 1 - Math.floor(Math.log10(value)));
-  return `$${value.toFixed(digits)}`;
+  if (value < 0.000001) return "< $0.000001";
+  return `$${value.toFixed(value >= 1 ? 2 : 6)}`;
 }
 
 /** Estimated Google Cloud cost: the run on screen, live, and every finished run so far. With
@@ -23,8 +22,12 @@ export function CostPanel({ cost, running }: { cost: CostEstimate | null; runnin
     running ? 3000 : 10000,
   );
 
-  const ids = [...new Set([...(cost?.services.map((s) => s.id) ?? []), ...Object.keys(spend?.services ?? {})])];
-  if (!ids.length) return null;
+  const all = [...new Set([...(cost?.services.map((s) => s.id) ?? []), ...Object.keys(spend?.services ?? {})])];
+  if (!all.length) return null;
+  // Biggest first; services a load run never uses go last.
+  const size = (id: string) =>
+    UNUSED[id] ? -1 : (cost?.services.find((s) => s.id === id)?.usd ?? spend?.services[id]?.usd ?? 0);
+  const ids = all.sort((a, b) => size(b) - size(a));
   const name = (id: string) => cost?.services.find((s) => s.id === id)?.name ?? spend?.services[id]?.name ?? id;
   const allRuns = `All finished runs${spend?.runs ? ` (${spend.runs})` : ""}`;
   return (
@@ -67,15 +70,21 @@ export function CostPanel({ cost, running }: { cost: CostEstimate | null; runnin
         </tfoot>
       </table>
       <p className="muted small">
-        Estimates, not a bill. Each run's usage (requests, CPU seconds, reads and writes, messages) is
-        multiplied by Google Cloud list prices for us-central1, checked December 4, 2026: Cloud Run
-        $0.000024 per vCPU-second and $0.40 per million requests, Firestore $0.03 per 100,000 reads and
-        $0.09 per 100,000 writes, Pub/Sub $40 per TiB with a 1 KB minimum per message. Free tiers are
-        left out, so the real charge for these runs is $0. Usage includes the console polling the run
-        while it runs. All finished runs adds every completed run, deleted ones included
-        {spend?.inquiries ? ` (${spend.inquiries.toLocaleString()} inquiries)` : ""}; a run in progress is
-        added when it finishes.
+        Estimates from Google Cloud list prices, before free tiers, so the actual charge for these runs
+        is $0.
       </p>
+      <details className="fold small">
+        <summary>How this is estimated</summary>
+        <p className="muted">
+          Each run's usage (requests, CPU seconds, reads and writes, messages) is multiplied by
+          us-central1 list prices checked December 4, 2026: Cloud Run $0.000024 per vCPU-second and $0.40
+          per million requests, Firestore $0.03 per 100,000 reads and $0.09 per 100,000 writes, Pub/Sub $40
+          per TiB with a 1 KB minimum per message. Usage includes the console polling the run while it
+          runs. All finished runs adds every completed run, deleted ones included
+          {spend?.inquiries ? ` (${spend.inquiries.toLocaleString()} inquiries)` : ""}; a run in progress is
+          added when it finishes.
+        </p>
+      </details>
     </section>
   );
 }

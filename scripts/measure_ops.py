@@ -1,4 +1,4 @@
-"""Count the billable operations one inquiry costs, for docs/evidence/cost.md.
+"""Count the billable operations one inquiry costs, as input to the cost estimate.
 
 Runs the real Workflow with PROFILE=gcp against the Firestore emulator of the local stack (make up)
 and counts, per inquiry: Firestore document reads and writes, Pub/Sub publishes and their bytes,

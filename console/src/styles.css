@@ -1,4 +1,4 @@
-/* Design rules: see console/README.md. 8 px grid, one accent, hairlines instead of cards. */
+/* Design rules: 8 px grid, one accent, hairlines instead of cards. */
 @import "./styles/base.css";
 @import "./styles/inbox.css";
 @import "./styles/properties.css";

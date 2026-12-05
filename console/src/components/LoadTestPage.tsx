@@ -26,6 +26,8 @@ type Run = {
   info?: LoadRunInfo;
 };
 const SWEEP = [1, 2, 4, 8];
+// Checked inside the API itself, so there is no network round trip to time.
+const IN_PROCESS = new Set(["api", "voice"]);
 const json = (body: unknown) => ({
   method: "POST",
   headers: { "Content-Type": "application/json" },
@@ -276,9 +278,9 @@ export function LoadTestPage({
           ))}
         </fieldset>
         <fieldset className="choice" disabled={running}>
-          <legend>Workers</legend>
+          <legend>Workers (autoscaled, or pin an exact count)</legend>
           <label>
-            <input type="radio" checked={workers === "current"} onChange={() => setWorkers("current")} /> As deployed
+            <input type="radio" checked={workers === "current"} onChange={() => setWorkers("current")} /> Autoscale
             {tier?.current.workers ? (
               <span className="muted">
                 {" "}({tier.current.pinned === false ? "up to " : ""}{tier.current.workers})
@@ -294,11 +296,11 @@ export function LoadTestPage({
         <div className="load-actions">
           <button className="button primary" onClick={() => void go(workers === "current" ? null : [workers])}
             disabled={running || !config}>
-            {running ? "Running…" : "Start"}
+            {running ? "Running…" : "Start run"}
           </button>
           <button className="button" onClick={() => void go(SWEEP)} disabled={running || !config || !canPin}
             title={canPin ? "One run on each of 1, 2, 4 and 8 workers, then the tier is put back" : "This deployment cannot change its worker count"}>
-            Sweep 1 · 2 · 4 · 8
+            Sweep 1, 2, 4 and 8 workers
           </button>
         </div>
       </section>
@@ -358,13 +360,15 @@ export function LoadTestPage({
       </>}
 
       <h2>Services right now</h2>
-      <p className="muted small">Response time of each service's latest health check.</p>
+      <p className="muted small">Response time of each service's latest health check. The API and Talk to an agent run inside the API, so they have no round trip.</p>
       <ul className="service-ms tabular">
         {services.map((s) => (
           <li key={s.id}>
             <span className={"dot " + (s.state === "operational" ? "ok" : s.state === "degraded" ? "warn" : s.state === "warming_up" ? "" : "bad")} aria-hidden="true" />
             {s.name}
-            <span className="muted">{Math.round(s.ms ?? 0)} ms</span>
+            <span className="muted">
+              {IN_PROCESS.has(s.id) ? "checked in process" : `${Math.round(s.ms ?? 0)} ms`}
+            </span>
           </li>
         ))}
       </ul>

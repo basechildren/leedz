@@ -1,4 +1,4 @@
-"""Load-test the compose stack with 1 and 4 workers; writes docs/evidence/local-load.md.
+"""Load-test the compose stack with 1 and 4 workers; writes .leadpulse/local-load.md.
 Usage: make bench
 """
 
@@ -114,7 +114,7 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=10)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--cache", nargs="+", default=["redis", "off"], choices=["redis", "off"])
-    parser.add_argument("--output", type=Path, default=ROOT / "docs" / "evidence" / "local-load.md")
+    parser.add_argument("--output", type=Path, default=ROOT / ".leadpulse" / "local-load.md")
     args = parser.parse_args()
     # Start from a fresh stack with the normal settings (e.g. after `make e2e`).
     compose("up", "-d", "--build", "--force-recreate", "--remove-orphans")

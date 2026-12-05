@@ -1,7 +1,7 @@
 """Score retrieval, field extraction and escalation on the labeled eval/questions.jsonl.
 
 Runs the deterministic backend only (no model calls) against the packets in src/leadpulse/packets.
-Prints the numbers and writes docs/evidence/eval.md. Usage: make eval
+Prints the numbers and writes .leadpulse/eval.md. Usage: make eval
 
 Metrics
 - Recall@5: for each question with an expected clause, is one of them in the top 5 retrieved
@@ -31,7 +31,7 @@ from leadpulse.models import Inquiry  # noqa: E402
 from leadpulse.retrieval import Handbook  # noqa: E402
 
 QUESTIONS = ROOT / "eval/questions.jsonl"
-REPORT = ROOT / "docs/evidence/eval.md"
+REPORT = ROOT / ".leadpulse/eval.md"
 K = 5
 FIELDS = ("name", "budget", "move_in")
 

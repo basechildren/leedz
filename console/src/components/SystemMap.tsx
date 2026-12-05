@@ -365,8 +365,9 @@ export function SystemMap({
     <div className="map-scroll">
       <section className={trace ? "system-map tracing" : "system-map"} aria-label="System architecture, live">
         <div className="map-cloud" style={{ left: "19.5%", top: "2%", width: "64%", height: "96%" }}>
-          <span>Google Cloud project</span>
-          <span className="muted">API / worker: us-central1</span>
+          <span>
+            Google Cloud project <span className="muted">· us-central1</span>
+          </span>
         </div>
         <span className="map-column" style={{ left: "9%", top: "29%" }}>
           Inputs
