@@ -172,7 +172,7 @@ export type LoadMetrics = {
   info: LoadRunInfo | null;
   cost?: CostEstimate;
 };
-/** Estimated cost from list prices; see src/leadpulse/cost.py for the price table. */
+/** Estimated cost from list prices; see src/leadpulse/loadtest.py for the price table. */
 export type CostEstimate = {
   services: { id: string; name: string; usage: string; usd: number }[];
   total_usd: number;

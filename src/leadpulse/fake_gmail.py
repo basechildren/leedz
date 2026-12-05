@@ -1,5 +1,5 @@
 """Fake Gmail API mailbox for the local stack: each folder in .leadpulse/mailbox is a label.
-Runs as the fake-gmail compose service; fill it with `leadpulse gmail-drop`.
+Runs as the fake-gmail compose service; fill it with `leadpulse gmail drop`.
 
 Besides labels and messages it emulates push: every new file gets a history id, and once
 /watch has been called each one is announced on the Pub/Sub emulator topic as a Gmail-shaped

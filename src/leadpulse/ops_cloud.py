@@ -524,8 +524,8 @@ def _setup_cloud(root: Path) -> CloudConfig:
 # --- Local lifecycle --------------------------------------------------------------------------
 
 
-def local_up(non_interactive: bool = False, build: bool = True) -> None:
-    """Start the local Docker Compose stack, running setup automatically on first clone."""
+def local_up(non_interactive: bool = True, build: bool = True) -> None:
+    """Start the local Docker Compose stack, auto-copying offline defaults on first run."""
     root = repo_root()
     _require_tools("docker")
     if _run(["docker", "info"], capture=True, check=False).returncode != 0:
@@ -754,7 +754,7 @@ def cloud_proxy(port: int = 8011) -> None:
     )
 
 
-# --- Cloud verification (replaces infra/verify-cloud.sh) --------------------------------------
+# --- Cloud verification -----------------------------------------------------------------------
 
 
 def _container_envs(svc: dict) -> dict[str, str]:

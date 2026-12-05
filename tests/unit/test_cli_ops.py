@@ -47,6 +47,19 @@ def test_setup_non_interactive_copies_env_example(tmp_path, monkeypatch):
     assert (tmp_path / ".env").read_text() == "PROFILE=local\nLLM_BACKEND=fake\n"
 
 
+def test_cli_up_defaults_to_non_interactive(monkeypatch):
+    calls: list[tuple[bool, bool]] = []
+    monkeypatch.setattr(
+        ops_cloud,
+        "local_up",
+        lambda non_interactive=True, build=True: calls.append((non_interactive, build)),
+    )
+    runner = CliRunner()
+    assert runner.invoke(app, ["up"]).exit_code == 0
+    assert runner.invoke(app, ["up", "--interactive", "--no-build"]).exit_code == 0
+    assert calls == [(True, True), (False, False)]
+
+
 def test_scaler_app_validates_bounds(monkeypatch):
     client = TestClient(ops_local.create_scaler_app())
     assert client.get("/health").json() == {"status": "ok"}

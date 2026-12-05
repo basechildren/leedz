@@ -8,8 +8,7 @@ from leadpulse import llm
 from leadpulse.config import Settings
 from leadpulse.fair_housing import about_residents, clauses
 from leadpulse.models import PROPERTIES, Inquiry
-from leadpulse.parsing import WORD, compact, normalize_question, question_key, understand
-from leadpulse.parsing import sentences as email_sentences
+from leadpulse.parsing import WORD, compact, normalize_question, question_key, sentences, understand
 from leadpulse.photos import PHOTOS_PER_REPLY
 from leadpulse.profiles import (
     BOOK_TOUR,
@@ -101,9 +100,7 @@ RULES = (
 MONEY = re.compile(r"\$\s?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\s?\d+(?:\.\d{2})?")
 
 
-def sentences(message: str) -> list[str]:
-    """Whole sentences of an email (see questions.py): wrapped lines joined, sign-off dropped."""
-    return email_sentences(message)
+# --- Rule classification & question extraction ------------------------------------------------
 
 
 def rule_kind(*texts: str) -> str | None:
@@ -189,6 +186,9 @@ def is_question(phrase: str) -> bool:
 PLACE_WORDS = frozenset(
     tokenize("property place unit apartment house home building premises other there any")
 )
+
+
+# --- Grounded citation selection --------------------------------------------------------------
 
 
 def covers(question: str, hit: dict, vocabulary: frozenset[str]) -> bool:
@@ -340,6 +340,9 @@ def disagree(lease: dict, details: dict) -> bool:
     ours = {m.replace(" ", "") for m in MONEY.findall(lease["text"])}
     theirs = {m.replace(" ", "") for m in MONEY.findall(details["text"])}
     return bool(ours and theirs and not ours & theirs)
+
+
+# --- Main analysis pipeline -------------------------------------------------------------------
 
 
 def analyze(

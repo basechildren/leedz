@@ -35,7 +35,7 @@ class SQLiteStore:
             db.execute("CREATE TABLE IF NOT EXISTS beats (name TEXT PRIMARY KEY, t REAL NOT NULL)")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, data TEXT NOT NULL)"
-            )  # noqa: E501
+            )
             for field in ("created", "outbox", "state"):
                 db.execute(
                     f"CREATE INDEX IF NOT EXISTS idx_{field} "

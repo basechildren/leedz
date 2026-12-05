@@ -540,3 +540,27 @@ def test_live_config_sets_language_bias_and_switch_confirmation(tmp_path, fake_l
     assert auto_cfg.input_audio_transcription.language_codes is None
     assert auto_cfg.output_audio_transcription.language_codes is None
     assert auto_cfg.speech_config is None
+
+
+def test_flag_and_lookup_after_agent_already_spoke_answer_silently(tmp_path, fake_live):
+    from google.genai import types
+
+    workflow = Workflow(settings(tmp_path))
+    key = parked(workflow)
+    fake_live["turns"] = [
+        [audio("Hi, I'm an AI leasing assistant."), content(turn_complete=True)],
+        [
+            content(input_transcription=ns(text="Are cats allowed and can you lower the rent?")),
+            audio("One indoor cat is allowed, and the manager handles rent requests."),
+            tool("flag_for_manager", question="Rent negotiation"),
+            content(turn_complete=True),
+        ],
+        [tool("end_call")],
+        [audio("Goodbye!"), content(turn_complete=True)],
+    ]
+    asyncio.run(live.Call(workflow.cfg, workflow, key, FakeTransport()).run())
+
+    flag_reply = next(
+        r for r in fake_live["session"].tool_responses if r.name == "flag_for_manager"
+    )
+    assert flag_reply.scheduling == types.FunctionResponseScheduling.SILENT

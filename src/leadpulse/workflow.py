@@ -47,6 +47,8 @@ class Workflow:
 
         return pubsub_v1.PublisherClient()
 
+    # --- Intake & outbox ----------------------------------------------------------------------
+
     def accept(self, req: Inquiry, extra: dict | None = None):
         return self.accept_new(req, extra)[0]
 
@@ -128,6 +130,8 @@ class Workflow:
                 except Busy:
                     continue
         return count
+
+    # --- Worker claim & execution -------------------------------------------------------------
 
     def reply_photos(self, record: dict, result: dict) -> list[Photo]:
         """Photos to attach to the prospect's email (analysis picks, or call-promised photos)."""
@@ -331,6 +335,8 @@ class Workflow:
             return analyze(inquiry, cfg or self.cfg, self.book, profile, single_question=True)
         return analyze(inquiry, cfg or self.cfg, self.book, profile)
 
+    # --- Manager follow-ups & callbacks -------------------------------------------------------
+
     def follow_up(self, key: str, follow_up_id: str, replies: list[dict]) -> dict:
         """Send the manager's answers to open questions, at most once per ``follow_up_id``."""
         record = self.store.get(key)
@@ -452,6 +458,8 @@ class Workflow:
         record = self.store.mutate(key, change)
         assert record is not None
         return record
+
+    # --- Voice session handoff ----------------------------------------------------------------
 
     def call_first_needed(self, record) -> bool:
         """True when this inquiry should park in CALLING before emailing."""

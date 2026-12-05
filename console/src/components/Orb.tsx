@@ -21,7 +21,6 @@ import {
 } from "./orbShaders";
 
 export type { OrbState, OrbTheme } from "./orbShaders";
-export type Speaker = "agent" | "caller" | null;
 
 type SimState = {
   darkBlend: number;

@@ -20,7 +20,7 @@ ui: ## Build the console into console/dist
 dev: ui ## Run the API + local SQLite workers on http://127.0.0.1:8010 without Docker
 	uv run uvicorn leadpulse.api:app --host 127.0.0.1 --port 8010
 
-up: ## Start the full local Docker stack (runs interactive setup on first clone)
+up: ## Start the full local Docker stack (auto-configures offline defaults on first run)
 	uv run leadpulse up
 
 down: ## Stop the local Docker stack cleanly

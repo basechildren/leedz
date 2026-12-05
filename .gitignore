@@ -35,6 +35,7 @@ src/leadpulse/static/
 .DS_Store
 .vscode
 .idea
+~$*
 
 # Browser automation output
 .playwright-mcp/

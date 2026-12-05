@@ -33,6 +33,8 @@ FOR_PROSPECT = {
     "tenant_privacy": None,
 }
 
+# --- Email templates --------------------------------------------------------------------------
+
 _PROSPECT_TMPL = _ENV.from_string("""\
 {{ greeting }}
 
@@ -162,6 +164,9 @@ The {{ name }} leasing team\
 """)
 
 
+# --- Outbound delivery ------------------------------------------------------------------------
+
+
 def send(
     cfg: Settings,
     recipient: str,
@@ -191,6 +196,9 @@ def send(
     del msg["From"]
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
     return cached_gmail(cfg).request("POST", "/messages/send", json={"raw": raw})["id"]
+
+
+# --- Citation & call state helpers ------------------------------------------------------------
 
 
 def where(answer: dict) -> str:
@@ -300,6 +308,9 @@ def callback(record: dict, result: dict) -> dict | None:
 def greeting(fields: dict) -> str:
     name = (fields or {}).get("name")
     return f"Hi {name}," if name else "Hello,"
+
+
+# --- Email body builders ----------------------------------------------------------------------
 
 
 def _answer_text(answer: dict) -> str:

@@ -63,15 +63,16 @@ def setup(
 
 @app.command()
 def up(
-    non_interactive: Annotated[
-        bool, typer.Option("--non-interactive", help="Skip interactive setup")
+    interactive: Annotated[
+        bool, typer.Option("--interactive", help="Run setup wizard before starting")
     ] = False,
+    non_interactive: Annotated[bool, typer.Option("--non-interactive", hidden=True)] = False,
     no_build: Annotated[
         bool, typer.Option("--no-build", help="Start without rebuilding images")
     ] = False,
 ) -> None:
-    """Start the local Docker Compose stack (runs setup on first clone)."""
-    ops_cloud.local_up(non_interactive=non_interactive, build=not no_build)
+    """Start the local Docker Compose stack (auto-configures offline defaults on first run)."""
+    ops_cloud.local_up(non_interactive=non_interactive or not interactive, build=not no_build)
 
 
 @app.command()

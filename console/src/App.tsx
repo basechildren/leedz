@@ -81,6 +81,7 @@ function App() {
     }
   }, []);
 
+  // Keep polling faster while a voice call is ringing or an inquiry/load run is still in flight.
   const configLoadedRef = useRef(false);
   const refresh = useCallback(async () => {
     try {
@@ -150,6 +151,7 @@ function App() {
     (view === "status" || view === "load") && !fullScreenCall ? 5000 : null,
   );
 
+  // Submit a new inquiry (or replay an existing source_id) and trace live progress on the map.
   async function submit(input: Input, replay = false) {
     setBusy(true);
     setError("");

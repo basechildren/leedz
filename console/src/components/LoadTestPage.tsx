@@ -182,7 +182,7 @@ export function LoadTestPage({
     }
   }
 
-  /** One run, or one per worker count in `counts` (a sweep), pinning the tier for each. */
+  // Launch a single run or a 1/2/4/8 worker sweep, pinning and restoring the worker tier around it.
   async function go(counts: number[] | null) {
     setBusy(true);
     setProblem("");

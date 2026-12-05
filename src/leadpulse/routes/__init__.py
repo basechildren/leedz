@@ -3,7 +3,7 @@
 import logging
 import threading
 
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import HTTPException
 
 from leadpulse import status as service_status
 from leadpulse.config import Settings
@@ -37,7 +37,7 @@ class AppContext:
                 self._workflow = Workflow(self.cfg)
             return self._workflow
 
-    def accept_inquiry(self, req: Inquiry, background: BackgroundTasks | None = None) -> dict:
+    def accept_inquiry(self, req: Inquiry) -> dict:
         row, created = self.svc().accept_new(req)
         # Only the creating request publishes; run inline so CPU throttling after 202 cannot
         # stall Pub/Sub publishing (lost publishes are still retried by /ops/sweep).

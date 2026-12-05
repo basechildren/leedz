@@ -95,7 +95,7 @@ def _fix_for(cfg: Settings, message: str) -> str:
         return "Grant the API's account roles/iam.serviceAccountUser on the worker's account."
     if "run.services" in message:
         return f"Grant the API's service account roles/run.developer on {cfg.worker_service}."
-    return "See the Service accounts table in README.md for the required Cloud Run IAM roles."
+    return "See the Service accounts table in infra/README.md for the required Cloud Run IAM roles."
 
 
 def _refused(cfg: Settings, action: str, response) -> ScaleError:

@@ -28,6 +28,7 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
 
     @asynccontextmanager
     async def lifespan(_app):
+        # Local profile polls SQLite in-process; cloud worker posts its config once at boot.
         stop = threading.Event()
 
         def loop():
@@ -78,6 +79,8 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
 
     app = FastAPI(title="LeadPulse", version=__version__, lifespan=lifespan)
 
+    # --- Health & worker push endpoint ---------------------------------------------------------
+
     @app.get("/health")
     def health_check():
         return {"status": "ok", "version": __version__, "git_sha": cfg.git_sha}
@@ -100,6 +103,8 @@ def create_app(settings: Settings | None = None, workflow: Workflow | None = Non
             return Response(status_code=204)
 
         return app
+
+    # --- API routers & built console UI --------------------------------------------------------
 
     app.include_router(ops.router(ctx))
     app.include_router(inquiries.router(ctx))

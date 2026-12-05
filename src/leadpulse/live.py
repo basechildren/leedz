@@ -84,6 +84,7 @@ class Call:
         self.agent_done = False
         self.quiet_sent = True
         self.spoke_since_tool = False
+        self.spoke_since_caller = False
         self._persist_queue: asyncio.Queue[Callable[[], Any] | None] | None = None
         self._persist_task: asyncio.Task | None = None
 
@@ -511,28 +512,42 @@ class Call:
     async def answer_tools(self, session, record, types):
         await asyncio.sleep(TOOL_BATCH_SECONDS)
         calls, self.pending_calls = self.pending_calls, []
-        spoke = self.spoke_since_tool
+        results = [
+            (call, await self.tool(record, call.name or "", dict(call.args or {})))
+            for call in calls
+        ]
+        # Check speech flags after awaiting tools so audio that started mid-lookup counts.
+        spoke_tool = self.spoke_since_tool
+        spoke_caller = self.spoke_since_caller
         replies = []
-        for call in calls:
-            result = await self.tool(record, call.name or "", dict(call.args or {}))
+        for call, result in results:
             reply = types.FunctionResponse(id=call.id, name=call.name, response=result)
-            blocked_wait = (
-                call.name in {"set_follow_up", "end_call"}
-                and isinstance(result, dict)
-                and "error" in result
-                and spoke
+            has_error = isinstance(result, dict) and "error" in result
+            blocked_wait = call.name in {"set_follow_up", "end_call"} and has_error and spoke_caller
+            non_blocking_reply = call.name in {
+                "search_handbook",
+                "flag_for_manager",
+                "request_tour",
+            }
+            already_spoke = (
+                spoke_tool
+                if call.name == "search_handbook"
+                or (call.name == "flag_for_manager" and "answers" in (result or {}))
+                else spoke_caller
             )
             if (
                 call.name in QUIET_TOOLS
-                or (call.name == "search_handbook" and spoke)
                 or blocked_wait
+                or (non_blocking_reply and not has_error and already_spoke)
             ):
                 reply.scheduling = types.FunctionResponseScheduling.SILENT
-            elif call.name == "search_handbook":
+            elif non_blocking_reply:
                 reply.scheduling = types.FunctionResponseScheduling.WHEN_IDLE
             replies.append(reply)
         await session.send_tool_response(function_responses=replies)
-        if calls and all(c.name in QUIET_TOOLS for c in calls):
+        if replies and all(
+            r.scheduling == types.FunctionResponseScheduling.SILENT for r in replies
+        ):
             self.set_activity(None)
             await self.transport.event({"type": "activity", "activity": None})
 
@@ -559,6 +574,7 @@ class Call:
                 if content is None:
                     continue
                 if content.interrupted:
+                    self.spoke_since_caller = False
                     self.set_activity("caller")
                     await self.transport.event({"type": "activity", "activity": "caller"})
                     await self.transport.interrupt()
@@ -566,6 +582,7 @@ class Call:
                     self.caller_at = time.time()
                     self.agent_done = False
                     self.quiet_sent = False
+                    self.spoke_since_caller = False
                     self.set_activity("caller")
                     self.heard("caller", content.input_transcription.text)
                     await self.transport.event(
@@ -585,6 +602,7 @@ class Call:
                             self.agent_until = max(self.agent_until, time.time()) + seconds
                             self.agent_done = False
                             self.spoke_since_tool = True
+                            self.spoke_since_caller = True
                             self.set_activity("agent")
                             self.spoke_after_end = self.ending
                             await self.transport.play(part.inline_data.data)

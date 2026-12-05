@@ -151,6 +151,7 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
     setLoadAttempt((attempt) => attempt + 1);
   }
 
+  // Save edits with optimistic concurrency on `revision`; 409 prompts a reload instead of overwriting.
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!profile) return;
@@ -181,6 +182,7 @@ function ProfileEditor({ property, name }: { property: string; name: string }) {
     }
   }
 
+  // Merge server-updated photos and revision without clobbering unsaved form edits.
   function adoptPhotos(fresh: ProfileView) {
     const unsaved = JSON.stringify(profile) !== JSON.stringify(saved);
     setView(fresh);

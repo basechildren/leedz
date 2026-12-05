@@ -4,7 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Request, WebSocket
+from fastapi import APIRouter, Header, HTTPException, Query, Request, WebSocket
 
 from leadpulse import live, loadtest
 from leadpulse.gmail import read_eml
@@ -45,20 +45,19 @@ def router(ctx: AppContext) -> APIRouter:
         ]
 
     @api.post("/api/samples/{name}", status_code=202)
-    def submit_sample(name: str, background: BackgroundTasks):
+    def submit_sample(name: str):
         sample = next((s for s in samples() if s["file"] == name), None)
         if sample is None:
             raise HTTPException(404, "Unknown sample")
         inquiry = read_eml(Path(cfg.samples_dir) / name, sample["property"])
         try:
-            return ctx.accept_inquiry(inquiry, background)
+            return ctx.accept_inquiry(inquiry)
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
     @api.post("/api/inquiries", status_code=202)
     def submit(
         req: InquiryRequest,
-        background: BackgroundTasks,
         idempotency_key: str | None = Header(default=None, max_length=200),
     ):
         key = (idempotency_key or "").strip()
@@ -68,7 +67,7 @@ def router(ctx: AppContext) -> APIRouter:
         if not key:
             raise HTTPException(400, "Send an Idempotency-Key header or a source_id")
         try:
-            return ctx.accept_inquiry(Inquiry(**{**req.model_dump(), "source_id": key}), background)
+            return ctx.accept_inquiry(Inquiry(**{**req.model_dump(), "source_id": key}))
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
 

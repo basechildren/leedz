@@ -59,6 +59,7 @@ TOOLS = [
     },
     {
         "name": "request_tour",
+        "behavior": "NON_BLOCKING",
         "description": (
             "Record a tour request ONLY after the caller states a specific day, date, or time"
             " window. Never pass placeholder text like 'preferred day and time' or 'TBD'. You"
@@ -81,6 +82,7 @@ TOOLS = [
     },
     {
         "name": "flag_for_manager",
+        "behavior": "NON_BLOCKING",
         "description": (
             "Record something the caller actually asked that only the property manager can"
             " handle: rent negotiation,"
