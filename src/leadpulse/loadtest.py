@@ -204,7 +204,8 @@ def record_cost(registry: dict | None, run_id: str, estimate: dict, inquiries: i
 
 # --- Cloud cost estimation --------------------------------------------------------------------
 
-# USD list prices, checked 2026-12-04.
+# USD list prices for us-central1, checked 2026-12-04. Load runs never call Gemini, so it has no
+# rate here.
 PRICES = {
     "run_vcpu_second": 0.000024,
     "run_gib_second": 0.0000025,
@@ -213,9 +214,7 @@ PRICES = {
     "firestore_write": 0.09 / 100_000,
     "pubsub_tib": 40.0,
     "storage_class_b_op": 0.0004 / 1_000,
-    "scheduler_job_month": 0.10,
-    "gemini_input_token": 0.30 / 1_000_000,
-    "gemini_output_token": 2.50 / 1_000_000,
+    "scheduler_job_month": 0.10,  # per job per 31 days
 }
 
 CPU = 1
@@ -224,9 +223,9 @@ TRANSACTIONS = 4
 PUBSUB_BYTES = 2 * 1000
 POLL_SECONDS = 1.5
 INDEX_OBJECTS = 6
-SCHEDULER_JOBS = 3
+SCHEDULER_JOBS = 2  # outbox sweep and Gmail sync (infra/application/main.tf)
 API_REQUEST_SECONDS = 0.05
-MONTH_SECONDS = 30 * 24 * 3600
+MONTH_SECONDS = 31 * 24 * 3600  # Scheduler bills a job per 31 days
 TIB = 2**40
 
 

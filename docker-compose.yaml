@@ -41,7 +41,7 @@ services:
     environment:
       <<: *app-env
       ROLE: api
-      VOICE_MODE: ${VOICE_MODE:-off} # matches the workers; `make voice-up` adds Gemini Live
+      VOICE_MODE: ${VOICE_MODE:-off} # matches the workers; `make setup` can turn on Gemini Live
       SCALER_URL: http://scaler:8099 # Load test: pin the worker count from the console
       WORKER_HOST: worker
       STATUS_INTERVAL_SECONDS: ${STATUS_INTERVAL_SECONDS:-10}
@@ -61,8 +61,8 @@ services:
     environment:
       <<: *app-env
       ROLE: worker
-      # `make voice-up` sets VOICE_MODE=browser so an inquiry with a phone number (or "Talk to
-      # an agent first") waits for a session in the console. Plain `make up` keeps it off.
+      # VOICE_MODE=browser in .env (`make setup` writes it) makes an inquiry with a phone number
+      # (or "Talk to an agent first") wait for a session in the console. The default keeps it off.
       VOICE_MODE: ${VOICE_MODE:-off}
     depends_on:
       init: { condition: service_completed_successfully }

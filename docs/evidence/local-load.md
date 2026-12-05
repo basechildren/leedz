@@ -43,8 +43,8 @@ What it shows:
   explains throughput drops such as 18 per second; the worker tier was not overloaded.
 - To measure capacity rather than latency, the client would have to send faster than the
   workers can process (`load_run.py` with more inquiries in flight, or several clients). In the
-  cloud, Pub/Sub push and Cloud Run scaling replace the emulator and nginx; see the cloud sweep in
-  `infra/manual-setup.md`.
+  cloud, Pub/Sub push and Cloud Run scaling replace the emulator and nginx; run the cloud sweep
+  with `uv run leadpulse load sweep --cloud`.
 
 Produced by `make bench` (scripts/bench_stack.py) on 2026-12-01 23:41 MST.
 
